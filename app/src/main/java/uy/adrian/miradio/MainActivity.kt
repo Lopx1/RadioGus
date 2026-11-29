@@ -1,0 +1,119 @@
+package uy.adrian.miradio
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import uy.adrian.miradio.audio.Reproductor
+import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.ui.EstadoAudio
+import uy.adrian.miradio.ui.PantallaAjustes
+import uy.adrian.miradio.ui.PantallaEcualizador
+import uy.adrian.miradio.ui.PantallaEmisoras
+import uy.adrian.miradio.ui.PantallaRadio
+import uy.adrian.miradio.ui.Retro
+import uy.adrian.miradio.ui.TemaRadio
+
+class MainActivity : ComponentActivity() {
+    private var futuro: ListenableFuture<MediaController>? = null
+    private var controller by mutableStateOf<MediaController?>(null)
+    private var audio by mutableStateOf(EstadoAudio())
+
+    private val escucha = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = actualizar(player)
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            controller?.let { actualizar(it) }
+        }
+    }
+
+    private fun actualizar(p: Player) {
+        audio = EstadoAudio(
+            quiereSonar = p.playWhenReady && p.playbackState != Player.STATE_IDLE,
+            cargando = p.playbackState == Player.STATE_BUFFERING,
+            // El título que mandan algunas radios con la canción o el programa del momento
+            sonando = p.mediaMetadata.title?.toString(),
+        )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Repositorio.iniciar(this)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+
+        setContent {
+            TemaRadio {
+                var pantalla by rememberSaveable { mutableStateOf("radio") }
+                BackHandler(enabled = pantalla != "radio") { pantalla = "radio" }
+                // Android 15 dibuja detrás de las barras: dejamos el espacio
+                Box(Modifier.fillMaxSize().background(Retro.barra).safeDrawingPadding()) {
+                when (pantalla) {
+                    "emisoras" -> PantallaEmisoras(
+                        onVolver = { pantalla = "radio" },
+                        onElegir = {
+                            Reproductor.tocar(this, controller, it)
+                            pantalla = "radio"
+                        },
+                    )
+                    "ecualizador" -> PantallaEcualizador(onVolver = { pantalla = "radio" })
+                    "ajustes" -> PantallaAjustes(controller, onVolver = { pantalla = "radio" })
+                    else -> PantallaRadio(
+                        player = controller,
+                        audio = audio,
+                        onEmisoras = { pantalla = "emisoras" },
+                        onEcualizador = { pantalla = "ecualizador" },
+                        onAjustes = { pantalla = "ajustes" },
+                    )
+                }
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        val f = MediaController.Builder(this, token).buildAsync()
+        futuro = f
+        f.addListener({
+            runCatching { f.get() }.getOrNull()?.let { c ->
+                controller = c
+                c.addListener(escucha)
+                actualizar(c)
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    override fun onStop() {
+        controller?.removeListener(escucha)
+        controller = null
+        futuro?.let { MediaController.releaseFuture(it) }
+        futuro = null
+        super.onStop()
+    }
+}

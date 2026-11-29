@@ -1,0 +1,110 @@
+package uy.adrian.miradio.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.Normalizer
+import java.util.Locale
+
+enum class Banda { FM, AM, WEB }
+
+enum class Calidad(val titulo: String, val detalle: String) {
+    AUTO("Automática", "Con Wi‑Fi la mejor; con datos, la de ahorro."),
+    AHORRO("Ahorro", "Hasta 64 kbps · unos 29 MB por hora"),
+    NORMAL("Normal", "Hasta 128 kbps · unos 58 MB por hora"),
+    ALTA("Alta", "La mejor que haya · puede pasar 100 MB por hora"),
+}
+
+data class Stream(val url: String, val bitrate: Int, val codec: String, val hls: Boolean) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("url", url).put("bitrate", bitrate).put("codec", codec).put("hls", hls)
+
+    companion object {
+        fun fromJson(o: JSONObject) = Stream(
+            url = o.getString("url"),
+            bitrate = o.optInt("bitrate", 0),
+            codec = o.optString("codec", ""),
+            hls = o.optBoolean("hls", false),
+        )
+    }
+}
+
+data class Emisora(
+    val id: String,
+    val nombre: String,
+    val banda: Banda,
+    /** MHz en FM, kHz en AM, null en WEB. */
+    val frecuencia: Double?,
+    val ciudad: String,
+    val pais: String,
+    val streams: List<Stream>,
+    val rbUuid: String? = null,
+) {
+    val tieneSenal: Boolean get() = streams.isNotEmpty()
+
+    fun frecuenciaTexto(): String = when (banda) {
+        Banda.FM -> frecuencia?.let { String.format(Locale.US, "%.1f", it) } ?: ""
+        Banda.AM -> frecuencia?.toInt()?.toString() ?: ""
+        Banda.WEB -> ""
+    }
+
+    fun etiqueta(): String = when (banda) {
+        Banda.FM -> "${frecuenciaTexto()} FM"
+        Banda.AM -> "${frecuenciaTexto()} AM"
+        Banda.WEB -> "Online"
+    }
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id).put("nombre", nombre).put("banda", banda.name)
+        .put("frecuencia", frecuencia ?: JSONObject.NULL)
+        .put("ciudad", ciudad).put("pais", pais)
+        .put("rbUuid", rbUuid ?: JSONObject.NULL)
+        .put("streams", JSONArray().apply { streams.forEach { put(it.toJson()) } })
+
+    companion object {
+        fun fromJson(o: JSONObject): Emisora {
+            val arr = o.optJSONArray("streams") ?: JSONArray()
+            return Emisora(
+                id = o.getString("id"),
+                nombre = o.getString("nombre"),
+                banda = runCatching { Banda.valueOf(o.getString("banda")) }.getOrDefault(Banda.WEB),
+                frecuencia = if (o.isNull("frecuencia")) null else o.optDouble("frecuencia"),
+                ciudad = o.optString("ciudad", ""),
+                pais = o.optString("pais", ""),
+                streams = (0 until arr.length()).map { Stream.fromJson(arr.getJSONObject(it)) },
+                rbUuid = if (o.isNull("rbUuid")) null else o.optString("rbUuid"),
+            )
+        }
+    }
+}
+
+data class Pais(val codigo: String, val nombre: String, val cantidad: Int)
+
+object Texto {
+    fun normalizar(s: String): String {
+        val sinTildes = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+        return sinTildes.replace(Regex("[^a-z0-9.]+"), " ").trim()
+    }
+
+    /** True si [clave] aparece como palabra/frase entera dentro de [nombreNormalizado]. */
+    fun contieneFrase(nombreNormalizado: String, clave: String): Boolean {
+        val c = normalizar(clave)
+        if (c.isEmpty()) return false
+        return Regex("(^| )" + Regex.escape(c) + "( |$)").containsMatchIn(nombreNormalizado)
+    }
+
+    private val reFm = Regex("""(?<![\d.])(8[7-9]|9\d|10[0-8])[.,](\d)(?![\d])""")
+    private val reAmDespues = Regex("""(?<!\d)(5[3-9]\d|[6-9]\d\d|1[0-6]\d\d|1700|1710)\s*(am|khz)\b""", RegexOption.IGNORE_CASE)
+    private val reAmAntes = Regex("""\bam\s*(5[3-9]\d|[6-9]\d\d|1[0-6]\d\d|1700|1710)(?!\d)""", RegexOption.IGNORE_CASE)
+
+    /** Saca la frecuencia del nombre: "Océano FM 93.9" → FM 93.9, "Oriental AM 770" → AM 770. */
+    fun frecuenciaDelNombre(nombre: String): Pair<Banda, Double>? {
+        reFm.find(nombre)?.let {
+            val f = "${it.groupValues[1]}.${it.groupValues[2]}".toDouble()
+            if (f in 87.5..108.0) return Banda.FM to f
+        }
+        reAmDespues.find(nombre)?.let { return Banda.AM to it.groupValues[1].toDouble() }
+        reAmAntes.find(nombre)?.let { return Banda.AM to it.groupValues[1].toDouble() }
+        return null
+    }
+}

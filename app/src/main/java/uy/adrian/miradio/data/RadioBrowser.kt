@@ -1,0 +1,122 @@
+package uy.adrian.miradio.data
+
+import org.json.JSONArray
+import uy.adrian.miradio.Config
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.zip.GZIPInputStream
+
+object Http {
+    /** GET simple con gzip (las listas llegan ~5 veces más chicas). */
+    fun get(url: String, timeoutMs: Int = 12_000): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = timeoutMs
+        c.readTimeout = timeoutMs
+        c.setRequestProperty("User-Agent", Config.USER_AGENT)
+        c.setRequestProperty("Accept-Encoding", "gzip")
+        try {
+            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
+            val entrada = if ("gzip".equals(c.contentEncoding, ignoreCase = true)) {
+                GZIPInputStream(c.inputStream)
+            } else c.inputStream
+            return entrada.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+}
+
+/** Una estación tal como la devuelve Radio Browser. */
+data class RbStation(
+    val uuid: String,
+    val nombre: String,
+    val url: String,
+    val bitrate: Int,
+    val codec: String,
+    val hls: Boolean,
+    val pais: String,
+    val estado: String,
+) {
+    fun aStream() = Stream(url, bitrate, codec, hls)
+}
+
+/**
+ * Cliente de https://www.radio-browser.info: directorio libre y comunitario de radios por internet.
+ * No pide clave. Guarda las respuestas en caché para no gastar datos.
+ */
+class RadioBrowser(private val cacheDir: File) {
+    private val servidores = listOf(
+        "de1.api.radio-browser.info",
+        "nl1.api.radio-browser.info",
+        "at1.api.radio-browser.info",
+        "de2.api.radio-browser.info",
+        "fi1.api.radio-browser.info",
+    )
+    @Volatile private var servidorBueno: String? = null
+
+    private fun pedir(ruta: String): String {
+        val orden = (listOfNotNull(servidorBueno) + servidores.shuffled()).distinct()
+        var ultimo: Exception? = null
+        for (s in orden) {
+            try {
+                val texto = Http.get("https://$s$ruta")
+                servidorBueno = s
+                return texto
+            } catch (e: Exception) {
+                ultimo = e
+            }
+        }
+        throw ultimo ?: IOException("Sin servidores")
+    }
+
+    private fun conCache(archivo: String, forzar: Boolean, cargar: () -> String): String {
+        val f = File(cacheDir, archivo)
+        val vigente = f.exists() &&
+            System.currentTimeMillis() - f.lastModified() < Config.CACHE_HORAS * 3_600_000L
+        if (vigente && !forzar) return f.readText()
+        return try {
+            cargar().also { f.writeText(it) }
+        } catch (e: Exception) {
+            if (f.exists()) f.readText() else throw e
+        }
+    }
+
+    fun emisorasDePais(codigo: String, forzar: Boolean = false): List<RbStation> {
+        val texto = conCache("rb_$codigo.json", forzar) {
+            pedir("/json/stations/bycountrycodeexact/$codigo?hidebroken=true&order=clickcount&reverse=true&limit=800")
+        }
+        val arr = JSONArray(texto)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            val url = o.optString("url_resolved").ifBlank { o.optString("url") }
+            if (url.isBlank()) return@mapNotNull null
+            RbStation(
+                uuid = o.optString("stationuuid"),
+                nombre = o.optString("name").trim(),
+                url = url,
+                bitrate = o.optInt("bitrate", 0),
+                codec = o.optString("codec", ""),
+                hls = o.optInt("hls", 0) == 1,
+                pais = o.optString("countrycode", codigo),
+                estado = o.optString("state", ""),
+            )
+        }
+    }
+
+    fun paises(forzar: Boolean = false): List<Pais> {
+        val texto = conCache("rb_paises.json", forzar) { pedir("/json/countries?hidebroken=true") }
+        val arr = JSONArray(texto)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Pais(o.optString("iso_3166_1"), o.optString("name"), o.optInt("stationcount", 0))
+        }.filter { it.codigo.length == 2 && it.cantidad > 0 }
+            .sortedBy { Texto.normalizar(it.nombre) }
+    }
+
+    /** Le avisa a Radio Browser que alguien escuchó la radio (así suben las populares). */
+    fun registrarClic(uuid: String) {
+        runCatching { pedir("/json/url/$uuid") }
+    }
+}

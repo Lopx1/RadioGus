@@ -1,0 +1,52 @@
+package uy.adrian.miradio.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Todo lo que se guarda en el teléfono. La app y el servicio de audio leen de acá. */
+object Prefs {
+    const val CALIDAD = "calidad"
+    const val FAVORITOS = "favoritos"
+    const val ULTIMA = "ultima"
+    const val BANDA = "banda"
+    const val PAIS_CODIGO = "pais_codigo"
+    const val PAIS_NOMBRE = "pais_nombre"
+    const val EQ_ACTIVO = "eq_activo"
+    const val EQ_NIVELES = "eq_niveles"
+    const val EQ_PRESET = "eq_preset"
+    const val EQ_INFO = "eq_info"
+    const val BASS = "bass"
+    const val APAGAR_EN = "apagar_en"
+    const val ULTIMA_ACTUALIZACION = "ultima_actualizacion"
+
+    fun of(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)
+
+    fun leerFavoritos(p: SharedPreferences): List<Emisora> = runCatching {
+        val arr = JSONArray(p.getString(FAVORITOS, "[]"))
+        (0 until arr.length()).map { Emisora.fromJson(arr.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun guardarFavoritos(p: SharedPreferences, lista: List<Emisora>) {
+        val arr = JSONArray().apply { lista.forEach { put(it.toJson()) } }
+        p.edit().putString(FAVORITOS, arr.toString()).apply()
+    }
+
+    fun leerUltima(p: SharedPreferences): Emisora? = runCatching {
+        p.getString(ULTIMA, null)?.let { Emisora.fromJson(JSONObject(it)) }
+    }.getOrNull()
+
+    fun guardarUltima(p: SharedPreferences, e: Emisora) {
+        p.edit().putString(ULTIMA, e.toJson().toString()).apply()
+    }
+
+    /** Niveles del ecualizador en milibeles, uno por banda. */
+    fun nivelesEq(p: SharedPreferences): List<Int> =
+        p.getString(EQ_NIVELES, "").orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }
+
+    fun guardarNivelesEq(p: SharedPreferences, niveles: List<Int>) {
+        p.edit().putString(EQ_NIVELES, niveles.joinToString(",")).apply()
+    }
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Radio vieja: caja gris, parlante con rejilla y dial con aguja roja -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- antena -->
+    <path android:strokeColor="#FFBDBDBD" android:strokeWidth="2.5" android:strokeLineCap="round"
+        android:pathData="M40,38 L66,24" />
+    <!-- caja -->
+    <path android:fillColor="#FF4A4A4A" android:pathData="M28,38 h52 a6,6 0 0 1 6,6 v30 a6,6 0 0 1 -6,6 h-52 a6,6 0 0 1 -6,-6 v-30 a6,6 0 0 1 6,-6 z" />
+    <!-- parlante -->
+    <path android:fillColor="#FF2B2B2B" android:pathData="M42,59 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <path android:fillColor="#FF8A8A8A" android:pathData="M42,59 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <!-- dial -->
+    <path android:fillColor="#FF1E1E1E" android:pathData="M58,47 h20 v12 h-20 z" />
+    <path android:fillColor="#FFC9C9C9" android:pathData="M60,51 h1 v6 h-1 z M64,51 h1 v6 h-1 z M68,51 h1 v6 h-1 z M72,51 h1 v6 h-1 z M76,51 h1 v6 h-1 z" />
+    <path android:fillColor="#FFD32F2F" android:pathData="M69.5,48 h2 v10 h-2 z" />
+    <!-- perillas -->
+    <path android:fillColor="#FFBDBDBD" android:pathData="M63,69 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#FFBDBDBD" android:pathData="M74,69 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+</vector>
