@@ -485,7 +485,7 @@ private fun Botones(player: Player?, quiereSonar: Boolean, escala: Float) {
     }
 }
 
-/** Las favoritas: 6 por fila acostado, 3 parado; si hay más, se corren hacia el costado. */
+/** Las favoritas: acostado 6 en fila; parado 3 arriba y 3 abajo. Las demás, deslizando al costado. */
 @Composable
 private fun Memorias(
     favoritas: List<Emisora>,
@@ -502,49 +502,73 @@ private fun Memorias(
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val espacio = 5.dp
-        // Parado: 3 por fila, bien anchas para que el número se vea grande. Acostado: 6.
-        val porFila = if (maxWidth < 500.dp) 3 else 6
+        // Parado: 3 arriba y 3 abajo, bien anchas. Acostado: 6 en una fila. Las demás, deslizando al costado.
+        val parado = maxWidth < 500.dp
+        val porFila = if (parado) 3 else 6
+        val filas = if (parado && maxHeight >= 110.dp) 2 else 1
         val ancho = (maxWidth - espacio * (porFila - 1)) / porFila
-        val alto = maxHeight
+        val alto = (maxHeight - espacio * (filas - 1)) / filas
         val hayNombre = alto.value > 56f
         // Lo importante es el número; el nombre va chiquito abajo
         val numero = minOf(ancho.value / 4.0f, alto.value * (if (hayNombre) 0.55f else 0.7f)) * escalaNumero
         val nombre = minOf(ancho.value / 9f, alto.value * 0.12f) * escalaNombre
+        val paginas = favoritas.chunked(porFila * filas)
         LazyRow(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(espacio)) {
-            items(favoritas, key = { it.id }) { e ->
-                val elegida = e.id == actual?.id
-                Column(
-                    Modifier.width(ancho).fillMaxHeight()
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(if (elegida) Retro.boton else Retro.botonOscuro)
-                        .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
-                        .clickable { onTocar(e) }
-                        .padding(horizontal = 2.dp, vertical = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    if (e.banda == Banda.WEB) {
-                        Text(e.nombre, color = Retro.digito, fontSize = tam(nombre * 1.4f), fontWeight = FontWeight.Bold,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                            lineHeight = tam(nombre * 1.6f))
-                    } else {
-                        // Mismo truco del visor: segmentos apagados atrás, así todos miden igual
-                        val (fantasma, valor) = if (e.banda == Banda.FM) {
-                            "888.8" to String.format(Locale.US, "%5.1f", e.frecuencia ?: 0.0)
-                        } else {
-                            "8888" to String.format(Locale.US, "%4d", (e.frecuencia ?: 0.0).toInt())
-                        }
-                        Box {
-                            Text(fantasma, fontFamily = Segmentos, fontSize = tam(numero), color = Retro.segmentoApagado, maxLines = 1)
-                            Text(valor.replace(' ', '!'), fontFamily = Segmentos, fontSize = tam(numero), color = Retro.digito, maxLines = 1)
-                        }
-                        if (hayNombre) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(e.nombre, color = Retro.textoSuave, fontSize = tam(nombre),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(nombre * 1.2f))
+            items(paginas.size) { p ->
+                Column(Modifier.width(maxWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(espacio)) {
+                    paginas[p].chunked(porFila).forEach { fila ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(espacio)) {
+                            fila.forEach { e ->
+                                MemoriaBoton(e, e.id == actual?.id, ancho, alto, numero, nombre, hayNombre) { onTocar(e) }
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemoriaBoton(
+    e: Emisora,
+    elegida: Boolean,
+    ancho: Dp,
+    alto: Dp,
+    numero: Float,
+    nombre: Float,
+    hayNombre: Boolean,
+    onTocar: () -> Unit,
+) {
+    Column(
+        Modifier.width(ancho).height(alto)
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (elegida) Retro.boton else Retro.botonOscuro)
+            .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
+            .clickable(onClick = onTocar)
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (e.banda == Banda.WEB) {
+            Text(e.nombre, color = Retro.digito, fontSize = tam(nombre * 1.4f), fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                lineHeight = tam(nombre * 1.6f))
+        } else {
+            // Mismo truco del visor: segmentos apagados atrás, así todos miden igual
+            val (fantasma, valor) = if (e.banda == Banda.FM) {
+                "888.8" to String.format(Locale.US, "%5.1f", e.frecuencia ?: 0.0)
+            } else {
+                "8888" to String.format(Locale.US, "%4d", (e.frecuencia ?: 0.0).toInt())
+            }
+            Box {
+                Text(fantasma, fontFamily = Segmentos, fontSize = tam(numero), color = Retro.segmentoApagado, maxLines = 1)
+                Text(valor.replace(' ', '!'), fontFamily = Segmentos, fontSize = tam(numero), color = Retro.digito, maxLines = 1)
+            }
+            if (hayNombre) {
+                Spacer(Modifier.height(2.dp))
+                Text(e.nombre, color = Retro.textoSuave, fontSize = tam(nombre),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(nombre * 1.2f))
             }
         }
     }

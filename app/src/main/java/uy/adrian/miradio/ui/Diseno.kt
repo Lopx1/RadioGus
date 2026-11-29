@@ -45,10 +45,10 @@ val CAJAS_HORIZONTAL = mapOf(
 )
 
 val CAJAS_VERTICAL = mapOf(
-    Bloque.VISOR to Caja(0f, 0f, 1f, 0.33f),
-    Bloque.DIAL to Caja(0f, 0.34f, 1f, 0.25f),
-    Bloque.BOTONES to Caja(0f, 0.60f, 1f, 0.14f),
-    Bloque.MEMORIAS to Caja(0f, 0.75f, 1f, 0.25f),
+    Bloque.VISOR to Caja(0f, 0f, 1f, 0.30f),
+    Bloque.DIAL to Caja(0f, 0.31f, 1f, 0.22f),
+    Bloque.BOTONES to Caja(0f, 0.54f, 1f, 0.12f),
+    Bloque.MEMORIAS to Caja(0f, 0.67f, 1f, 0.33f),
 )
 
 data class Diseno(
@@ -80,7 +80,7 @@ object DisenoStore {
             dial = runCatching { TipoDial.valueOf(p.getString("d_dial", "REGLA")!!) }.getOrDefault(TipoDial.REGLA),
             colores = runCatching { SkinColor.valueOf(p.getString("d_colores", "GRIS")!!) }.getOrDefault(SkinColor.GRIS),
             horizontal = leerCajas(p.getString("d_cajas_h2", null), CAJAS_HORIZONTAL),
-            vertical = leerCajas(p.getString("d_cajas_v2", null), CAJAS_VERTICAL),
+            vertical = leerCajas(p.getString("d_cajas_v3", null), CAJAS_VERTICAL),
             letras = p.getString("d_letras", "").orEmpty().split(";").mapNotNull { parte ->
                 val kv = parte.split(":")
                 val l = runCatching { Letra.valueOf(kv[0]) }.getOrNull() ?: return@mapNotNull null
@@ -100,7 +100,7 @@ object DisenoStore {
             .putString("d_dial", d.dial.name)
             .putString("d_colores", d.colores.name)
             .putString("d_cajas_h2", escribirCajas(d.horizontal))
-            .putString("d_cajas_v2", escribirCajas(d.vertical))
+            .putString("d_cajas_v3", escribirCajas(d.vertical))
             .putString("d_letras", d.letras.entries.joinToString(";") { (l, v) -> String.format(Locale.US, "%s:%.2f", l.name, v) })
             .apply()
     }
