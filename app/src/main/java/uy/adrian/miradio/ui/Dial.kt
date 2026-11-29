@@ -59,7 +59,6 @@ fun Dial(
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(120.dp)
             .pointerInput(banda, emisoras.size) {
                 val ancho = size.width.toFloat()
                 val margen = 20.dp.toPx()

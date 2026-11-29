@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Repositorio.iniciar(this)
+        uy.adrian.miradio.ui.DisenoStore.cargar(uy.adrian.miradio.data.Prefs.of(this))
         volumeControlStream = AudioManager.STREAM_MUSIC
 
         if (Build.VERSION.SDK_INT >= 33 &&

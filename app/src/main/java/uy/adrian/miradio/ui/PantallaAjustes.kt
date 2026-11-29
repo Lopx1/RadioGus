@@ -2,6 +2,7 @@ package uy.adrian.miradio.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +65,31 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
         BarraArriba("Ajustes", onVolver)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp)) {
 
+            val diseno by DisenoStore.estado
+            Titulo("APARIENCIA")
+            Text("Dial", color = Retro.texto, fontSize = 16.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                TipoDial.entries.forEach { t ->
+                    Opcion(t.titulo, elegida = diseno.dial == t) { DisenoStore.guardar(prefs, diseno.copy(dial = t)) }
+                }
+            }
+            Text("Colores", color = Retro.texto, fontSize = 16.sp)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SkinColor.entries.forEach { s ->
+                    Opcion(s.titulo, elegida = diseno.colores == s, color = s.digito) {
+                        DisenoStore.guardar(prefs, diseno.copy(colores = s))
+                    }
+                }
+            }
+            Opcion("Volver los tamaños a lo normal") {
+                DisenoStore.guardar(prefs, diseno.copy(visor = 1f, dialTam = 1f, botones = 1f, memorias = 1f))
+            }
+            Nota("Para agrandar o achicar cada parte, tocá el lápiz arriba en la pantalla de la radio.")
+
+            Spacer(Modifier.height(20.dp))
             Titulo("CALIDAD DEL SONIDO Y DATOS")
             Calidad.entries.forEach { c ->
                 Row(
@@ -137,9 +163,12 @@ private fun Nota(t: String) {
 }
 
 @Composable
-private fun Opcion(texto: String, onClick: () -> Unit) {
+private fun Opcion(texto: String, elegida: Boolean = false, color: Color = Color.White, onClick: () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(4.dp)).background(Retro.boton).clickable(onClick = onClick)
+        Modifier.clip(RoundedCornerShape(4.dp))
+            .background(if (elegida) Retro.boton else Retro.botonOscuro)
+            .border(1.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) { Text(texto, color = Color.White, fontSize = 16.sp) }
+    ) { Text(texto, color = color, fontSize = 16.sp) }
 }

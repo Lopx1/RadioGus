@@ -36,13 +36,14 @@ object Retro {
     val fondo = Color(0xFF1E1E1E)
     val barra = Color(0xFF141414)
     val panel = Color(0xFF262626)
-    val visor = Color(0xFF2A2A2A)
-    val linea = Color(0xFF29B6F6)
-    val digito = Color(0xFFCBCBCB)
-    val segmentoApagado = Color(0xFF363636)
+    // Estos cuatro cambian con el skin de colores elegido
+    val visor: Color get() = DisenoStore.estado.value.colores.visor
+    val linea: Color get() = DisenoStore.estado.value.colores.linea
+    val digito: Color get() = DisenoStore.estado.value.colores.digito
+    val aguja: Color get() = DisenoStore.estado.value.colores.aguja
+    val segmentoApagado: Color get() = digito.copy(alpha = 0.13f)
     val texto = Color(0xFFE0E0E0)
     val textoSuave = Color(0xFF9E9E9E)
-    val aguja = Color(0xFFD32F2F)
     val boton = Color(0xFF4A4A4A)
     val botonOscuro = Color(0xFF3A3A3A)
     val acento = Color(0xFFFFB300)
@@ -74,11 +75,12 @@ fun BotonBloque(
     texto: String? = null,
     resaltado: Boolean = false,
     descripcion: String? = null,
+    escala: Float = 1f,
     onClick: () -> Unit,
 ) {
     Box(
         modifier
-            .height(56.dp)
+            .height((56 * escala).dp)
             .clip(RoundedCornerShape(4.dp))
             .background(if (resaltado) Retro.boton.copy(alpha = 1f) else Retro.boton)
             .border(1.dp, if (resaltado) Retro.linea else Color.Transparent, RoundedCornerShape(4.dp))
@@ -86,9 +88,9 @@ fun BotonBloque(
         contentAlignment = Alignment.Center,
     ) {
         if (icono != null) {
-            Icon(icono, contentDescription = descripcion ?: texto, tint = Color.White, modifier = Modifier.size(30.dp))
+            Icon(icono, contentDescription = descripcion ?: texto, tint = Color.White, modifier = Modifier.size((30 * escala).dp))
         } else if (texto != null) {
-            Text(texto, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(texto, color = Color.White, fontSize = (26 * escala).sp, fontWeight = FontWeight.Bold)
         }
     }
 }
