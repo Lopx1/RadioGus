@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
                     "emisoras" -> PantallaEmisoras(
                         onVolver = { pantalla = "radio" },
                         onElegir = {
-                            Reproductor.tocar(this, controller, it)
+                            Reproductor.tocar(this@MainActivity, controller, it)
                             pantalla = "radio"
                         },
                     )
