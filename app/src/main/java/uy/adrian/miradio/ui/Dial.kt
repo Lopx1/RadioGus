@@ -45,6 +45,7 @@ fun Dial(
     onMover: (Float) -> Unit,
     onSoltar: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    escalaNumeros: Float = 1f,
 ) {
     val medidor = rememberTextMeasurer()
     val rango = rangoDial(banda, emisoras.size)
@@ -82,23 +83,36 @@ fun Dial(
         val alto = size.height
         fun x(v: Float) = margen + (v - rango.start) / (rango.endInclusive - rango.start) * ancho
 
-        // Filas, de arriba a abajo: números · puntitos · rayitas · números
-        val letra = (alto * 0.16f).coerceIn(10.dp.toPx(), 18.dp.toPx())
+        // Números: que no se pisen entre sí (dos MHz de separación entre los de arriba)
+        val separacion = when (banda) {
+            Banda.FM -> ancho * 2f / 20.5f
+            Banda.AM -> ancho * 200f / 1180f
+            Banda.WEB -> ancho / 6f
+        }
+        val letra = (minOf(alto * 0.15f, separacion / 1.9f, 16.dp.toPx()) * escalaNumeros)
+            .coerceAtLeast(8.dp.toPx())
         val estilo = TextStyle(color = Retro.digito, fontSize = letra.toSp(), fontWeight = FontWeight.Bold)
         val altoNumero = medidor.measure("88", estilo).size.height.toFloat()
         val numerosAbajo = banda != Banda.WEB
-        val topRayas = altoNumero + 12.dp.toPx()
-        val finRayas = alto - (if (numerosAbajo) altoNumero + 4.dp.toPx() else 4.dp.toPx())
-        val yPuntos = altoNumero + 6.dp.toPx()
-        val medioRayas = (topRayas + finRayas) / 2f
-        val largo = (finRayas - topRayas) / 2f
+
+        // Rayitas de largo razonable; todo el conjunto queda centrado en la caja
+        val largoMax = 18.dp.toPx()
+        val sobra = alto - 2 * altoNumero - 16.dp.toPx()
+        val largo = (sobra / 2f).coerceIn(4.dp.toPx(), largoMax)
+        val altoConjunto = altoNumero * (if (numerosAbajo) 2 else 1) + 16.dp.toPx() + 2 * largo
+        val arriba0 = ((alto - altoConjunto) / 2f).coerceAtLeast(0f)
+        val yPuntos = arriba0 + altoNumero + 6.dp.toPx()
+        val medioRayas = yPuntos + 6.dp.toPx() + largo
+        val finRayas = medioRayas + largo
+        val yNumerosArriba = arriba0
+        val yNumerosAbajo = finRayas + 4.dp.toPx()
 
         // Fondo de la escala
         drawRect(Retro.visor, topLeft = Offset(0f, 0f), size = Size(size.width, alto))
 
         fun raya(v: Float, grande: Boolean) {
             val px = x(v)
-            val l = if (grande) largo else largo * 0.5f
+            val l = if (grande) largo else largo * 0.55f
             drawLine(
                 if (grande) Retro.digito else Retro.textoSuave,
                 Offset(px, medioRayas - l), Offset(px, medioRayas + l),
@@ -107,7 +121,7 @@ fun Dial(
         }
         fun numero(v: Float, texto: String, arriba: Boolean) {
             val m = medidor.measure(texto, estilo)
-            val y = if (arriba) 2.dp.toPx() else alto - m.size.height - 1.dp.toPx()
+            val y = if (arriba) yNumerosArriba else yNumerosAbajo
             drawText(m, topLeft = Offset(x(v) - m.size.width / 2f, y))
         }
 

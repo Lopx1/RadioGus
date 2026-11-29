@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
@@ -145,6 +146,8 @@ fun PantallaRadio(
                 sonando = if (arrastrando == null) audio.sonando else null,
                 estado = estado,
                 enVivo = arrastrando == null && audio.quiereSonar && !audio.cargando,
+                escalaNumero = diseno.letra(Letra.VISOR_NUMERO),
+                escalaTexto = diseno.letra(Letra.VISOR_TEXTO),
             )
             Bloque.DIAL -> BoxWithConstraints(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor),
@@ -160,12 +163,16 @@ fun PantallaRadio(
                         color = Retro.textoSuave, fontSize = 15.sp,
                     )
                     diseno.dial == TipoDial.RUEDA ->
-                        Rueda(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.size(min(maxWidth, maxHeight)))
-                    else -> Dial(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.fillMaxSize())
+                        Rueda(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.size(min(maxWidth, maxHeight)),
+                            diseno.letra(Letra.DIAL_NUMEROS))
+                    else -> Dial(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.fillMaxSize(),
+                        diseno.letra(Letra.DIAL_NUMEROS))
                 }
             }
-            Bloque.BOTONES -> Botones(player, audio.quiereSonar)
-            Bloque.MEMORIAS -> Memorias(favoritos, actual) { Reproductor.tocar(context, player, it) }
+            Bloque.BOTONES -> Botones(player, audio.quiereSonar, diseno.letra(Letra.BOTONES_ICONOS))
+            Bloque.MEMORIAS -> Memorias(
+                favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO), diseno.letra(Letra.MEMORIAS_NOMBRE),
+            ) { Reproductor.tocar(context, player, it) }
         }
     }
 
@@ -177,10 +184,14 @@ fun PantallaRadio(
             DisenoStore.mostrar(if (horizontal) diseno.copy(horizontal = nuevas) else diseno.copy(vertical = nuevas))
         }
         val guardar = { DisenoStore.guardar(prefs) }
+        val cambiarLetra: (Letra, Float) -> Unit = { l, v ->
+            DisenoStore.guardar(prefs, diseno.copy(letras = diseno.letras + (l to v.coerceIn(0.5f, 2.5f))))
+        }
         val restablecer = {
             DisenoStore.guardar(
                 prefs,
-                if (horizontal) diseno.copy(horizontal = CAJAS_HORIZONTAL) else diseno.copy(vertical = CAJAS_VERTICAL),
+                (if (horizontal) diseno.copy(horizontal = CAJAS_HORIZONTAL) else diseno.copy(vertical = CAJAS_VERTICAL))
+                    .copy(letras = emptyMap()),
             )
         }
 
@@ -199,18 +210,19 @@ fun PantallaRadio(
             Accion(Icons.Filled.Equalizer, "Ecualizar", onClick = onEcualizador),
             Accion(if (editando) Icons.Filled.Check else Icons.Filled.Edit, if (editando) "Listo" else "Editar",
                 color = if (editando) Retro.acento else Retro.texto) { editando = !editando },
-            Accion(Icons.Filled.Settings, "Ajustes", onClick = onAjustes),
+            if (editando) Accion(Icons.Filled.Refresh, "Reiniciar", onClick = restablecer)
+            else Accion(Icons.Filled.Settings, "Ajustes", onClick = onAjustes),
             Accion(Icons.Filled.PowerSettingsNew, "Apagar") { player?.stop() },
         )
 
         if (horizontal) {
             Row(Modifier.fillMaxSize()) {
-                AreaBloques(Modifier.weight(1f).fillMaxHeight(), cajas, editando, cambiarCaja, guardar, restablecer) { contenido(it) }
+                AreaBloques(Modifier.weight(1f).fillMaxHeight(), cajas, editando, cambiarCaja, guardar, diseno, cambiarLetra) { contenido(it) }
                 Riel(acciones, vertical = true, Modifier.width(76.dp).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                AreaBloques(Modifier.weight(1f).fillMaxWidth(), cajas, editando, cambiarCaja, guardar, restablecer) { contenido(it) }
+                AreaBloques(Modifier.weight(1f).fillMaxWidth(), cajas, editando, cambiarCaja, guardar, diseno, cambiarLetra) { contenido(it) }
                 Riel(acciones, vertical = false, Modifier.fillMaxWidth().height(64.dp))
             }
         }
@@ -263,7 +275,8 @@ private fun AreaBloques(
     editando: Boolean,
     onCambio: (Bloque, Caja) -> Unit,
     onFin: () -> Unit,
-    onRestablecer: () -> Unit,
+    diseno: Diseno,
+    onLetra: (Letra, Float) -> Unit,
     contenido: @Composable (Bloque) -> Unit,
 ) {
     BoxWithConstraints(modifier.padding(8.dp)) {
@@ -281,22 +294,7 @@ private fun AreaBloques(
                     ),
             ) {
                 contenido(b)
-                if (editando) MarcoEdicion(b, c, anchoTotal, altoTotal, { onCambio(b, it) }, onFin)
-            }
-        }
-        if (editando) {
-            Row(
-                Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xE6141414)).padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Arrastrá para mover · estirá desde las esquinas", color = Retro.acento, fontSize = tam(13f))
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "Restablecer", color = Color.White, fontSize = tam(13f), fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Retro.boton)
-                        .clickable(onClick = onRestablecer).padding(horizontal = 10.dp, vertical = 4.dp),
-                )
+                if (editando) MarcoEdicion(b, c, anchoTotal, altoTotal, { onCambio(b, it) }, onFin, diseno, onLetra)
             }
         }
     }
@@ -340,6 +338,8 @@ private fun BoxScope.MarcoEdicion(
     altoTotal: Dp,
     onCambio: (Caja) -> Unit,
     onFin: () -> Unit,
+    diseno: Diseno,
+    onLetra: (Letra, Float) -> Unit,
 ) {
     val densidad = LocalDensity.current
     val anchoPx = with(densidad) { anchoTotal.toPx() }
@@ -364,11 +364,21 @@ private fun BoxScope.MarcoEdicion(
                 }
             },
     ) {
-        Text(
-            bloque.titulo, color = Color.Black, fontSize = tam(14f), fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp))
-                .background(Retro.acento).padding(horizontal = 10.dp, vertical = 3.dp),
-        )
+        // En el medio: nombre del bloque y − + para el tamaño de lo de adentro
+        Row(
+            Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(Color(0xF0141414))
+                .border(1.dp, Retro.acento, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(bloque.titulo, color = Retro.acento, fontSize = tam(13f), fontWeight = FontWeight.Bold)
+            Letra.entries.filter { it.bloque == bloque }.forEach { l ->
+                val v = diseno.letra(l)
+                Text(l.titulo, color = Retro.texto, fontSize = tam(12f))
+                BotonMini("−") { onLetra(l, v - 0.1f) }
+                BotonMini("+") { onLetra(l, v + 0.1f) }
+            }
+        }
         Esquina.entries.forEach { e ->
             Box(
                 Modifier.align(e.alineacion).size(34.dp)
@@ -388,6 +398,14 @@ private fun BoxScope.MarcoEdicion(
     }
 }
 
+@Composable
+private fun BotonMini(texto: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)).background(Retro.boton).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(texto, color = Color.White, fontSize = tam(18f), fontWeight = FontWeight.Bold) }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Visor(
@@ -398,6 +416,8 @@ private fun Visor(
     sonando: String?,
     estado: String,
     enVivo: Boolean,
+    escalaNumero: Float,
+    escalaTexto: Float,
 ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -410,12 +430,14 @@ private fun Visor(
             Banda.WEB -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
         }
         val anchoDigitos = if (banda == Banda.WEB) 3.2f else 4.3f
-        val d = minOf(maxHeight.value / 2.2f, maxWidth.value / (anchoDigitos + 0.9f))
+        val base = minOf(maxHeight.value / 2.2f, maxWidth.value / (anchoDigitos + 0.9f))
+        val d = base * escalaNumero   // tamaño del número grande
+        val t = base * escalaTexto    // tamaño del texto de alrededor
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 emisora?.nombre ?: "—",
-                color = Retro.digito, fontSize = tam(d * 0.30f), fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(d * 0.36f),
+                color = Retro.digito, fontSize = tam(t * 0.30f), fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.36f),
             )
             Row(verticalAlignment = Alignment.Bottom) {
                 Box {
@@ -423,27 +445,27 @@ private fun Visor(
                     Text(valor.replace(' ', '!'), fontFamily = Segmentos, fontSize = tam(d), color = Retro.digito, lineHeight = tam(d * 1.1f))
                 }
                 Spacer(Modifier.width(6.dp))
-                Text(unidad, color = Retro.digito, fontSize = tam(d * 0.22f), modifier = Modifier.padding(bottom = (d * 0.1f).dp))
+                Text(unidad, color = Retro.digito, fontSize = tam(t * 0.22f), modifier = Modifier.padding(bottom = (d * 0.1f).dp))
             }
             Text(
                 sonando?.takeIf { it.isNotBlank() }?.let { "♪ $it" }
                     ?: emisora?.let { listOf(it.etiqueta(), it.ciudad).filter { s -> s.isNotBlank() }.joinToString(" · ") }
                     ?: " ",
-                color = Retro.texto, fontSize = tam(d * 0.21f), maxLines = 1, lineHeight = tam(d * 0.26f),
+                color = Retro.texto, fontSize = tam(t * 0.21f), maxLines = 1, lineHeight = tam(t * 0.26f),
                 modifier = Modifier.fillMaxWidth().basicMarquee(),
                 textAlign = TextAlign.Center,
             )
-            Text(estado, color = if (enVivo) Retro.vivo else Retro.textoSuave, fontSize = tam(d * 0.18f),
-                maxLines = 1, lineHeight = tam(d * 0.22f))
+            Text(estado, color = if (enVivo) Retro.vivo else Retro.textoSuave, fontSize = tam(t * 0.18f),
+                maxLines = 1, lineHeight = tam(t * 0.22f))
         }
     }
 }
 
 @Composable
-private fun Botones(player: Player?, quiereSonar: Boolean) {
+private fun Botones(player: Player?, quiereSonar: Boolean, escala: Float) {
     val context = LocalContext.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val icono = minOf(maxHeight.value * 0.5f, maxWidth.value / 7.4f * 0.6f).dp
+        val icono = (minOf(maxHeight.value * 0.5f, maxWidth.value / 7.4f * 0.6f) * escala).dp
         val boton: @Composable (Modifier, ImageVector, String, () -> Unit) -> Unit = { mod, ic, desc, accion ->
             Box(
                 mod.fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(Retro.boton).clickable(onClick = accion),
@@ -463,9 +485,15 @@ private fun Botones(player: Player?, quiereSonar: Boolean) {
     }
 }
 
-/** Las favoritas: 6 por fila; si hay más, se corre hacia el costado. El número es lo más grande. */
+/** Las favoritas: 6 por fila acostado, 3 parado; si hay más, se corren hacia el costado. */
 @Composable
-private fun Memorias(favoritas: List<Emisora>, actual: Emisora?, onTocar: (Emisora) -> Unit) {
+private fun Memorias(
+    favoritas: List<Emisora>,
+    actual: Emisora?,
+    escalaNumero: Float,
+    escalaNombre: Float,
+    onTocar: (Emisora) -> Unit,
+) {
     if (favoritas.isEmpty()) {
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.panel).padding(8.dp), contentAlignment = Alignment.Center) {
             Text("Tocá ★ Favorita para guardar la radio que suena.", color = Retro.textoSuave, fontSize = tam(14f), textAlign = TextAlign.Center)
@@ -474,11 +502,14 @@ private fun Memorias(favoritas: List<Emisora>, actual: Emisora?, onTocar: (Emiso
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val espacio = 5.dp
-        val ancho = (maxWidth - espacio * 5) / 6
+        // Parado: 3 por fila, bien anchas para que el número se vea grande. Acostado: 6.
+        val porFila = if (maxWidth < 500.dp) 3 else 6
+        val ancho = (maxWidth - espacio * (porFila - 1)) / porFila
         val alto = maxHeight
-        val hayNombre = alto.value > 48f
-        val numero = minOf(ancho.value / 4.1f, alto.value * (if (hayNombre) 0.42f else 0.6f))
-        val nombre = minOf(ancho.value / 7f, alto.value * 0.17f)
+        val hayNombre = alto.value > 56f
+        // Lo importante es el número; el nombre va chiquito abajo
+        val numero = minOf(ancho.value / 4.0f, alto.value * (if (hayNombre) 0.55f else 0.7f)) * escalaNumero
+        val nombre = minOf(ancho.value / 9f, alto.value * 0.12f) * escalaNombre
         LazyRow(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(espacio)) {
             items(favoritas, key = { it.id }) { e ->
                 val elegida = e.id == actual?.id

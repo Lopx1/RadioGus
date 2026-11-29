@@ -43,6 +43,7 @@ fun Rueda(
     onMover: (Float) -> Unit,
     onSoltar: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    escalaNumeros: Float = 1f,
 ) {
     val medidor = rememberTextMeasurer()
     val rango = rangoDial(banda, emisoras.size)
@@ -76,7 +77,7 @@ fun Rueda(
     ) {
         val c = center
         val r = size.minDimension / 2f * 0.96f
-        val estiloNumero = TextStyle(color = Retro.digito, fontSize = (r / 11f).toSp(), fontWeight = FontWeight.Bold)
+        val estiloNumero = TextStyle(color = Retro.digito, fontSize = (r / 11f * escalaNumeros).toSp(), fontWeight = FontWeight.Bold)
 
         // Aro y fondo
         drawCircle(Color(0xFF111111), r, c)

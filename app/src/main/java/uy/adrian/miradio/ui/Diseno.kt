@@ -36,18 +36,19 @@ enum class Bloque(val titulo: String) {
 /** Lugar de un bloque, en proporción del área (0 a 1). */
 data class Caja(val x: Float, val y: Float, val w: Float, val h: Float)
 
+// Acostado: las favoritas abajo a lo ancho, así los números salen grandes
 val CAJAS_HORIZONTAL = mapOf(
-    Bloque.VISOR to Caja(0f, 0f, 0.5f, 0.6f),
-    Bloque.BOTONES to Caja(0.51f, 0f, 0.49f, 0.28f),
-    Bloque.MEMORIAS to Caja(0.51f, 0.30f, 0.49f, 0.30f),
-    Bloque.DIAL to Caja(0f, 0.62f, 1f, 0.38f),
+    Bloque.VISOR to Caja(0f, 0f, 0.5f, 0.56f),
+    Bloque.BOTONES to Caja(0.51f, 0f, 0.49f, 0.26f),
+    Bloque.DIAL to Caja(0.51f, 0.27f, 0.49f, 0.29f),
+    Bloque.MEMORIAS to Caja(0f, 0.58f, 1f, 0.42f),
 )
 
 val CAJAS_VERTICAL = mapOf(
-    Bloque.VISOR to Caja(0f, 0f, 1f, 0.30f),
-    Bloque.DIAL to Caja(0f, 0.31f, 1f, 0.32f),
-    Bloque.BOTONES to Caja(0f, 0.64f, 1f, 0.14f),
-    Bloque.MEMORIAS to Caja(0f, 0.79f, 1f, 0.21f),
+    Bloque.VISOR to Caja(0f, 0f, 1f, 0.33f),
+    Bloque.DIAL to Caja(0f, 0.34f, 1f, 0.25f),
+    Bloque.BOTONES to Caja(0f, 0.60f, 1f, 0.14f),
+    Bloque.MEMORIAS to Caja(0f, 0.75f, 1f, 0.25f),
 )
 
 data class Diseno(
@@ -55,7 +56,21 @@ data class Diseno(
     val colores: SkinColor = SkinColor.GRIS,
     val horizontal: Map<Bloque, Caja> = CAJAS_HORIZONTAL,
     val vertical: Map<Bloque, Caja> = CAJAS_VERTICAL,
-)
+    /** Tamaño de letra/números dentro de cada bloque (1 = automático). */
+    val letras: Map<Letra, Float> = emptyMap(),
+) {
+    fun letra(l: Letra) = letras[l] ?: 1f
+}
+
+/** Lo que se puede agrandar o achicar adentro de los bloques. */
+enum class Letra(val bloque: Bloque, val titulo: String) {
+    VISOR_NUMERO(Bloque.VISOR, "Número"),
+    VISOR_TEXTO(Bloque.VISOR, "Texto"),
+    DIAL_NUMEROS(Bloque.DIAL, "Números"),
+    BOTONES_ICONOS(Bloque.BOTONES, "Íconos"),
+    MEMORIAS_NUMERO(Bloque.MEMORIAS, "Número"),
+    MEMORIAS_NOMBRE(Bloque.MEMORIAS, "Nombre"),
+}
 
 object DisenoStore {
     val estado = mutableStateOf(Diseno())
@@ -64,8 +79,13 @@ object DisenoStore {
         estado.value = Diseno(
             dial = runCatching { TipoDial.valueOf(p.getString("d_dial", "REGLA")!!) }.getOrDefault(TipoDial.REGLA),
             colores = runCatching { SkinColor.valueOf(p.getString("d_colores", "GRIS")!!) }.getOrDefault(SkinColor.GRIS),
-            horizontal = leerCajas(p.getString("d_cajas_h", null), CAJAS_HORIZONTAL),
-            vertical = leerCajas(p.getString("d_cajas_v", null), CAJAS_VERTICAL),
+            horizontal = leerCajas(p.getString("d_cajas_h2", null), CAJAS_HORIZONTAL),
+            vertical = leerCajas(p.getString("d_cajas_v2", null), CAJAS_VERTICAL),
+            letras = p.getString("d_letras", "").orEmpty().split(";").mapNotNull { parte ->
+                val kv = parte.split(":")
+                val l = runCatching { Letra.valueOf(kv[0]) }.getOrNull() ?: return@mapNotNull null
+                kv.getOrNull(1)?.toFloatOrNull()?.let { l to it }
+            }.toMap(),
         )
     }
 
@@ -79,8 +99,9 @@ object DisenoStore {
         p.edit()
             .putString("d_dial", d.dial.name)
             .putString("d_colores", d.colores.name)
-            .putString("d_cajas_h", escribirCajas(d.horizontal))
-            .putString("d_cajas_v", escribirCajas(d.vertical))
+            .putString("d_cajas_h2", escribirCajas(d.horizontal))
+            .putString("d_cajas_v2", escribirCajas(d.vertical))
+            .putString("d_letras", d.letras.entries.joinToString(";") { (l, v) -> String.format(Locale.US, "%s:%.2f", l.name, v) })
             .apply()
     }
 
