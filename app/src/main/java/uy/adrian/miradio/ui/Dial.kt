@@ -3,8 +3,6 @@ package uy.adrian.miradio.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -17,7 +15,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Emisora
 
@@ -37,8 +34,8 @@ fun masCercana(valor: Float, lista: List<Emisora>): Emisora? =
     lista.filter { it.tieneSenal }.minByOrNull { kotlin.math.abs(posicionEnDial(it, lista) - valor) }
 
 /**
- * Dial con rayitas, números arriba y abajo y la aguja roja.
- * Se arrastra con el dedo como una perilla; al soltar, engancha la radio más cercana.
+ * Skin "Regla": rayitas con números arriba y abajo, puntitos de las radios y la aguja roja.
+ * Se arrastra con el dedo; al soltar engancha la radio más cercana. Se acomoda a cualquier alto.
  */
 @Composable
 fun Dial(
@@ -54,24 +51,20 @@ fun Dial(
     val valorActual by rememberUpdatedState(valor)
     val mover by rememberUpdatedState(onMover)
     val soltar by rememberUpdatedState(onSoltar)
-    val estiloNumero = TextStyle(color = Retro.digito, fontSize = 13.sp, fontWeight = FontWeight.Bold)
 
     Canvas(
         modifier
-            .fillMaxWidth()
             .pointerInput(banda, emisoras.size) {
-                val ancho = size.width.toFloat()
-                val margen = 20.dp.toPx()
+                val margen = 22.dp.toPx()
                 fun aValor(x: Float): Float {
-                    val t = ((x - margen) / (ancho - 2 * margen)).coerceIn(0f, 1f)
+                    val t = ((x - margen) / (size.width - 2 * margen)).coerceIn(0f, 1f)
                     return rango.start + t * (rango.endInclusive - rango.start)
                 }
                 detectTapGestures { soltar(aValor(it.x)) }
             }
             .pointerInput(banda, emisoras.size) {
-                val ancho = size.width.toFloat()
-                val margen = 20.dp.toPx()
-                val porPixel = (rango.endInclusive - rango.start) / (ancho - 2 * margen)
+                val margen = 22.dp.toPx()
+                val porPixel = (rango.endInclusive - rango.start) / (size.width - 2 * margen)
                 var v = valorActual
                 detectHorizontalDragGestures(
                     onDragStart = { v = valorActual },
@@ -84,42 +77,56 @@ fun Dial(
                 }
             },
     ) {
-        val margen = 20.dp.toPx()
+        val margen = 22.dp.toPx()
         val ancho = size.width - 2 * margen
         val alto = size.height
         fun x(v: Float) = margen + (v - rango.start) / (rango.endInclusive - rango.start) * ancho
-        val medio = alto / 2f
-        val largoRaya = alto * 0.22f
 
-        // Rayitas y números
+        // Filas, de arriba a abajo: números · puntitos · rayitas · números
+        val letra = (alto * 0.16f).coerceIn(10.dp.toPx(), 18.dp.toPx())
+        val estilo = TextStyle(color = Retro.digito, fontSize = letra.toSp(), fontWeight = FontWeight.Bold)
+        val altoNumero = medidor.measure("88", estilo).size.height.toFloat()
+        val numerosAbajo = banda != Banda.WEB
+        val topRayas = altoNumero + 12.dp.toPx()
+        val finRayas = alto - (if (numerosAbajo) altoNumero + 4.dp.toPx() else 4.dp.toPx())
+        val yPuntos = altoNumero + 6.dp.toPx()
+        val medioRayas = (topRayas + finRayas) / 2f
+        val largo = (finRayas - topRayas) / 2f
+
+        // Fondo de la escala
+        drawRect(Retro.visor, topLeft = Offset(0f, 0f), size = Size(size.width, alto))
+
+        fun raya(v: Float, grande: Boolean) {
+            val px = x(v)
+            val l = if (grande) largo else largo * 0.5f
+            drawLine(
+                if (grande) Retro.digito else Retro.textoSuave,
+                Offset(px, medioRayas - l), Offset(px, medioRayas + l),
+                if (grande) 2.5.dp.toPx() else 1.2.dp.toPx(),
+            )
+        }
+        fun numero(v: Float, texto: String, arriba: Boolean) {
+            val m = medidor.measure(texto, estilo)
+            val y = if (arriba) 2.dp.toPx() else alto - m.size.height - 1.dp.toPx()
+            drawText(m, topLeft = Offset(x(v) - m.size.width / 2f, y))
+        }
+
         when (banda) {
             Banda.FM -> {
                 var f = 88
                 while (f <= 108) {
-                    val px = x(f.toFloat())
-                    drawLine(Retro.digito, Offset(px, medio - largoRaya), Offset(px, medio + largoRaya), 3f)
-                    val texto = medidor.measure(f.toString(), estiloNumero)
-                    val y = if (f % 2 == 0) medio - largoRaya - texto.size.height - 4f else medio + largoRaya + 4f
-                    drawText(texto, topLeft = Offset(px - texto.size.width / 2f, y))
-                    if (f < 108) {
-                        val medioPx = x(f + 0.5f)
-                        drawLine(Retro.textoSuave, Offset(medioPx, medio - largoRaya / 2), Offset(medioPx, medio + largoRaya / 2), 2f)
-                    }
+                    raya(f.toFloat(), true)
+                    if (f < 108) raya(f + 0.5f, false)
+                    numero(f.toFloat(), f.toString(), arriba = f % 2 == 0)
                     f++
                 }
             }
             Banda.AM -> {
                 var f = 550
                 while (f <= 1700) {
-                    val px = x(f.toFloat())
                     val grande = f % 100 == 0
-                    val l = if (grande) largoRaya else largoRaya / 2
-                    drawLine(if (grande) Retro.digito else Retro.textoSuave, Offset(px, medio - l), Offset(px, medio + l), if (grande) 3f else 2f)
-                    if (grande) {
-                        val texto = medidor.measure((f / 10).toString(), estiloNumero)
-                        val y = if ((f / 100) % 2 == 0) medio - largoRaya - texto.size.height - 4f else medio + largoRaya + 4f
-                        drawText(texto, topLeft = Offset(px - texto.size.width / 2f, y))
-                    }
+                    raya(f.toFloat(), grande)
+                    if (grande) numero(f.toFloat(), (f / 10).toString(), arriba = (f / 100) % 2 == 0)
                     f += 50
                 }
             }
@@ -132,33 +139,33 @@ fun Dial(
                 }
                 var i = 0
                 while (i < total) {
-                    val px = x(i.toFloat())
                     val grande = i % (cada * 5) == 0
-                    val l = if (grande) largoRaya else largoRaya / 2
-                    drawLine(if (grande) Retro.digito else Retro.textoSuave, Offset(px, medio - l), Offset(px, medio + l), if (grande) 3f else 2f)
-                    if (grande) {
-                        val texto = medidor.measure((i + 1).toString(), estiloNumero)
-                        drawText(texto, topLeft = Offset(px - texto.size.width / 2f, medio - largoRaya - texto.size.height - 4f))
-                    }
+                    raya(i.toFloat(), grande)
+                    if (grande) numero(i.toFloat(), (i + 1).toString(), arriba = true)
                     i += cada
                 }
             }
         }
 
-        // Puntitos de las radios: claros si se pueden escuchar, oscuros si no
+        // Puntitos de las radios: celestes si se pueden escuchar
         if (banda != Banda.WEB || emisoras.size <= 150) {
+            val radio = 2.5.dp.toPx()
             emisoras.forEach { e ->
-                val px = x(posicionEnDial(e, emisoras))
                 drawCircle(
                     color = if (e.tieneSenal) Retro.linea else Retro.segmentoApagado,
-                    radius = 3.5f.dp.toPx() / 1.5f,
-                    center = Offset(px, alto - 8.dp.toPx()),
+                    radius = radio,
+                    center = Offset(x(posicionEnDial(e, emisoras)), yPuntos),
                 )
             }
         }
 
         // Aguja
         val ax = x(valor.coerceIn(rango.start, rango.endInclusive))
-        drawRect(Retro.aguja, topLeft = Offset(ax - 3.dp.toPx() / 2, 4.dp.toPx()), size = Size(3.dp.toPx(), alto - 8.dp.toPx()))
+        val anchoAguja = 3.dp.toPx()
+        drawRect(
+            Retro.aguja,
+            topLeft = Offset(ax - anchoAguja / 2, yPuntos - 4.dp.toPx()),
+            size = Size(anchoAguja, finRayas - yPuntos + 4.dp.toPx()),
+        )
     }
 }

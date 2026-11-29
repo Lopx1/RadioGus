@@ -3,6 +3,7 @@ package uy.adrian.miradio.ui
 import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import java.util.Locale
 
 /** Cómo se ve el dial. */
 enum class TipoDial(val titulo: String) {
@@ -24,44 +25,77 @@ enum class SkinColor(
     AZUL("Azul noche", Color(0xFF90CAF9), Color(0xFF42A5F5), Color(0xFFFF7043), Color(0xFF141C26)),
 }
 
-/** Skin elegido y el tamaño de cada bloque de la pantalla principal (1 = normal). */
+/** Las partes de la pantalla principal que se pueden mover y estirar. */
+enum class Bloque(val titulo: String) {
+    VISOR("Visor"),
+    DIAL("Dial"),
+    BOTONES("Botones"),
+    MEMORIAS("Memorias"),
+}
+
+/** Lugar de un bloque, en proporción del área (0 a 1). */
+data class Caja(val x: Float, val y: Float, val w: Float, val h: Float)
+
+val CAJAS_HORIZONTAL = mapOf(
+    Bloque.VISOR to Caja(0f, 0f, 0.5f, 0.6f),
+    Bloque.BOTONES to Caja(0.51f, 0f, 0.49f, 0.28f),
+    Bloque.MEMORIAS to Caja(0.51f, 0.30f, 0.49f, 0.30f),
+    Bloque.DIAL to Caja(0f, 0.62f, 1f, 0.38f),
+)
+
+val CAJAS_VERTICAL = mapOf(
+    Bloque.VISOR to Caja(0f, 0f, 1f, 0.30f),
+    Bloque.DIAL to Caja(0f, 0.31f, 1f, 0.32f),
+    Bloque.BOTONES to Caja(0f, 0.64f, 1f, 0.14f),
+    Bloque.MEMORIAS to Caja(0f, 0.79f, 1f, 0.21f),
+)
+
 data class Diseno(
     val dial: TipoDial = TipoDial.REGLA,
     val colores: SkinColor = SkinColor.GRIS,
-    val visor: Float = 1f,
-    val dialTam: Float = 1f,
-    val botones: Float = 1f,
-    val memorias: Float = 1f,
+    val horizontal: Map<Bloque, Caja> = CAJAS_HORIZONTAL,
+    val vertical: Map<Bloque, Caja> = CAJAS_VERTICAL,
 )
 
 object DisenoStore {
-    const val MIN = 0.6f
-    const val MAX = 1.8f
-
     val estado = mutableStateOf(Diseno())
 
     fun cargar(p: SharedPreferences) {
         estado.value = Diseno(
             dial = runCatching { TipoDial.valueOf(p.getString("d_dial", "REGLA")!!) }.getOrDefault(TipoDial.REGLA),
             colores = runCatching { SkinColor.valueOf(p.getString("d_colores", "GRIS")!!) }.getOrDefault(SkinColor.GRIS),
-            visor = p.getFloat("d_visor", 1f),
-            dialTam = p.getFloat("d_dialtam", 1f),
-            botones = p.getFloat("d_botones", 1f),
-            memorias = p.getFloat("d_memorias", 1f),
+            horizontal = leerCajas(p.getString("d_cajas_h", null), CAJAS_HORIZONTAL),
+            vertical = leerCajas(p.getString("d_cajas_v", null), CAJAS_VERTICAL),
         )
     }
 
-    fun guardar(p: SharedPreferences, d: Diseno) {
+    /** Cambia lo que se ve (sin guardar): se usa mientras se arrastra. */
+    fun mostrar(d: Diseno) {
+        estado.value = d
+    }
+
+    fun guardar(p: SharedPreferences, d: Diseno = estado.value) {
         estado.value = d
         p.edit()
             .putString("d_dial", d.dial.name)
             .putString("d_colores", d.colores.name)
-            .putFloat("d_visor", d.visor)
-            .putFloat("d_dialtam", d.dialTam)
-            .putFloat("d_botones", d.botones)
-            .putFloat("d_memorias", d.memorias)
+            .putString("d_cajas_h", escribirCajas(d.horizontal))
+            .putString("d_cajas_v", escribirCajas(d.vertical))
             .apply()
     }
 
-    fun limitar(v: Float) = v.coerceIn(MIN, MAX)
+    private fun escribirCajas(m: Map<Bloque, Caja>) = m.entries.joinToString(";") { (b, c) ->
+        String.format(Locale.US, "%s:%.4f,%.4f,%.4f,%.4f", b.name, c.x, c.y, c.w, c.h)
+    }
+
+    private fun leerCajas(texto: String?, porDefecto: Map<Bloque, Caja>): Map<Bloque, Caja> {
+        if (texto.isNullOrBlank()) return porDefecto
+        val leidas = texto.split(";").mapNotNull { parte ->
+            val (nombre, numeros) = parte.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
+            val b = runCatching { Bloque.valueOf(nombre) }.getOrNull() ?: return@mapNotNull null
+            val n = numeros.split(",").mapNotNull { it.toFloatOrNull() }
+            if (n.size != 4) null else b to Caja(n[0], n[1], n[2], n[3])
+        }.toMap()
+        return porDefecto + leidas
+    }
 }

@@ -84,10 +84,10 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                     }
                 }
             }
-            Opcion("Volver los tamaños a lo normal") {
-                DisenoStore.guardar(prefs, diseno.copy(visor = 1f, dialTam = 1f, botones = 1f, memorias = 1f))
+            Opcion("Volver a acomodar todo como al principio") {
+                DisenoStore.guardar(prefs, diseno.copy(horizontal = CAJAS_HORIZONTAL, vertical = CAJAS_VERTICAL))
             }
-            Nota("Para agrandar o achicar cada parte, tocá el lápiz arriba en la pantalla de la radio.")
+            Nota("Para mover o agrandar cada parte, tocá el lápiz en la pantalla de la radio: arrastrás para mover y estirás desde las esquinas.")
 
             Spacer(Modifier.height(20.dp))
             Titulo("CALIDAD DEL SONIDO Y DATOS")
