@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -137,11 +138,9 @@ fun Rueda(
         emisoras.forEach { e ->
             val ang = anguloDe(posicionEnDial(e, emisoras))
             if (visible(ang)) {
-                drawCircle(
-                    if (e.tieneSenal) Retro.linea else Retro.segmentoApagado,
-                    radius = 3.dp.toPx(),
-                    center = punto(ang, r * 0.975f),
-                )
+                val centro = punto(ang, r * 0.975f)
+                if (e.tieneSenal) drawCircle(Retro.linea, 3.dp.toPx(), centro)
+                else drawCircle(Retro.sinSenal, 2.4.dp.toPx(), centro, style = Stroke(1.2.dp.toPx()))
             }
         }
 

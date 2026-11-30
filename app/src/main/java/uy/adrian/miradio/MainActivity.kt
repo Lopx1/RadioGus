@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
             cargando = p.playbackState == Player.STATE_BUFFERING,
             // El título que mandan algunas radios con la canción o el programa del momento
             sonando = p.mediaMetadata.title?.toString(),
+            error = p.playerError != null,
         )
     }
 

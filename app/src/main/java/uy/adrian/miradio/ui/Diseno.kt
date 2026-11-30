@@ -19,9 +19,9 @@ enum class SkinColor(
     val aguja: Color,
     val visor: Color,
 ) {
-    GRIS("Gris clásico", Color(0xFFCBCBCB), Color(0xFF29B6F6), Color(0xFFD32F2F), Color(0xFF2A2A2A)),
+    GRIS("Gris clásico", Color(0xFFCBCBCB), Color(0xFF29B6F6), Color(0xFFFF4A4A), Color(0xFF2A2A2A)),
     AMBAR("Ámbar", Color(0xFFFFB74D), Color(0xFFFF8F00), Color(0xFFFF5252), Color(0xFF2B2117)),
-    VERDE("Verde LCD", Color(0xFF9CFF9C), Color(0xFF43A047), Color(0xFFFF5252), Color(0xFF15211A)),
+    VERDE("Verde LCD", Color(0xFF9CFF9C), Color(0xFF66BB6A), Color(0xFFFF5252), Color(0xFF15211A)),
     AZUL("Azul noche", Color(0xFF90CAF9), Color(0xFF42A5F5), Color(0xFFFF7043), Color(0xFF141C26)),
 }
 
@@ -74,6 +74,9 @@ enum class Letra(val bloque: Bloque, val titulo: String) {
 
 object DisenoStore {
     val estado = mutableStateOf(Diseno())
+
+    /** Si la pantalla principal está en modo "acomodar" (se entra desde Ajustes). */
+    val editando = mutableStateOf(false)
 
     fun cargar(p: SharedPreferences) {
         estado.value = Diseno(

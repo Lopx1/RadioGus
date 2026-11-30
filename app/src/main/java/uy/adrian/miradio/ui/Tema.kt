@@ -12,6 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
@@ -41,7 +50,10 @@ object Retro {
     val linea: Color get() = DisenoStore.estado.value.colores.linea
     val digito: Color get() = DisenoStore.estado.value.colores.digito
     val aguja: Color get() = DisenoStore.estado.value.colores.aguja
+    /** Solo para los segmentos "apagados" de fondo; nunca para información. */
     val segmentoApagado: Color get() = digito.copy(alpha = 0.13f)
+    /** Radios que no se pueden escuchar por internet: tenue pero legible. */
+    val sinSenal = Color(0xFF8A8A8A)
     val texto = Color(0xFFE0E0E0)
     val textoSuave = Color(0xFF9E9E9E)
     val boton = Color(0xFF4A4A4A)
@@ -67,34 +79,6 @@ fun TemaRadio(contenido: @Composable () -> Unit) {
     )
 }
 
-/** Botón gris en bloque, como los de la radio de las capturas. */
-@Composable
-fun BotonBloque(
-    modifier: Modifier = Modifier,
-    icono: ImageVector? = null,
-    texto: String? = null,
-    resaltado: Boolean = false,
-    descripcion: String? = null,
-    escala: Float = 1f,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier
-            .height((56 * escala).dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (resaltado) Retro.boton.copy(alpha = 1f) else Retro.boton)
-            .border(1.dp, if (resaltado) Retro.linea else Color.Transparent, RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (icono != null) {
-            Icon(icono, contentDescription = descripcion ?: texto, tint = Color.White, modifier = Modifier.size((30 * escala).dp))
-        } else if (texto != null) {
-            Text(texto, color = Color.White, fontSize = (26 * escala).sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
 @Composable
 fun BarraArriba(titulo: String, onVolver: () -> Unit) {
     Column {
@@ -104,7 +88,7 @@ fun BarraArriba(titulo: String, onVolver: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
-                Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onVolver),
+                Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onVolver),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver", tint = Retro.texto)
@@ -113,4 +97,108 @@ fun BarraArriba(titulo: String, onVolver: () -> Unit) {
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(Retro.linea))
     }
+}
+
+// ---------- Controles con estilo de radio (en vez de los de Material) ----------
+
+/** Lucecita tipo LED: prendida = elegido. */
+@Composable
+fun Luz(prendida: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (prendida) Retro.acento else Color(0xFF1A1A1A))
+            .border(1.dp, if (prendida) Retro.acento else Retro.textoSuave, androidx.compose.foundation.shape.CircleShape),
+    )
+}
+
+/** Botón en bloque que se puede elegir: tiene su LED y mide al menos 48dp. */
+@Composable
+fun OpcionRetro(
+    texto: String,
+    modifier: Modifier = Modifier,
+    elegida: Boolean = false,
+    conLuz: Boolean = true,
+    detalle: String? = null,
+    colorTexto: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (elegida) Retro.boton else Retro.botonOscuro)
+            .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (conLuz) Luz(elegida)
+        Column {
+            Text(texto, color = colorTexto, fontSize = 17.sp, fontWeight = if (elegida) FontWeight.Bold else FontWeight.Normal)
+            if (detalle != null) Text(detalle, color = Retro.textoSuave, fontSize = 14.sp)
+        }
+    }
+}
+
+/** Llave de encendido tipo radio vieja: dos posiciones con su texto. */
+@Composable
+fun InterruptorRetro(prendido: Boolean, onCambio: (Boolean) -> Unit) {
+    Row(
+        Modifier.height(48.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF151515))
+            .border(1.dp, Retro.boton, RoundedCornerShape(6.dp)).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        listOf(false to "APAGADO", true to "PRENDIDO").forEach { (valor, texto) ->
+            val elegido = prendido == valor
+            Box(
+                Modifier.fillMaxHeight().clip(RoundedCornerShape(4.dp))
+                    .background(if (elegido) Retro.boton else Color.Transparent)
+                    .clickable { onCambio(valor) }.padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    texto, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    color = when { !elegido -> Retro.textoSuave; valor -> Retro.acento; else -> Color.White },
+                )
+            }
+        }
+    }
+}
+
+/** Campo para escribir, con el fondo del visor. */
+@Composable
+fun CampoRetro(valor: String, onCambio: (String) -> Unit, pista: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(6.dp)).background(Retro.visor)
+            .border(1.dp, Retro.boton, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, null, tint = Retro.textoSuave)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (valor.isEmpty()) Text(pista, color = Retro.textoSuave, fontSize = 16.sp, maxLines = 1)
+            BasicTextField(
+                value = valor, onValueChange = onCambio, singleLine = true,
+                textStyle = TextStyle(color = Retro.texto, fontSize = 17.sp),
+                cursorBrush = SolidColor(Retro.linea),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (valor.isNotEmpty()) {
+            Box(Modifier.size(48.dp).clickable { onCambio("") }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Close, "Borrar", tint = Retro.textoSuave)
+            }
+        }
+    }
+}
+
+@Composable
+fun TituloSeccion(t: String, modifier: Modifier = Modifier) {
+    Text(t, color = Retro.linea, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = modifier.padding(bottom = 8.dp))
+}
+
+@Composable
+fun NotaChica(t: String, modifier: Modifier = Modifier) {
+    Text(t, color = Retro.textoSuave, fontSize = 14.sp, modifier = modifier.padding(top = 6.dp))
 }

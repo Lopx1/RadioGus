@@ -64,7 +64,8 @@ object Reproductor {
         val p = player ?: return
         val actual = Repositorio.actual.value
         when {
-            p.mediaItemCount == 0 || p.currentMediaItem?.mediaId != actual?.id ->
+            // Si falló la conexión, volver a probar desde cero (con todas las transmisiones)
+            p.playerError != null || p.mediaItemCount == 0 || p.currentMediaItem?.mediaId != actual?.id ->
                 actual?.let { tocar(context, p, it) }
             p.playWhenReady -> p.pause()
             else -> {

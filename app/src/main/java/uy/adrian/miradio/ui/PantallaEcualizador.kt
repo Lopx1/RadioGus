@@ -8,6 +8,12 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,9 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,6 +65,7 @@ private val presetsPropios = listOf(
     "Tango y folclore" to listOf(2f, 1f, 2f, 3f, 1f),
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PantallaEcualizador(onVolver: () -> Unit) {
     val context = LocalContext.current
@@ -112,69 +116,108 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
             guardar(); encender()
         }
 
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp)) {
+        var presetElegido by remember { mutableStateOf(prefs.getString("eq_preset_nombre", "Plano") ?: "Plano") }
+        fun elegirPreset(nombre: String, valores: List<Int>) {
+            presetElegido = nombre
+            prefs.edit().putString("eq_preset_nombre", nombre).apply()
+            usar(valores)
+        }
+
+        val encendido: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Ecualizador encendido", color = Retro.texto, fontSize = 19.sp, modifier = Modifier.weight(1f))
-                Switch(checked = activo, onCheckedChange = {
+                Text("Ecualizador", color = Retro.texto, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                InterruptorRetro(activo) {
                     activo = it
                     prefs.edit().putBoolean(Prefs.EQ_ACTIVO, it).apply()
-                })
-            }
-            Spacer(Modifier.height(12.dp))
-
-            Text("PREAJUSTES", color = Retro.textoSuave, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip("Plano") { usar(List(bandas.size) { 0 }) }
-                presetsPropios.forEach { (nombre, db) ->
-                    Chip(nombre) { usar(repartir(db, bandas.size)) }
                 }
-                presets.forEach { (nombre, valores) -> Chip(nombre) { usar(valores) } }
             }
-
-            Spacer(Modifier.height(18.dp))
-            // Perillas deslizantes, una por banda
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                bandas.forEachIndexed { i, hz ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            String.format(Locale.US, "%+.0f", niveles[i] / 100f),
-                            color = if (activo) Retro.digito else Retro.textoSuave, fontSize = 14.sp,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Fader(
-                            valor = niveles[i], min = min, max = max, encendido = activo,
-                            onCambio = { niveles[i] = it; guardar(); encender() },
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(textoHz(hz), color = Retro.textoSuave, fontSize = 13.sp)
+        }
+        val todosLosPresets = listOf("Plano" to List(bandas.size) { 0 }) +
+            presetsPropios.map { (nombre, db) -> nombre to repartir(db, bandas.size) } +
+            presets.filter { it.first != "Plano" && it.first != "Normal" }
+        val preajustes: @Composable (Boolean) -> Unit = { enFilas ->
+            TituloSeccion("PREAJUSTES")
+            val chips: @Composable () -> Unit = {
+                todosLosPresets.forEach { (nombre, valores) ->
+                    OpcionRetro(nombre, elegida = presetElegido == nombre) { elegirPreset(nombre, valores) }
+                }
+            }
+            if (enFilas) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+            } else {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+            }
+        }
+        val refuerzo: @Composable () -> Unit = {
+            TituloSeccion("REFUERZO DE GRAVES")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "No", 350 to "Poco", 650 to "Medio", 1000 to "Mucho").forEach { (valor, texto) ->
+                    OpcionRetro(texto, elegida = graves == valor) {
+                        graves = valor
+                        prefs.edit().putInt(Prefs.BASS, valor).apply()
+                        if (valor > 0) encender()
                     }
                 }
             }
-            Text(
-                "dB arriba · Hz abajo. Izquierda = graves, derecha = agudos.",
-                color = Retro.textoSuave, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
-            )
+            NotaChica("Con auriculares o en el auto se nota más. Si suena raro, bajalo.")
+        }
+        val faders: @Composable (Modifier) -> Unit = { mod ->
+            Column(mod.clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    bandas.forEachIndexed { i, hz ->
+                        Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                String.format(Locale.US, "%+.0f", niveles[i] / 100f),
+                                color = if (activo) Retro.digito else Retro.textoSuave, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Fader(
+                                valor = niveles[i], min = min, max = max, encendido = activo,
+                                modifier = Modifier.weight(1f),
+                                onCambio = {
+                                    niveles[i] = it
+                                    presetElegido = "A mano"
+                                    prefs.edit().putString("eq_preset_nombre", "A mano").apply()
+                                    guardar(); encender()
+                                },
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(textoHz(hz), color = Retro.textoSuave, fontSize = 14.sp)
+                        }
+                    }
+                }
+                Text(
+                    "Graves a la izquierda, agudos a la derecha",
+                    color = Retro.textoSuave, fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center,
+                )
+            }
+        }
 
-            Spacer(Modifier.height(20.dp))
-            Text("Refuerzo de graves", color = Retro.texto, fontSize = 18.sp)
-            Slider(
-                value = graves.toFloat(),
-                onValueChange = {
-                    graves = it.roundToInt()
-                    prefs.edit().putInt(Prefs.BASS, graves).apply()
-                    encender()
-                },
-                valueRange = 0f..1000f,
-                colors = SliderDefaults.colors(thumbColor = Retro.acento, activeTrackColor = Retro.acento),
-            )
-            Text(
-                "Con auriculares Bluetooth se nota más. Si suena raro, bajalo.",
-                color = Retro.textoSuave, fontSize = 13.sp,
-            )
+        // Sin scroll general: así arrastrar una perilla nunca mueve la pantalla
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(14.dp)) {
+            if (maxWidth > maxHeight) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    faders(Modifier.weight(1.2f).fillMaxHeight())
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                        encendido()
+                        Spacer(Modifier.height(14.dp))
+                        preajustes(true)
+                        Spacer(Modifier.height(14.dp))
+                        refuerzo()
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    encendido()
+                    Spacer(Modifier.height(14.dp))
+                    preajustes(false)
+                    Spacer(Modifier.height(14.dp))
+                    faders(Modifier.fillMaxWidth().weight(1f))
+                    Spacer(Modifier.height(14.dp))
+                    refuerzo()
+                }
+            }
         }
     }
 }
@@ -191,20 +234,12 @@ private fun repartir(db: List<Float>, cantidad: Int): List<Int> = List(cantidad)
 private fun textoHz(hz: Int): String =
     if (hz >= 1000) String.format(Locale.US, if (hz % 1000 == 0) "%.0fk" else "%.1fk", hz / 1000f) else "$hz"
 
-@Composable
-private fun Chip(texto: String, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(RoundedCornerShape(4.dp)).background(Retro.boton).clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) { Text(texto, color = Color.White, fontSize = 15.sp) }
-}
-
 /** Fader vertical tipo consola vieja. */
 @Composable
-private fun Fader(valor: Int, min: Int, max: Int, encendido: Boolean, onCambio: (Int) -> Unit) {
+private fun Fader(valor: Int, min: Int, max: Int, encendido: Boolean, modifier: Modifier = Modifier, onCambio: (Int) -> Unit) {
     val cambiar by rememberUpdatedState(onCambio)
     Canvas(
-        Modifier.width(46.dp).height(210.dp)
+        modifier.width(56.dp).heightIn(min = 120.dp)
             .pointerInput(min, max) {
                 fun desdeY(y: Float): Int {
                     val t = 1f - (y / size.height).coerceIn(0f, 1f)
@@ -229,12 +264,12 @@ private fun Fader(valor: Int, min: Int, max: Int, encendido: Boolean, onCambio: 
         val margen = 10.dp.toPx()
         val alto = size.height - 2 * margen
         // Riel
-        drawRoundRect(Color(0xFF151515), Offset(cx - 3.dp.toPx(), margen), Size(6.dp.toPx(), alto), CornerRadius(3f, 3f))
+        drawRoundRect(Color(0xFF151515), Offset(cx - 3.dp.toPx(), margen), Size(6.dp.toPx(), alto), CornerRadius(3.dp.toPx()))
         // Rayitas
         for (k in 0..8) {
             val y = margen + alto * k / 8f
             val l = if (k == 4) 14.dp.toPx() else 8.dp.toPx()
-            drawLine(Retro.textoSuave, Offset(cx - l - 6.dp.toPx(), y), Offset(cx - 6.dp.toPx(), y), 2f)
+            drawLine(Retro.textoSuave, Offset(cx - l - 6.dp.toPx(), y), Offset(cx - 6.dp.toPx(), y), 1.dp.toPx())
         }
         // Perilla
         val t = (valor - min).toFloat() / (max - min)
@@ -245,6 +280,6 @@ private fun Fader(valor: Int, min: Int, max: Int, encendido: Boolean, onCambio: 
             if (encendido) Color(0xFFBDBDBD) else Color(0xFF6A6A6A),
             Offset(cx - ancho / 2, y - altoPerilla / 2), Size(ancho, altoPerilla), CornerRadius(4.dp.toPx()),
         )
-        drawLine(if (encendido) Retro.aguja else Color(0xFF444444), Offset(cx - ancho / 2 + 4, y), Offset(cx + ancho / 2 - 4, y), 3f)
+        drawLine(if (encendido) Retro.aguja else Color(0xFF444444), Offset(cx - ancho / 2 + 3.dp.toPx(), y), Offset(cx + ancho / 2 - 3.dp.toPx(), y), 2.5.dp.toPx())
     }
 }

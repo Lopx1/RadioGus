@@ -43,7 +43,10 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -59,6 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,6 +87,8 @@ data class EstadoAudio(
     val quiereSonar: Boolean = false,
     val cargando: Boolean = false,
     val sonando: String? = null,
+    /** Se agotaron los reintentos: la radio no conecta. */
+    val error: Boolean = false,
 )
 
 /** Pasa un tamaño "en dp" a sp sin que lo agrande la letra grande del sistema (si no, se desborda). */
@@ -106,7 +113,13 @@ fun PantallaRadio(
     val aviso by Repositorio.aviso.collectAsState()
     val cargandoLista by Repositorio.cargando.collectAsState()
     val diseno by DisenoStore.estado
-    var editando by remember { mutableStateOf(false) }
+    var editando by DisenoStore.editando
+    var confirmarReinicio by remember { mutableStateOf(false) }
+    // Atrás sale del modo acomodar en vez de cerrar la app
+    BackHandler(enabled = editando) {
+        editando = false
+        DisenoStore.guardar(prefs)
+    }
 
     val deLaBanda = remember(todas, banda) { Repositorio.deBanda(banda, todas) }
 
@@ -126,6 +139,7 @@ fun PantallaRadio(
         arrastrando != null -> if (bajoAguja != null) "Soltá para escuchar" else "Sintonizando…"
         actual == null -> aviso ?: "Mové el dial o elegí una radio"
         actual?.tieneSenal == false -> "Esta radio no transmite por internet"
+        audio.error -> "No conecta · tocá ▶ para reintentar"
         audio.cargando && audio.quiereSonar -> "Conectando…"
         audio.quiereSonar -> buildString {
             append("● EN VIVO")
@@ -145,12 +159,14 @@ fun PantallaRadio(
                 indiceWeb = if (banda == Banda.WEB) aguja.toInt() + 1 else null,
                 sonando = if (arrastrando == null) audio.sonando else null,
                 estado = estado,
-                enVivo = arrastrando == null && audio.quiereSonar && !audio.cargando,
+                enVivo = arrastrando == null && audio.quiereSonar && !audio.cargando && !audio.error,
+                error = arrastrando == null && audio.error,
                 escalaNumero = diseno.letra(Letra.VISOR_NUMERO),
                 escalaTexto = diseno.letra(Letra.VISOR_TEXTO),
             )
             Bloque.DIAL -> BoxWithConstraints(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor),
+                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor)
+                    .semantics { contentDescription = "Dial. Arrastrá para cambiar de radio" },
                 contentAlignment = Alignment.Center,
             ) {
                 val soltar: (Float) -> Unit = { v ->
@@ -169,7 +185,7 @@ fun PantallaRadio(
                         diseno.letra(Letra.DIAL_NUMEROS))
                 }
             }
-            Bloque.BOTONES -> Botones(player, audio.quiereSonar, diseno.letra(Letra.BOTONES_ICONOS))
+            Bloque.BOTONES -> Botones(player, audio.quiereSonar, audio.error, diseno.letra(Letra.BOTONES_ICONOS))
             Bloque.MEMORIAS -> Memorias(
                 favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO), diseno.letra(Letra.MEMORIAS_NOMBRE),
             ) { Reproductor.tocar(context, player, it) }
@@ -196,24 +212,44 @@ fun PantallaRadio(
         }
 
         val esFav = favoritos.any { it.id == actual?.id }
-        val acciones = listOf(
-            Accion(Icons.AutoMirrored.Filled.List, "Emisoras", onClick = onEmisoras),
-            Accion(null, "Banda", texto = if (banda == Banda.WEB) "WEB" else banda.name) {
-                // Pasa a la siguiente banda que tenga radios
-                val orden = Banda.entries
-                val siguiente = (1..orden.size).map { orden[(orden.indexOf(banda) + it) % orden.size] }
-                    .firstOrNull { b -> todas.any { it.banda == b } } ?: banda
-                Repositorio.cambiarBanda(siguiente)
-            },
-            Accion(if (esFav) Icons.Filled.Star else Icons.Filled.StarBorder, "Favorita",
-                color = if (esFav) Retro.acento else Retro.texto) { actual?.let { Repositorio.alternarFavorita(it) } },
-            Accion(Icons.Filled.Equalizer, "Ecualizar", onClick = onEcualizador),
-            Accion(if (editando) Icons.Filled.Check else Icons.Filled.Edit, if (editando) "Listo" else "Editar",
-                color = if (editando) Retro.acento else Retro.texto) { editando = !editando },
-            if (editando) Accion(Icons.Filled.Refresh, "Reiniciar", onClick = restablecer)
-            else Accion(Icons.Filled.Settings, "Ajustes", onClick = onAjustes),
-            Accion(Icons.Filled.PowerSettingsNew, "Apagar") { player?.stop() },
-        )
+        val acciones = if (editando) {
+            // Acomodando: solo terminar o volver a como venía
+            listOf(
+                Accion(Icons.Filled.Check, "Listo", color = Retro.acento) {
+                    editando = false
+                    guardar()
+                },
+                Accion(Icons.Filled.Refresh, "Reiniciar") { confirmarReinicio = true },
+            )
+        } else {
+            listOf(
+                Accion(Icons.AutoMirrored.Filled.List, "Emisoras", onClick = onEmisoras),
+                Accion(null, "Banda", texto = if (banda == Banda.WEB) "WEB" else banda.name) {
+                    // Pasa a la siguiente banda que tenga radios
+                    val orden = Banda.entries
+                    val siguiente = (1..orden.size).map { orden[(orden.indexOf(banda) + it) % orden.size] }
+                        .firstOrNull { b -> todas.any { it.banda == b } } ?: banda
+                    Repositorio.cambiarBanda(siguiente)
+                },
+                Accion(if (esFav) Icons.Filled.Star else Icons.Filled.StarBorder, "Favorita",
+                    color = if (esFav) Retro.acento else Retro.texto) { actual?.let { Repositorio.alternarFavorita(it) } },
+                Accion(Icons.Filled.Equalizer, "Ecualizar", onClick = onEcualizador),
+                Accion(Icons.Filled.Settings, "Ajustes", onClick = onAjustes),
+                Accion(Icons.Filled.PowerSettingsNew, "Apagar") { player?.stop() },
+            )
+        }
+
+        if (confirmarReinicio) {
+            AlertDialog(
+                onDismissRequest = { confirmarReinicio = false },
+                title = { Text("¿Volver a como venía?") },
+                text = { Text("Se pierde lo que moviste y agrandaste en esta posición del teléfono.") },
+                confirmButton = {
+                    TextButton(onClick = { confirmarReinicio = false; restablecer() }) { Text("Sí, volver") }
+                },
+                dismissButton = { TextButton(onClick = { confirmarReinicio = false }) { Text("Cancelar") } },
+            )
+        }
 
         if (horizontal) {
             Row(Modifier.fillMaxSize()) {
@@ -247,13 +283,13 @@ private fun Riel(acciones: List<Accion>, vertical: Boolean, modifier: Modifier) 
             verticalArrangement = Arrangement.Center,
         ) {
             if (a.icono != null) {
-                Icon(a.icono, a.nombre, tint = a.color, modifier = Modifier.size(26.dp))
+                Icon(a.icono, a.nombre, tint = a.color, modifier = Modifier.size(28.dp))
             } else {
                 Box(
                     Modifier.border(1.5.dp, Retro.linea, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
                 ) { Text(a.texto ?: "", color = Color.White, fontSize = tam(14f), fontWeight = FontWeight.Bold) }
             }
-            Text(a.nombre, color = Retro.textoSuave, fontSize = tam(11f), maxLines = 1)
+            Text(a.nombre, color = Retro.texto, fontSize = tam(12f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     if (vertical) {
@@ -381,7 +417,7 @@ private fun BoxScope.MarcoEdicion(
         }
         Esquina.entries.forEach { e ->
             Box(
-                Modifier.align(e.alineacion).size(34.dp)
+                Modifier.align(e.alineacion).size(48.dp)
                     .pointerInput(bloque, e, anchoPx, altoPx) {
                         var c = cajaActual
                         detectDragGestures(onDragStart = { c = cajaActual }, onDragEnd = { fin() }, onDragCancel = { fin() }) { cambio, d ->
@@ -392,7 +428,7 @@ private fun BoxScope.MarcoEdicion(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(20.dp).clip(CircleShape).background(Retro.acento).border(2.dp, Color.Black, CircleShape))
+                Box(Modifier.size(22.dp).clip(CircleShape).background(Retro.acento).border(2.dp, Color.Black, CircleShape))
             }
         }
     }
@@ -401,9 +437,13 @@ private fun BoxScope.MarcoEdicion(
 @Composable
 private fun BotonMini(texto: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)).background(Retro.boton).clickable(onClick = onClick),
+        Modifier.size(48.dp).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(texto, color = Color.White, fontSize = tam(18f), fontWeight = FontWeight.Bold) }
+    ) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Retro.boton), contentAlignment = Alignment.Center) {
+            Text(texto, color = Color.White, fontSize = tam(20f), fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -416,6 +456,7 @@ private fun Visor(
     sonando: String?,
     estado: String,
     enVivo: Boolean,
+    error: Boolean,
     escalaNumero: Float,
     escalaTexto: Float,
 ) {
@@ -435,14 +476,17 @@ private fun Visor(
         val t = base * escalaTexto    // tamaño del texto de alrededor
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                emisora?.nombre ?: "—",
+                emisora?.nombre ?: "Mi Radio",
                 color = Retro.digito, fontSize = tam(t * 0.30f), fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.36f),
             )
             Row(verticalAlignment = Alignment.Bottom) {
                 Box {
                     Text(fantasma, fontFamily = Segmentos, fontSize = tam(d), color = Retro.segmentoApagado, lineHeight = tam(d * 1.1f))
-                    Text(valor.replace(' ', '!'), fontFamily = Segmentos, fontSize = tam(d), color = Retro.digito, lineHeight = tam(d * 1.1f))
+                    Text(
+                        valor.replace(' ', '!'), fontFamily = Segmentos, fontSize = tam(d), lineHeight = tam(d * 1.1f),
+                        color = if (error) Retro.digito.copy(alpha = 0.45f) else Retro.digito,
+                    )
                 }
                 Spacer(Modifier.width(6.dp))
                 Text(unidad, color = Retro.digito, fontSize = tam(t * 0.22f), modifier = Modifier.padding(bottom = (d * 0.1f).dp))
@@ -451,36 +495,51 @@ private fun Visor(
                 sonando?.takeIf { it.isNotBlank() }?.let { "♪ $it" }
                     ?: emisora?.let { listOf(it.etiqueta(), it.ciudad).filter { s -> s.isNotBlank() }.joinToString(" · ") }
                     ?: " ",
-                color = Retro.texto, fontSize = tam(t * 0.21f), maxLines = 1, lineHeight = tam(t * 0.26f),
+                color = Retro.texto, fontSize = tam(t * 0.24f), maxLines = 1, lineHeight = tam(t * 0.29f),
                 modifier = Modifier.fillMaxWidth().basicMarquee(),
                 textAlign = TextAlign.Center,
             )
-            Text(estado, color = if (enVivo) Retro.vivo else Retro.textoSuave, fontSize = tam(t * 0.18f),
-                maxLines = 1, lineHeight = tam(t * 0.22f))
+            Text(
+                estado,
+                color = when { error -> Retro.acento; enVivo -> Retro.vivo; else -> Retro.textoSuave },
+                fontSize = tam(t * 0.24f), fontWeight = if (error) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.29f),
+            )
         }
     }
 }
 
 @Composable
-private fun Botones(player: Player?, quiereSonar: Boolean, escala: Float) {
+private fun Botones(player: Player?, quiereSonar: Boolean, error: Boolean, escala: Float) {
     val context = LocalContext.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val icono = (minOf(maxHeight.value * 0.5f, maxWidth.value / 7.4f * 0.6f) * escala).dp
-        val boton: @Composable (Modifier, ImageVector, String, () -> Unit) -> Unit = { mod, ic, desc, accion ->
+        // 5 botones: entran grandes aunque el bloque sea angosto
+        val icono = (minOf(maxHeight.value * 0.5f, maxWidth.value / 5.6f * 0.55f) * escala).dp
+        val boton: @Composable (Modifier, ImageVector, String, Boolean, () -> Unit) -> Unit = { mod, ic, desc, favorita, accion ->
             Box(
                 mod.fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(Retro.boton).clickable(onClick = accion),
                 contentAlignment = Alignment.Center,
-            ) { Icon(ic, desc, tint = Color.White, modifier = Modifier.size(icono)) }
+            ) {
+                Icon(ic, desc, tint = Color.White, modifier = Modifier.size(icono))
+                // Los de las puntas saltan entre favoritas: llevan una estrellita para no confundirlos con ‹ ›
+                if (favorita) {
+                    Icon(
+                        Icons.Filled.Star, null, tint = Retro.acento,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(icono * 0.42f),
+                    )
+                }
+            }
         }
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            boton(Modifier.weight(1f), Icons.Filled.SkipPrevious, "Favorita anterior") { Reproductor.saltarFavorita(context, player, -1) }
-            boton(Modifier.weight(1f), Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Radio anterior") { Reproductor.saltar(context, player, -1) }
-            boton(Modifier.weight(1f), Icons.Filled.Remove, "Bajar volumen") { Reproductor.volumen(context, false) }
-            boton(Modifier.weight(1.4f), if (quiereSonar) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                if (quiereSonar) "Pausa" else "Escuchar") { Reproductor.playPausa(context, player) }
-            boton(Modifier.weight(1f), Icons.Filled.Add, "Subir volumen") { Reproductor.volumen(context, true) }
-            boton(Modifier.weight(1f), Icons.AutoMirrored.Filled.KeyboardArrowRight, "Radio siguiente") { Reproductor.saltar(context, player, 1) }
-            boton(Modifier.weight(1f), Icons.Filled.SkipNext, "Favorita siguiente") { Reproductor.saltarFavorita(context, player, 1) }
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            boton(Modifier.weight(1f), Icons.Filled.SkipPrevious, "Favorita anterior", true) { Reproductor.saltarFavorita(context, player, -1) }
+            boton(Modifier.weight(1f), Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Radio anterior", false) { Reproductor.saltar(context, player, -1) }
+            boton(
+                Modifier.weight(1.4f),
+                when { error -> Icons.Filled.Refresh; quiereSonar -> Icons.Filled.Pause; else -> Icons.Filled.PlayArrow },
+                when { error -> "Reintentar"; quiereSonar -> "Pausa"; else -> "Escuchar" }, false,
+            ) { Reproductor.playPausa(context, player) }
+            boton(Modifier.weight(1f), Icons.AutoMirrored.Filled.KeyboardArrowRight, "Radio siguiente", false) { Reproductor.saltar(context, player, 1) }
+            boton(Modifier.weight(1f), Icons.Filled.SkipNext, "Favorita siguiente", true) { Reproductor.saltarFavorita(context, player, 1) }
         }
     }
 }
@@ -567,7 +626,7 @@ private fun MemoriaBoton(
             }
             if (hayNombre) {
                 Spacer(Modifier.height(2.dp))
-                Text(e.nombre, color = Retro.textoSuave, fontSize = tam(nombre),
+                Text(e.nombre, color = Retro.texto, fontSize = tam(nombre),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(nombre * 1.2f))
             }
         }
