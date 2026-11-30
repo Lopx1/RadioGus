@@ -136,7 +136,7 @@ fun OpcionRetro(
         if (conLuz) Luz(elegida)
         Column {
             Text(texto, color = colorTexto, fontSize = 17.sp, fontWeight = if (elegida) FontWeight.Bold else FontWeight.Normal)
-            if (detalle != null) Text(detalle, color = Retro.textoSuave, fontSize = 14.sp)
+            if (detalle != null) Text(detalle, color = Color(0xFFB8B8B8), fontSize = 14.sp)
         }
     }
 }
