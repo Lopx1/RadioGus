@@ -150,9 +150,10 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
         }
         val refuerzo: @Composable () -> Unit = {
             TituloSeccion("REFUERZO DE GRAVES")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Cuatro partes iguales, sin lucecita, para que entren siempre en una fila
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0 to "No", 350 to "Poco", 650 to "Medio", 1000 to "Mucho").forEach { (valor, texto) ->
-                    OpcionRetro(texto, elegida = graves == valor) {
+                    OpcionRetro(texto, Modifier.weight(1f), elegida = graves == valor, conLuz = false) {
                         graves = valor
                         prefs.edit().putInt(Prefs.BASS, valor).apply()
                         if (valor > 0) encender()

@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -113,6 +114,9 @@ fun PantallaRadio(
     val aviso by Repositorio.aviso.collectAsState()
     val cargandoLista by Repositorio.cargando.collectAsState()
     val diseno by DisenoStore.estado
+    // Acostado o parado: cada posición guarda sus propios lugares y tamaños
+    val config = LocalConfiguration.current
+    val acostado = config.screenWidthDp > config.screenHeightDp
     var editando by DisenoStore.editando
     var confirmarReinicio by remember { mutableStateOf(false) }
     // Atrás sale del modo acomodar en vez de cerrar la app
@@ -161,8 +165,8 @@ fun PantallaRadio(
                 estado = estado,
                 enVivo = arrastrando == null && audio.quiereSonar && !audio.cargando && !audio.error,
                 error = arrastrando == null && audio.error,
-                escalaNumero = diseno.letra(Letra.VISOR_NUMERO),
-                escalaTexto = diseno.letra(Letra.VISOR_TEXTO),
+                escalaNumero = diseno.letra(Letra.VISOR_NUMERO, acostado),
+                escalaTexto = diseno.letra(Letra.VISOR_TEXTO, acostado),
             )
             Bloque.DIAL -> BoxWithConstraints(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor)
@@ -180,20 +184,20 @@ fun PantallaRadio(
                     )
                     diseno.dial == TipoDial.RUEDA ->
                         Rueda(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.size(min(maxWidth, maxHeight)),
-                            diseno.letra(Letra.DIAL_NUMEROS))
+                            diseno.letra(Letra.DIAL_NUMEROS, acostado))
                     else -> Dial(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.fillMaxSize(),
-                        diseno.letra(Letra.DIAL_NUMEROS))
+                        diseno.letra(Letra.DIAL_NUMEROS, acostado))
                 }
             }
-            Bloque.BOTONES -> Botones(player, audio.quiereSonar, audio.error, diseno.letra(Letra.BOTONES_ICONOS))
+            Bloque.BOTONES -> Botones(player, audio.quiereSonar, audio.error, diseno.letra(Letra.BOTONES_ICONOS, acostado))
             Bloque.MEMORIAS -> Memorias(
-                favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO), diseno.letra(Letra.MEMORIAS_NOMBRE),
+                favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO, acostado), diseno.letra(Letra.MEMORIAS_NOMBRE, acostado),
             ) { Reproductor.tocar(context, player, it) }
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Retro.fondo)) {
-        val horizontal = maxWidth > maxHeight
+    Box(Modifier.fillMaxSize().background(Retro.fondo)) {
+        val horizontal = acostado
         val cajas = if (horizontal) diseno.horizontal else diseno.vertical
         val cambiarCaja: (Bloque, Caja) -> Unit = { b, c ->
             val nuevas = cajas + (b to c)
@@ -201,14 +205,10 @@ fun PantallaRadio(
         }
         val guardar = { DisenoStore.guardar(prefs) }
         val cambiarLetra: (Letra, Float) -> Unit = { l, v ->
-            DisenoStore.guardar(prefs, diseno.copy(letras = diseno.letras + (l to v.coerceIn(0.5f, 2.5f))))
+            DisenoStore.guardar(prefs, diseno.conLetra(l, v.coerceIn(0.5f, 2.5f), horizontal))
         }
         val restablecer = {
-            DisenoStore.guardar(
-                prefs,
-                (if (horizontal) diseno.copy(horizontal = CAJAS_HORIZONTAL) else diseno.copy(vertical = CAJAS_VERTICAL))
-                    .copy(letras = emptyMap()),
-            )
+            DisenoStore.guardar(prefs, diseno.reiniciado(horizontal))
         }
 
         val esFav = favoritos.any { it.id == actual?.id }
@@ -253,12 +253,12 @@ fun PantallaRadio(
 
         if (horizontal) {
             Row(Modifier.fillMaxSize()) {
-                AreaBloques(Modifier.weight(1f).fillMaxHeight(), cajas, editando, cambiarCaja, guardar, diseno, cambiarLetra) { contenido(it) }
+                AreaBloques(Modifier.weight(1f).fillMaxHeight(), cajas, editando, cambiarCaja, guardar, diseno, horizontal, cambiarLetra) { contenido(it) }
                 Riel(acciones, vertical = true, Modifier.width(76.dp).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                AreaBloques(Modifier.weight(1f).fillMaxWidth(), cajas, editando, cambiarCaja, guardar, diseno, cambiarLetra) { contenido(it) }
+                AreaBloques(Modifier.weight(1f).fillMaxWidth(), cajas, editando, cambiarCaja, guardar, diseno, horizontal, cambiarLetra) { contenido(it) }
                 Riel(acciones, vertical = false, Modifier.fillMaxWidth().height(64.dp))
             }
         }
@@ -312,6 +312,7 @@ private fun AreaBloques(
     onCambio: (Bloque, Caja) -> Unit,
     onFin: () -> Unit,
     diseno: Diseno,
+    horizontal: Boolean,
     onLetra: (Letra, Float) -> Unit,
     contenido: @Composable (Bloque) -> Unit,
 ) {
@@ -330,7 +331,7 @@ private fun AreaBloques(
                     ),
             ) {
                 contenido(b)
-                if (editando) MarcoEdicion(b, c, anchoTotal, altoTotal, { onCambio(b, it) }, onFin, diseno, onLetra)
+                if (editando) MarcoEdicion(b, c, anchoTotal, altoTotal, { onCambio(b, it) }, onFin, diseno, horizontal, onLetra)
             }
         }
     }
@@ -375,6 +376,7 @@ private fun BoxScope.MarcoEdicion(
     onCambio: (Caja) -> Unit,
     onFin: () -> Unit,
     diseno: Diseno,
+    horizontal: Boolean,
     onLetra: (Letra, Float) -> Unit,
 ) {
     val densidad = LocalDensity.current
@@ -409,7 +411,7 @@ private fun BoxScope.MarcoEdicion(
         ) {
             Text(bloque.titulo, color = Retro.acento, fontSize = tam(13f), fontWeight = FontWeight.Bold)
             Letra.entries.filter { it.bloque == bloque }.forEach { l ->
-                val v = diseno.letra(l)
+                val v = diseno.letra(l, horizontal)
                 Text(l.titulo, color = Retro.texto, fontSize = tam(12f))
                 BotonMini("−") { onLetra(l, v - 0.1f) }
                 BotonMini("+") { onLetra(l, v + 0.1f) }

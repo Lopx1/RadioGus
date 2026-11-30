@@ -129,13 +129,16 @@ fun OpcionRetro(
             .background(if (elegida) Retro.boton else Retro.botonOscuro)
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = if (conLuz) Arrangement.spacedBy(10.dp) else Arrangement.Center,
     ) {
         if (conLuz) Luz(elegida)
         Column {
-            Text(texto, color = colorTexto, fontSize = 17.sp, fontWeight = if (elegida) FontWeight.Bold else FontWeight.Normal)
+            Text(
+                texto, color = colorTexto, fontSize = 17.sp, fontWeight = if (elegida) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
             if (detalle != null) Text(detalle, color = Color(0xFFB8B8B8), fontSize = 14.sp)
         }
     }

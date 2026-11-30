@@ -56,10 +56,20 @@ data class Diseno(
     val colores: SkinColor = SkinColor.GRIS,
     val horizontal: Map<Bloque, Caja> = CAJAS_HORIZONTAL,
     val vertical: Map<Bloque, Caja> = CAJAS_VERTICAL,
-    /** Tamaño de letra/números dentro de cada bloque (1 = automático). */
-    val letras: Map<Letra, Float> = emptyMap(),
+    /** Tamaño de letra/números dentro de cada bloque (1 = automático), aparte acostado y parado. */
+    val letrasH: Map<Letra, Float> = emptyMap(),
+    val letrasV: Map<Letra, Float> = emptyMap(),
 ) {
-    fun letra(l: Letra) = letras[l] ?: 1f
+    fun letra(l: Letra, horizontal: Boolean) = (if (horizontal) letrasH else letrasV)[l] ?: 1f
+
+    /** Cambia un tamaño solo en la posición del teléfono indicada. */
+    fun conLetra(l: Letra, v: Float, horizontal: Boolean) =
+        if (horizontal) copy(letrasH = letrasH + (l to v)) else copy(letrasV = letrasV + (l to v))
+
+    /** Vuelve a como venía solo la posición indicada (lugares y tamaños). */
+    fun reiniciado(horizontal: Boolean) =
+        if (horizontal) copy(horizontal = CAJAS_HORIZONTAL, letrasH = emptyMap())
+        else copy(vertical = CAJAS_VERTICAL, letrasV = emptyMap())
 }
 
 /** Lo que se puede agrandar o achicar adentro de los bloques. */
@@ -84,11 +94,8 @@ object DisenoStore {
             colores = runCatching { SkinColor.valueOf(p.getString("d_colores", "GRIS")!!) }.getOrDefault(SkinColor.GRIS),
             horizontal = leerCajas(p.getString("d_cajas_h2", null), CAJAS_HORIZONTAL),
             vertical = leerCajas(p.getString("d_cajas_v3", null), CAJAS_VERTICAL),
-            letras = p.getString("d_letras", "").orEmpty().split(";").mapNotNull { parte ->
-                val kv = parte.split(":")
-                val l = runCatching { Letra.valueOf(kv[0]) }.getOrNull() ?: return@mapNotNull null
-                kv.getOrNull(1)?.toFloatOrNull()?.let { l to it }
-            }.toMap(),
+            letrasH = leerLetras(p.getString("d_letras_h", null)),
+            letrasV = leerLetras(p.getString("d_letras_v", null)),
         )
     }
 
@@ -104,9 +111,20 @@ object DisenoStore {
             .putString("d_colores", d.colores.name)
             .putString("d_cajas_h2", escribirCajas(d.horizontal))
             .putString("d_cajas_v3", escribirCajas(d.vertical))
-            .putString("d_letras", d.letras.entries.joinToString(";") { (l, v) -> String.format(Locale.US, "%s:%.2f", l.name, v) })
+            .putString("d_letras_h", escribirLetras(d.letrasH))
+            .putString("d_letras_v", escribirLetras(d.letrasV))
             .apply()
     }
+
+    private fun escribirLetras(m: Map<Letra, Float>) =
+        m.entries.joinToString(";") { (l, v) -> String.format(Locale.US, "%s:%.2f", l.name, v) }
+
+    private fun leerLetras(texto: String?): Map<Letra, Float> =
+        texto.orEmpty().split(";").mapNotNull { parte ->
+            val kv = parte.split(":")
+            val l = runCatching { Letra.valueOf(kv[0]) }.getOrNull() ?: return@mapNotNull null
+            kv.getOrNull(1)?.toFloatOrNull()?.let { l to it }
+        }.toMap()
 
     private fun escribirCajas(m: Map<Bloque, Caja>) = m.entries.joinToString(";") { (b, c) ->
         String.format(Locale.US, "%s:%.4f,%.4f,%.4f,%.4f", b.name, c.x, c.y, c.w, c.h)

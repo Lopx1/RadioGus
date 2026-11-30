@@ -121,7 +121,7 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OpcionRetro("Acomodar la pantalla", conLuz = false) {
                     DisenoStore.editando.value = true
                     onVolver()
@@ -165,7 +165,7 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                     confirmarReinicio = false
                     DisenoStore.guardar(
                         prefs,
-                        diseno.copy(horizontal = CAJAS_HORIZONTAL, vertical = CAJAS_VERTICAL, letras = emptyMap()),
+                        diseno.reiniciado(horizontal = true).reiniciado(horizontal = false),
                     )
                 }) { Text("Sí, volver") }
             },

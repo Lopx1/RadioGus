@@ -118,10 +118,10 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                     Text("Cambiar", color = Retro.linea, fontSize = 15.sp)
                 }
             }
-            val pestanias: @Composable () -> Unit = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OpcionRetro("Todas (${todas.size})", elegida = !soloFavoritas, conLuz = false) { soloFavoritas = false }
-                    OpcionRetro("Favoritas (${favoritos.size})", elegida = soloFavoritas, conLuz = false) { soloFavoritas = true }
+            val pestanias: @Composable (Modifier) -> Unit = { mod ->
+                Row(mod, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OpcionRetro("Todas (${todas.size})", Modifier.weight(1f), elegida = !soloFavoritas, conLuz = false) { soloFavoritas = false }
+                    OpcionRetro("Favoritas (${favoritos.size})", Modifier.weight(1f), elegida = soloFavoritas, conLuz = false) { soloFavoritas = true }
                 }
             }
             if (ancho) {
@@ -132,13 +132,13 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     filaPais(Modifier.width(210.dp))
-                    pestanias()
+                    pestanias(Modifier.width(330.dp))
                     CampoRetro(busqueda, { busqueda = it }, "Buscar nombre, ciudad o frecuencia", Modifier.weight(1f))
                 }
             } else {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     filaPais(Modifier.fillMaxWidth())
-                    pestanias()
+                    pestanias(Modifier.fillMaxWidth())
                     CampoRetro(busqueda, { busqueda = it }, "Buscar nombre, ciudad o frecuencia", Modifier.fillMaxWidth())
                 }
             }
