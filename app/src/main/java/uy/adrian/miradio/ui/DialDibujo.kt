@@ -36,8 +36,9 @@ import uy.adrian.miradio.data.Emisora
  *     parezca grabada.
  *  3. Ventana hundida: rebaje (oscuro arriba, claro abajo), vidrio del color del visor, luz de fondo
  *     del color de los números que se apaga hacia los costados, sombra interior arriba.
- *  4. Escala impresa: dos líneas base con rayitas mayores y menores enfrentadas, números arriba y
- *     abajo, y en el carril del medio los puntitos de las radios (como lucecitas).
+ *  4. Escala impresa: dos líneas base con rayitas enfrentadas en tres niveles (con número, intermedia,
+ *     menor), números grandes alternando arriba y abajo, y en el carril del medio los puntitos de las
+ *     radios (con halito solo la que queda bajo la aguja).
  *  5. Aguja roja con sombra, halo y un filo de luz (lo único que cambia al arrastrar).
  *  6. Reflejos del vidrio encima de todo.
  *
@@ -83,19 +84,32 @@ internal fun CacheDrawScope.dibujoRegla(
     val padH = 6.dp.toPx()
     val ah = gh - 2 * padV
     val filasNumeros = if (lista) 1 else 2
-    val carril = (ah * 0.12f).coerceIn(6.dp.toPx(), 14.dp.toPx())
+    val carril = (ah * 0.08f).coerceIn(6.dp.toPx(), 12.dp.toPx())
 
-    // Letra: la más grande que entre a lo alto y sin que se pisen los números de una misma fila
-    // (FM: 2 MHz entre los de arriba; AM: 200 kHz; lista: como antes, un sexto del ancho)
-    val k = when (banda) {
-        Banda.FM -> 2f / 20.5f
-        Banda.AM -> 200f / 1180f
-        Banda.WEB, Banda.YT -> 1f / 6f
+    // Letra: que llene el alto del vidrio. Si a lo ancho no entra, primero se numeran menos rayas
+    // (FM cada 1, 2 o 4 MHz; AM cada 100, 200 o 400 kHz, alternando arriba y abajo) y recién
+    // después se achica. Así de reojo se leen números grandes.
+    val anchoUtil = gw - 2 * padH
+    fun porAncho(k: Float) = anchoUtil * k / (2f + 1.75f * k)
+    val tope = 44.dp.toPx()
+    val objetivo = minOf(ah * (if (lista) 0.36f else 0.22f), tope)
+    val opciones: List<Int> = when (banda) {
+        Banda.FM -> listOf(1, 2, 4)
+        Banda.AM -> listOf(100, 200, 400)
+        Banda.WEB, Banda.YT -> listOf(0)
     }
-    val porAncho = (gw - 2 * padH) * k / (2f + 1.75f * k)
-    val porAlto = ah * (if (lista) 0.32f else 0.21f)
-    val tope = maxOf(8.dp.toPx(), ah * (if (lista) 0.42f else 0.26f))
-    val letra = (minOf(porAncho, porAlto, 30.dp.toPx()) * escalaNumeros).coerceIn(8.dp.toPx(), tope)
+    fun kDe(p: Int): Float = when (banda) {
+        Banda.FM -> 2f * p / 20.5f
+        Banda.AM -> 2f * p / 1180f
+        Banda.WEB, Banda.YT -> {
+            val total = emisoras.size.coerceAtLeast(1)
+            val cada = if (total <= 30) 1 else if (total <= 150) 5 else 10
+            (5f * cada / maxOf(1, total - 1)).coerceAtMost(0.5f)
+        }
+    }
+    val paso = opciones.firstOrNull { minOf(porAncho(kDe(it)), objetivo) >= objetivo * 0.72f } ?: opciones.last()
+    val maxAlto = maxOf(8.dp.toPx(), ah * (if (lista) 0.46f else 0.28f))
+    val letra = (minOf(porAncho(kDe(paso)), objetivo) * escalaNumeros).coerceIn(8.dp.toPx(), maxAlto)
     val estilo = TextStyle(
         color = digito,
         fontSize = letra.toSp(),
@@ -118,8 +132,9 @@ internal fun CacheDrawScope.dibujoRegla(
     val span = (rango.endInclusive - rango.start).let { if (it <= 0f) 1f else it }
     fun x(v: Float) = x0 + ((v - rango.start) / span).coerceIn(0f, 1f) * (x1 - x0)
 
-    val hueco = (letra * 0.18f).coerceIn(2.dp.toPx(), 6.dp.toPx())
-    val largo = ((ah - filasNumeros * (altoNumero + hueco) - carril) / 2f).coerceIn(3.dp.toPx(), 20.dp.toPx())
+    // Rayitas tan altas como deje el lugar: números + rayitas + carril llenan el vidrio
+    val hueco = (letra * 0.12f).coerceIn(2.dp.toPx(), 6.dp.toPx())
+    val largo = ((ah - filasNumeros * (altoNumero + hueco) - carril) / 2f).coerceIn(3.dp.toPx(), 40.dp.toPx())
     val bloque = filasNumeros * (altoNumero + hueco) + 2 * largo + carril
     val arriba = (gy0 + padV + (ah - bloque) / 2f).coerceAtLeast(gy0 + 1.dp.toPx())
     val yNumArriba = arriba
@@ -129,33 +144,51 @@ internal fun CacheDrawScope.dibujoRegla(
     val yNumAbajo = yBaseAbajo + hueco
 
     // ---------------------------------------------------------------- Escala (posiciones fijas)
+    // Tres niveles de raya: 2 = con número, 1 = intermedia, 0 = menor (se saltea si quedan apretadas)
+    val minimoMenor = 7.dp.toPx()
     val rayasX = ArrayList<Float>()
-    val rayasMayor = ArrayList<Boolean>()
+    val rayasNivel = ArrayList<Int>()
     val numeros = ArrayList<Pair<TextLayoutResult, Offset>>()
-    fun raya(v: Float, mayor: Boolean) {
+    fun raya(v: Float, nivel: Int) {
         rayasX += x(v)
-        rayasMayor += mayor
+        rayasNivel += nivel
     }
-    fun numero(v: Float, texto: String, deArriba: Boolean) {
+    var orden = 0
+    fun numero(v: Float, texto: String) {
         val m = medidor.measure(texto, estilo)
+        val deArriba = lista || orden % 2 == 0
+        orden++
         numeros += m to Offset(x(v) - m.size.width / 2f, if (deArriba) yNumArriba else yNumAbajo)
     }
     when (banda) {
         Banda.FM -> {
+            val conMedios = (x1 - x0) * 0.5f / 20.5f >= minimoMenor
+            val conEnteros = (x1 - x0) / 20.5f >= minimoMenor * 0.7f || paso == 1
             var f = 88
             while (f <= 108) {
-                raya(f.toFloat(), true)
-                if (f < 108) raya(f + 0.5f, false)
-                numero(f.toFloat(), f.toString(), deArriba = f % 2 == 0)
+                val conNumero = (f - 88) % paso == 0
+                if (conNumero) {
+                    raya(f.toFloat(), 2)
+                    numero(f.toFloat(), f.toString())
+                } else if (conEnteros) {
+                    raya(f.toFloat(), 1)
+                }
+                if (f < 108 && conMedios) raya(f + 0.5f, 0)
                 f++
             }
         }
         Banda.AM -> {
+            val conMenores = (x1 - x0) * 50f / 1180f >= minimoMenor
             var f = 550
             while (f <= 1700) {
-                val grande = f % 100 == 0
-                raya(f.toFloat(), grande)
-                if (grande) numero(f.toFloat(), (f / 10).toString(), deArriba = (f / 100) % 2 == 0)
+                when {
+                    f % 100 == 0 && f % paso == 0 -> {
+                        raya(f.toFloat(), 2)
+                        numero(f.toFloat(), (f / 10).toString())
+                    }
+                    f % 100 == 0 -> raya(f.toFloat(), 1)
+                    conMenores -> raya(f.toFloat(), 0)
+                }
                 f += 50
             }
         }
@@ -169,18 +202,22 @@ internal fun CacheDrawScope.dibujoRegla(
             var i = 0
             while (i < total) {
                 val grande = i % (cada * 5) == 0
-                raya(i.toFloat(), grande)
-                if (grande) numero(i.toFloat(), (i + 1).toString(), deArriba = true)
+                raya(i.toFloat(), if (grande) 2 else 0)
+                if (grande) numero(i.toFloat(), (i + 1).toString())
                 i += cada
             }
         }
     }
     val nRayas = rayasX.size
     val rx = FloatArray(nRayas) { rayasX[it] }
-    val rMayor = BooleanArray(nRayas) { rayasMayor[it] }
-    val anchoMayor = 2.2.dp.toPx()
-    val anchoMenor = 1.2.dp.toPx()
-    val largoMenor = largo * 0.55f
+    val rNivel = IntArray(nRayas) { rayasNivel[it] }
+    val anchoMayor = 2.4.dp.toPx()
+    val anchoMedio = 1.4.dp.toPx()
+    val anchoMenor = 0.9.dp.toPx()
+    val largoMedio = largo * 0.68f
+    val largoMenor = largo * 0.42f
+    val colorMedio = digito.copy(alpha = 0.70f)
+    val colorMenor = digito.copy(alpha = 0.38f)
     val anchoBase = 1.dp.toPx()
 
     // Puntitos de las radios: verdes/celestes (color del tema) si se pueden escuchar, aro gris si no
@@ -188,8 +225,10 @@ internal fun CacheDrawScope.dibujoRegla(
     val nPuntos = if (mostrarPuntos) emisoras.size else 0
     val px = FloatArray(nPuntos) { x(posicionEnDial(emisoras[it], emisoras)) }
     val pOn = BooleanArray(nPuntos) { emisoras[it].tieneSenal && emisoras[it].id !in apagadas }
-    val radioPunto = (carril * 0.26f).coerceIn(2.dp.toPx(), 3.5.dp.toPx())
-    val halo = linea.copy(alpha = 0.28f)
+    // Chicos y nítidos; solo la radio que está bajo la aguja lleva un halito
+    val radioPunto = (carril * 0.2f).coerceIn(1.6.dp.toPx(), 2.6.dp.toPx())
+    val halo = linea.copy(alpha = 0.30f)
+    val alcanceHalo = 4.dp.toPx()
     val aroApagado = Stroke(1.2.dp.toPx())
 
     // ---------------------------------------------------------------- Frente de la radio
@@ -350,30 +389,40 @@ internal fun CacheDrawScope.dibujoRegla(
         drawLine(escala, Offset(x0 - 2f, yBaseAbajo), Offset(x1 + 2f, yBaseAbajo), anchoBase)
         for (i in 0 until nRayas) {
             val xr = rx[i]
-            if (rMayor[i]) {
-                drawLine(digito, Offset(xr, yBaseArriba), Offset(xr, yBaseArriba + largo), anchoMayor)
-                drawLine(digito, Offset(xr, yBaseAbajo - largo), Offset(xr, yBaseAbajo), anchoMayor)
-            } else {
-                drawLine(escala, Offset(xr, yBaseArriba), Offset(xr, yBaseArriba + largoMenor), anchoMenor)
-                drawLine(escala, Offset(xr, yBaseAbajo - largoMenor), Offset(xr, yBaseAbajo), anchoMenor)
-            }
+            val nivel = rNivel[i]
+            val color = if (nivel == 2) digito else if (nivel == 1) colorMedio else colorMenor
+            val l = if (nivel == 2) largo else if (nivel == 1) largoMedio else largoMenor
+            val grosor = if (nivel == 2) anchoMayor else if (nivel == 1) anchoMedio else anchoMenor
+            drawLine(color, Offset(xr, yBaseArriba), Offset(xr, yBaseArriba + l), grosor)
+            drawLine(color, Offset(xr, yBaseAbajo - l), Offset(xr, yBaseAbajo), grosor)
         }
         for (i in numeros.indices) {
             val (m, o) = numeros[i]
             drawText(m, topLeft = o)
         }
+        val ax = x(valor())
+        var cercano = -1
+        var distCercano = alcanceHalo
         for (i in 0 until nPuntos) {
             val c = Offset(px[i], yCarril)
             if (pOn[i]) {
-                drawCircle(halo, radioPunto * 2f, c)
                 drawCircle(linea, radioPunto, c)
+                val d = kotlin.math.abs(px[i] - ax)
+                if (d <= distCercano) {
+                    distCercano = d
+                    cercano = i
+                }
             } else {
-                drawCircle(sinSenal, radioPunto * 0.85f, c, style = aroApagado)
+                drawCircle(sinSenal, radioPunto * 0.9f, c, style = aroApagado)
             }
+        }
+        if (cercano >= 0) {
+            val c = Offset(px[cercano], yCarril)
+            drawCircle(halo, radioPunto * 2.6f, c)
+            drawCircle(linea, radioPunto * 1.3f, c)
         }
 
         // 5. Aguja
-        val ax = x(valor())
         drawLine(sombraAguja, Offset(ax + corrSombra, yAgujaA + corrSombra), Offset(ax + corrSombra, yAgujaB + corrSombra), anchoAguja, cap = StrokeCap.Round)
         drawLine(haloAguja, Offset(ax, yAgujaA), Offset(ax, yAgujaB), anchoAguja * 3.2f, cap = StrokeCap.Round)
         drawLine(aguja, Offset(ax, yAgujaA), Offset(ax, yAgujaB), anchoAguja, cap = StrokeCap.Round)
