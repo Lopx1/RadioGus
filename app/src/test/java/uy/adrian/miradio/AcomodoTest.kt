@@ -206,17 +206,18 @@ class AcomodoTest {
 
     @Test
     fun cincoBloquesKnob() {
-        // Arrastrar la perilla de sintonía al medio de las memorias: las memorias se corren y nada se encima
+        // Arrastrar la perilla de sintonía arriba, encima de las memorias: nada se encima
         val base = CAJAS_KNOB_HORIZONTAL
-        val movida = Caja(0.4f, 0.55f, 0.2f, 0.45f)
+        val movida = Caja(0.5f, 0.05f, 0.2f, 0.45f)
         val r = acomodar(base + (Bloque.SINTONIA to movida), Bloque.SINTONIA)
         assertEquals(5, r.size)
         sinEncimar(r)
         adentro(r)
         igual(movida, r.getValue(Bloque.SINTONIA))
-        // El visor y la ventana de arriba no tienen por qué moverse
+        // El visor y la fila de abajo no tienen por qué moverse
         igual(base.getValue(Bloque.VISOR), r.getValue(Bloque.VISOR))
         igual(base.getValue(Bloque.DIAL), r.getValue(Bloque.DIAL))
+        igual(base.getValue(Bloque.BOTONES), r.getValue(Bloque.BOTONES))
     }
 
     @Test

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import uy.adrian.miradio.data.Banda
@@ -41,6 +42,7 @@ import kotlin.math.ln
  * (FM arriba, AM abajo; la de la banda activa encendida) y una aguja roja que las cruza.
  * Se sintoniza arrastrando o tocando sobre la ventana; al soltar engancha la radio.
  * La perilla de sintonía va en su propio bloque (PerillaSintonia).
+ * [margenLados] deja libre la franja de cada costado del vidrio (ahí van las flechas ‹ ›).
  */
 @Composable
 fun DialVentana(
@@ -51,11 +53,12 @@ fun DialVentana(
     onSoltar: (Float) -> Unit,
     modifier: Modifier = Modifier,
     escalaNumeros: Float = 1f,
+    margenLados: Dp = 0.dp,
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         // Todo el ancho del bloque; de alto hasta la mitad del ancho, así no queda una ventana cuadrada
         val altoVentana = minOf(maxHeight, maxWidth / 2.0f)
-        VentanaEscala(banda, emisoras, valor, onMover, onSoltar, escalaNumeros, Modifier.fillMaxWidth().height(altoVentana))
+        VentanaEscala(banda, emisoras, valor, onMover, onSoltar, escalaNumeros, margenLados, Modifier.fillMaxWidth().height(altoVentana))
     }
 }
 
@@ -108,6 +111,7 @@ private fun VentanaEscala(
     onMover: (Float) -> Unit,
     onSoltar: (Float) -> Unit,
     escalaNumeros: Float,
+    margenLados: Dp,
     modifier: Modifier,
 ) {
     val medidor = rememberTextMeasurer()
@@ -144,7 +148,7 @@ private fun VentanaEscala(
                 }
             },
     ) {
-        dibujarVentana(medidor, banda, emisoras, valor, rango, escalaNumeros, limites)
+        dibujarVentana(medidor, banda, emisoras, valor, rango, escalaNumeros, limites, margenLados.toPx())
     }
 }
 
@@ -156,6 +160,7 @@ private fun DrawScope.dibujarVentana(
     rango: ClosedFloatingPointRange<Float>,
     escalaNumeros: Float,
     limites: FloatArray,
+    reservaLados: Float,
 ) {
     val w = size.width
     val h = size.height
@@ -191,8 +196,9 @@ private fun DrawScope.dibujarVentana(
 
     // Contenido: filas de escala
     val pad = (lado * 0.05f).coerceIn(4.dp.toPx(), 12.dp.toPx())
-    val ix0 = vx0 + pad
-    val ix1 = vx0 + vAncho - pad
+    // Rótulos y escala no entran en las franjas de las flechas
+    val ix0 = maxOf(vx0 + pad, reservaLados)
+    val ix1 = minOf(vx0 + vAncho - pad, w - reservaLados).coerceAtLeast(ix0 + 1f)
     val iy0 = vy0 + pad * 0.6f
     val iy1 = vy0 + vAlto - pad * 0.6f
     val filas = if (banda == Banda.WEB) listOf(Banda.WEB) else listOf(Banda.FM, Banda.AM)

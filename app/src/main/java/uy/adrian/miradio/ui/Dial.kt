@@ -15,6 +15,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Emisora
@@ -47,6 +48,8 @@ fun Dial(
     onSoltar: (Float) -> Unit,
     modifier: Modifier = Modifier,
     escalaNumeros: Float = 1f,
+    /** Lugar libre a cada costado de la escala (ahí van las flechas ‹ ›). */
+    margenLados: Dp = 22.dp,
 ) {
     val medidor = rememberTextMeasurer()
     val rango = rangoDial(banda, emisoras.size)
@@ -56,16 +59,16 @@ fun Dial(
 
     Canvas(
         modifier
-            .pointerInput(banda, emisoras.size) {
-                val margen = 22.dp.toPx()
+            .pointerInput(banda, emisoras.size, margenLados) {
+                val margen = margenLados.toPx()
                 fun aValor(x: Float): Float {
                     val t = ((x - margen) / (size.width - 2 * margen)).coerceIn(0f, 1f)
                     return rango.start + t * (rango.endInclusive - rango.start)
                 }
                 detectTapGestures { soltar(aValor(it.x)) }
             }
-            .pointerInput(banda, emisoras.size) {
-                val margen = 22.dp.toPx()
+            .pointerInput(banda, emisoras.size, margenLados) {
+                val margen = margenLados.toPx()
                 val porPixel = (rango.endInclusive - rango.start) / (size.width - 2 * margen)
                 var v = valorActual
                 detectHorizontalDragGestures(
@@ -79,7 +82,7 @@ fun Dial(
                 }
             },
     ) {
-        val margen = 22.dp.toPx()
+        val margen = margenLados.toPx()
         val ancho = size.width - 2 * margen
         val alto = size.height
         fun x(v: Float) = margen + (v - rango.start) / (rango.endInclusive - rango.start) * ancho

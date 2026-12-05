@@ -221,35 +221,28 @@ fun PantallaRadio(
             Bloque.DIAL -> BoxWithConstraints(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(4.dp),
             ) {
-                // Flechas ‹ › a los costados; si el bloque es muy angosto, el dial no se queda sin lugar
-                // Angostas y no más altas que 1,6 veces su ancho, centradas a la altura del dial
-                val anchoFlecha = minOf((maxWidth * 0.08f).coerceIn(40.dp, 56.dp), maxWidth * 0.25f)
-                val altoFlecha = minOf(maxHeight, anchoFlecha * 1.6f)
-                val flecha = Modifier.width(anchoFlecha).height(altoFlecha)
-                Row(
-                    Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Flechas ‹ › chicas adentro de la pantallita, una en cada borde. La franja para tocar
+                // es de 48 dp (o menos si el bloque es muy angosto) y la escala no entra ahí.
+                val franja = minOf(48.dp, maxWidth * 0.2f)
+                Box(
+                    Modifier.fillMaxSize()
+                        .semantics { contentDescription = "Dial. Arrastrá para cambiar de radio" },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    FlechaSalto(-1, { saltarCon(-1) }, flecha)
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight()
-                            .semantics { contentDescription = "Dial. Arrastrá para cambiar de radio" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        when {
-                            deLaBanda.isEmpty() -> Text(
-                                if (cargandoLista) "Buscando radios…" else "No hay radios en esta banda",
-                                color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
-                            )
-                            diseno.dial == TipoDial.KNOB ->
-                                DialVentana(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
-                                    diseno.letra(Letra.DIAL_NUMEROS, acostado))
-                            else -> Dial(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
-                                diseno.letra(Letra.DIAL_NUMEROS, acostado))
-                        }
+                    when {
+                        deLaBanda.isEmpty() -> Text(
+                            if (cargandoLista) "Buscando radios…" else "No hay radios en esta banda",
+                            color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = franja),
+                        )
+                        diseno.dial == TipoDial.KNOB ->
+                            DialVentana(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
+                                diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja)
+                        else -> Dial(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
+                            diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja)
                     }
-                    FlechaSalto(1, { saltarCon(1) }, flecha)
+                    FlechaSalto(-1, { saltarCon(-1) }, Modifier.align(Alignment.CenterStart).width(franja).fillMaxHeight())
+                    FlechaSalto(1, { saltarCon(1) }, Modifier.align(Alignment.CenterEnd).width(franja).fillMaxHeight())
                 }
             }
             Bloque.BOTONES -> PerillaVolumen(

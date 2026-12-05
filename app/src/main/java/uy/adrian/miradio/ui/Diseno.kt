@@ -60,23 +60,24 @@ val CAJAS_VERTICAL = mapOf(
     Bloque.BOTONES to Caja(0f, 0.82f, 1f, 0.18f),
 )
 
-// Modo Knob, acostado: arriba el visor y la ventana con sus flechas; abajo, como una radio de mesa,
-// sintonía en una punta, memorias en el medio y volumen en la otra (las dos perillas iguales).
+// Modo Knob, acostado: como una radio de mesa. Arriba el visor y las memorias; abajo la ventana
+// en el medio, entre la perilla de sintonía (izquierda) y la de volumen (derecha), las dos iguales.
 val CAJAS_KNOB_HORIZONTAL = mapOf(
     Bloque.VISOR to Caja(0f, 0f, 0.40f, 0.50f),
-    Bloque.DIAL to Caja(0.40f, 0f, 0.60f, 0.50f),
+    Bloque.MEMORIAS to Caja(0.40f, 0f, 0.60f, 0.50f),
     Bloque.SINTONIA to Caja(0f, 0.50f, 0.20f, 0.50f),
-    Bloque.MEMORIAS to Caja(0.20f, 0.50f, 0.60f, 0.50f),
+    Bloque.DIAL to Caja(0.20f, 0.50f, 0.60f, 0.50f),
     Bloque.BOTONES to Caja(0.80f, 0.50f, 0.20f, 0.50f),
 )
 
-// Modo Knob, parado: visor, ventana, memorias y abajo las dos perillas, sintonía a la izquierda
+// Modo Knob, parado: en una fila de tres la ventana quedaba muy chica, así que va a lo ancho
+// y debajo las dos perillas, sintonía a la izquierda y volumen a la derecha.
 val CAJAS_KNOB_VERTICAL = mapOf(
     Bloque.VISOR to Caja(0f, 0f, 1f, 0.25f),
-    Bloque.DIAL to Caja(0f, 0.25f, 1f, 0.18f),
-    Bloque.MEMORIAS to Caja(0f, 0.43f, 1f, 0.33f),
-    Bloque.SINTONIA to Caja(0f, 0.76f, 0.5f, 0.24f),
-    Bloque.BOTONES to Caja(0.5f, 0.76f, 0.5f, 0.24f),
+    Bloque.MEMORIAS to Caja(0f, 0.25f, 1f, 0.33f),
+    Bloque.DIAL to Caja(0f, 0.58f, 1f, 0.20f),
+    Bloque.SINTONIA to Caja(0f, 0.78f, 0.5f, 0.22f),
+    Bloque.BOTONES to Caja(0.5f, 0.78f, 0.5f, 0.22f),
 )
 
 /** Cajas de fábrica según el modo del dial y la posición del teléfono. */
@@ -133,15 +134,15 @@ enum class DisenoListo(
         ),
         mapOf(
             Bloque.VISOR to Caja(0f, 0f, 0.34f, 0.46f),
-            Bloque.DIAL to Caja(0.34f, 0f, 0.66f, 0.46f),
+            Bloque.MEMORIAS to Caja(0.34f, 0f, 0.66f, 0.46f),
             Bloque.SINTONIA to Caja(0f, 0.46f, 0.20f, 0.54f),
-            Bloque.MEMORIAS to Caja(0.20f, 0.46f, 0.60f, 0.54f),
+            Bloque.DIAL to Caja(0.20f, 0.46f, 0.60f, 0.54f),
             Bloque.BOTONES to Caja(0.80f, 0.46f, 0.20f, 0.54f),
         ),
         mapOf(
             Bloque.VISOR to Caja(0f, 0f, 1f, 0.20f),
-            Bloque.DIAL to Caja(0f, 0.20f, 1f, 0.20f),
-            Bloque.MEMORIAS to Caja(0f, 0.40f, 1f, 0.38f),
+            Bloque.MEMORIAS to Caja(0f, 0.20f, 1f, 0.36f),
+            Bloque.DIAL to Caja(0f, 0.56f, 1f, 0.22f),
             Bloque.SINTONIA to Caja(0f, 0.78f, 0.5f, 0.22f),
             Bloque.BOTONES to Caja(0.5f, 0.78f, 0.5f, 0.22f),
         ),
@@ -162,15 +163,15 @@ enum class DisenoListo(
         ),
         mapOf(
             Bloque.VISOR to Caja(0f, 0f, 0.60f, 0.58f),
-            Bloque.DIAL to Caja(0.60f, 0f, 0.40f, 0.58f),
+            Bloque.MEMORIAS to Caja(0.60f, 0f, 0.40f, 0.58f),
             Bloque.SINTONIA to Caja(0f, 0.58f, 0.20f, 0.42f),
-            Bloque.MEMORIAS to Caja(0.20f, 0.58f, 0.60f, 0.42f),
+            Bloque.DIAL to Caja(0.20f, 0.58f, 0.60f, 0.42f),
             Bloque.BOTONES to Caja(0.80f, 0.58f, 0.20f, 0.42f),
         ),
         mapOf(
             Bloque.VISOR to Caja(0f, 0f, 1f, 0.34f),
-            Bloque.DIAL to Caja(0f, 0.34f, 1f, 0.17f),
-            Bloque.MEMORIAS to Caja(0f, 0.51f, 1f, 0.29f),
+            Bloque.MEMORIAS to Caja(0f, 0.34f, 1f, 0.28f),
+            Bloque.DIAL to Caja(0f, 0.62f, 1f, 0.18f),
             Bloque.SINTONIA to Caja(0f, 0.80f, 0.5f, 0.20f),
             Bloque.BOTONES to Caja(0.5f, 0.80f, 0.5f, 0.20f),
         ),
