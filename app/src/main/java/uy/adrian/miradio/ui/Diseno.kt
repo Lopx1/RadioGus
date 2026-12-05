@@ -58,10 +58,12 @@ data class Caja(val x: Float, val y: Float, val w: Float, val h: Float)
 // Acostado: arriba el visor y el dial con sus flechas; abajo las memorias a lo ancho
 // y la perilla de volumen en la esquina, casi cuadrada.
 val CAJAS_HORIZONTAL = mapOf(
-    Bloque.VISOR to Caja(0f, 0f, 0.45f, 0.56f),
-    Bloque.DIAL to Caja(0.45f, 0f, 0.55f, 0.56f),
-    Bloque.MEMORIAS to Caja(0f, 0.56f, 0.80f, 0.44f),
-    Bloque.BOTONES to Caja(0.80f, 0.56f, 0.20f, 0.44f),
+    // Copiado del diseño que armó Adrian en el X3 (2026-12-05): arriba visor | memorias,
+    // abajo el dial a lo ancho y la perilla de volumen
+    Bloque.VISOR to Caja(0f, 0f, 0.4461f, 0.5077f),
+    Bloque.MEMORIAS to Caja(0.4461f, 0f, 0.5539f, 0.5077f),
+    Bloque.DIAL to Caja(0f, 0.5077f, 0.80f, 0.4923f),
+    Bloque.BOTONES to Caja(0.80f, 0.5077f, 0.20f, 0.4923f),
 )
 
 // Parado: todo a lo ancho; la perilla abajo, cerca del pulgar
