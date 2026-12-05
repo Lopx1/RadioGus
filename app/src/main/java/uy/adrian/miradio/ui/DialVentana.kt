@@ -166,11 +166,11 @@ private fun DrawScope.dibujarVentana(
     val h = size.height
     val lado = size.minDimension
 
-    // Marco: madera oscura / baquelita, con un bisel claro arriba
+    // Marco: del color del tema (más claro arriba, más oscuro abajo), con un bisel claro arriba
     val marco = (lado * 0.07f).coerceIn(5.dp.toPx(), 14.dp.toPx())
     val radioMarco = (lado * 0.12f).coerceIn(8.dp.toPx(), 18.dp.toPx())
     drawRoundRect(
-        Brush.verticalGradient(listOf(Color(0xFF3E3A36), Color(0xFF1C1A18))),
+        Brush.verticalGradient(listOf(Retro.marcoClaro, Retro.marcoOscuro)),
         cornerRadius = CornerRadius(radioMarco),
     )
     drawRoundRect(
@@ -265,8 +265,8 @@ private fun DrawScope.dibujarVentana(
         val rangoFila = rangoDial(fila, emisoras.size)
         fun x(v: Float) = x0 + fraccion(fila, v, rangoFila) * (x1 - x0)
 
-        val colorFuerte = if (activa) Retro.digito else Retro.textoSuave.copy(alpha = 0.30f)
-        val colorSuave = if (activa) Retro.digito.copy(alpha = 0.65f) else Retro.textoSuave.copy(alpha = 0.22f)
+        val colorFuerte = if (activa) Retro.digito else Retro.digito.copy(alpha = 0.28f)
+        val colorSuave = if (activa) Retro.digito.copy(alpha = 0.65f) else Retro.digito.copy(alpha = 0.20f)
 
         // Bloque de la fila: números, rayitas, línea base y puntitos, centrado en su alto
         val gap = 3.dp.toPx()
@@ -338,7 +338,7 @@ private fun DrawScope.dibujarVentana(
         }
 
         // Nombre de la banda a la izquierda y unidad a la derecha
-        val nombre = medidor.measure(fila.name, estiloBanda.copy(color = if (activa) Retro.acento else Retro.textoSuave.copy(alpha = 0.30f)))
+        val nombre = medidor.measure(fila.name, estiloBanda.copy(color = if (activa) Retro.acento else Retro.digito.copy(alpha = 0.28f)))
         val centroFila = (by + yBase) / 2f
         drawText(nombre, topLeft = Offset(ix0, centroFila - nombre.size.height / 2f))
         val unidad = when (fila) {

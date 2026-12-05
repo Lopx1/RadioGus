@@ -40,6 +40,8 @@ object Prefs {
     const val PANTALLA_PRENDIDA = "pantalla_prendida"
     /** Modo noche: pantalla más oscura de noche (de entrada, no). */
     const val MODO_NOCHE = "modo_noche"
+    /** Cómo se ven las perillas de sintonía y volumen: "METAL" (de entrada) o "CLASICA". */
+    const val TIPO_PERILLA = "tipo_perilla"
 
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)

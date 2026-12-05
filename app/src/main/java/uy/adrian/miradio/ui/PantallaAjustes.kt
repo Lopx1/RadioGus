@@ -198,6 +198,13 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                     OpcionRetro(t.titulo, elegida = diseno.dial == t) { DisenoStore.guardar(prefs, diseno.copy(dial = t)) }
                 }
             }
+            // Vale para las dos perillas: la de sintonía (modo Perilla) y la de volumen
+            Text("Tipo de perilla", color = Retro.texto, fontSize = 16.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                TipoPerilla.entries.forEach { t ->
+                    OpcionRetro(t.titulo, elegida = diseno.perilla == t) { DisenoStore.guardar(prefs, diseno.copy(perilla = t)) }
+                }
+            }
             Text("Colores del visor", color = Retro.texto, fontSize = 16.sp)
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),

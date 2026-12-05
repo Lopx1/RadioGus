@@ -247,14 +247,16 @@ fun PantallaRadio(
             }
             Bloque.BOTONES -> PerillaVolumen(
                 player, audio.quiereSonar, audio.error,
-                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.panel).padding(6.dp),
+                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
                 escala = diseno.letra(Letra.BOTONES_ICONOS, acostado),
+                tipo = diseno.perilla,
             )
-            // Solo existe en las cajas del modo Knob; gira por el mismo camino que el dial (estática, vibración)
+            // Solo existe en las cajas del modo Perilla; gira por el mismo camino que el dial (estática, vibración)
             Bloque.SINTONIA -> PerillaSintonia(
                 banda, deLaBanda, aguja, mover, soltar,
-                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.panel).padding(6.dp),
+                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
                 escala = diseno.letra(Letra.SINTONIA_PERILLA, acostado),
+                tipo = diseno.perilla,
             )
             Bloque.MEMORIAS -> Memorias(
                 favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO, acostado), diseno.letra(Letra.MEMORIAS_NOMBRE, acostado),
@@ -264,7 +266,7 @@ fun PantallaRadio(
 
     Box(Modifier.fillMaxSize().background(Retro.fondo)) {
         val horizontal = acostado
-        // Cada modo del dial tiene sus propias cajas (el Knob suma la perilla de sintonía)
+        // Cada modo del dial tiene sus propias cajas (el modo Perilla suma la de sintonía)
         val cajas = diseno.cajas(horizontal)
         // Todo cambio del modo edición queda anotado para poder deshacerlo
         val aplicarCajas: (Map<Bloque, Caja>) -> Unit = { nuevas ->
@@ -824,7 +826,7 @@ private fun Memorias(
     onTocar: (Emisora) -> Unit,
 ) {
     if (favoritas.isEmpty()) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.panel).padding(8.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(8.dp), contentAlignment = Alignment.Center) {
             Text("Tocá ★ Favorita para guardar la radio que suena.", color = Retro.textoSuave, fontSize = tam(14f), textAlign = TextAlign.Center)
         }
         return
@@ -881,7 +883,7 @@ private fun MemoriaBoton(
     Column(
         Modifier.width(ancho).height(alto)
             .clip(RoundedCornerShape(5.dp))
-            .background(if (elegida) Retro.boton else Retro.botonOscuro)
+            .background(if (elegida) Retro.memoriaElegida else Retro.memoria)
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
             .clickable(onClick = onTocar)
             .padding(horizontal = 2.dp, vertical = 2.dp),

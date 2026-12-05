@@ -1,9 +1,13 @@
 package uy.adrian.miradio.ui
 
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import org.json.JSONArray
+import org.json.JSONObject
+import uy.adrian.miradio.data.Prefs
 import java.util.Locale
 import kotlin.math.abs
 
@@ -11,8 +15,16 @@ import kotlin.math.abs
 enum class TipoDial(val titulo: String) {
     /** La regla de siempre: se desliza con el dedo. */
     REGLA("Dial"),
-    /** Ventana con las escalas FM/AM (DialVentana) y su propio bloque con la perilla de sintonía. */
-    KNOB("Knob"),
+    /** "Perilla": ventana con las escalas FM/AM (DialVentana) y su propio bloque con la perilla de sintonía. */
+    KNOB("Perilla"),
+}
+
+/** Cómo se ven las perillas de sintonía y de volumen. */
+enum class TipoPerilla(val titulo: String) {
+    /** Aluminio cepillado con aro cromado (de entrada). */
+    METAL("Metal"),
+    /** La oscura de baquelita de antes. */
+    CLASICA("Clásica"),
 }
 
 /** Juegos de colores del visor. */
@@ -36,7 +48,7 @@ enum class Bloque(val titulo: String) {
     /** Antes era la fila de 5 botones; ahora es la perilla de volumen (el nombre queda por los diseños guardados). */
     BOTONES("Volumen"),
     MEMORIAS("Memorias"),
-    /** Solo en modo Knob: la perilla de sintonía, aparte de la ventana. */
+    /** Solo en modo Perilla: la perilla de sintonía, aparte de la ventana. */
     SINTONIA("Perilla de sintonía"),
 }
 
@@ -60,7 +72,7 @@ val CAJAS_VERTICAL = mapOf(
     Bloque.BOTONES to Caja(0f, 0.82f, 1f, 0.18f),
 )
 
-// Modo Knob, acostado: como una radio de mesa. Arriba el visor y las memorias; abajo la ventana
+// Modo Perilla, acostado: como una radio de mesa. Arriba el visor y las memorias; abajo la ventana
 // en el medio, entre la perilla de sintonía (izquierda) y la de volumen (derecha), las dos iguales.
 val CAJAS_KNOB_HORIZONTAL = mapOf(
     Bloque.VISOR to Caja(0f, 0f, 0.40f, 0.50f),
@@ -70,7 +82,7 @@ val CAJAS_KNOB_HORIZONTAL = mapOf(
     Bloque.BOTONES to Caja(0.80f, 0.50f, 0.20f, 0.50f),
 )
 
-// Modo Knob, parado: en una fila de tres la ventana quedaba muy chica, así que va a lo ancho
+// Modo Perilla, parado: en una fila de tres la ventana quedaba muy chica, así que va a lo ancho
 // y debajo las dos perillas, sintonía a la izquierda y volumen a la derecha.
 val CAJAS_KNOB_VERTICAL = mapOf(
     Bloque.VISOR to Caja(0f, 0f, 1f, 0.25f),
@@ -103,7 +115,7 @@ private val CAJAS_VERTICAL_VIEJAS = mapOf(
 
 /**
  * Diseños armados para elegir en el modo edición. Se aplican solo a la posición del teléfono en que se está
- * y al modo del dial que se esté usando (el Knob tiene su versión con la perilla de sintonía).
+ * y al modo del dial que se esté usando (el modo Perilla tiene su versión con la perilla de sintonía).
  */
 enum class DisenoListo(
     val titulo: String,
@@ -189,9 +201,10 @@ enum class DisenoListo(
 data class Diseno(
     val dial: TipoDial = TipoDial.REGLA,
     val colores: SkinColor = SkinColor.GRIS,
+    val perilla: TipoPerilla = TipoPerilla.METAL,
     val horizontal: Map<Bloque, Caja> = CAJAS_HORIZONTAL,
     val vertical: Map<Bloque, Caja> = CAJAS_VERTICAL,
-    /** Lugares del modo Knob, guardados aparte (tienen la perilla de sintonía). */
+    /** Lugares del modo Perilla, guardados aparte (tienen la perilla de sintonía). */
     val knobH: Map<Bloque, Caja> = CAJAS_KNOB_HORIZONTAL,
     val knobV: Map<Bloque, Caja> = CAJAS_KNOB_VERTICAL,
     /** Tamaño de letra/números dentro de cada bloque (1 = automático), aparte acostado y parado. */
@@ -247,6 +260,7 @@ object DisenoStore {
         estado.value = Diseno(
             dial = leerDial(p.getString("d_dial", null)),
             colores = runCatching { SkinColor.valueOf(p.getString("d_colores", "GRIS")!!) }.getOrDefault(SkinColor.GRIS),
+            perilla = runCatching { TipoPerilla.valueOf(p.getString(Prefs.TIPO_PERILLA, "METAL")!!) }.getOrDefault(TipoPerilla.METAL),
             horizontal = leerCajas(p.getString("d_cajas_h2", null), CAJAS_HORIZONTAL, CAJAS_HORIZONTAL_VIEJAS),
             vertical = leerCajas(p.getString("d_cajas_v3", null), CAJAS_VERTICAL, CAJAS_VERTICAL_VIEJAS),
             // Claves nuevas: lo que estaba guardado en modo knob antes de la perilla aparte no se mezcla
@@ -262,6 +276,7 @@ object DisenoStore {
         p.edit()
             .putString("d_dial", d.dial.name)
             .putString("d_colores", d.colores.name)
+            .putString(Prefs.TIPO_PERILLA, d.perilla.name)
             .putString("d_cajas_h2", escribirCajas(d.horizontal))
             .putString("d_cajas_v3", escribirCajas(d.vertical))
             .putString("d_knob_h", escribirCajas(d.knobH))
@@ -269,9 +284,31 @@ object DisenoStore {
             .putString("d_letras_h", escribirLetras(d.letrasH))
             .putString("d_letras_v", escribirLetras(d.letrasV))
             .apply()
+        // Para poder copiar un diseño armado en el teléfono: queda entero en el logcat, en una línea
+        runCatching { Log.i("MiRadioDiseno", aJson(d).toString()) }
     }
 
-    // La "Rueda" de antes ahora es el Knob
+    /** El diseño completo (cajas de los dos modos y las dos posiciones, y tamaños de letra) en JSON. */
+    private fun aJson(d: Diseno): JSONObject {
+        fun cajas(m: Map<Bloque, Caja>) = JSONObject().apply {
+            m.forEach { (b, c) ->
+                put(b.name, JSONArray().put(c.x.toDouble()).put(c.y.toDouble()).put(c.w.toDouble()).put(c.h.toDouble()))
+            }
+        }
+        fun letras(m: Map<Letra, Float>) = JSONObject().apply { m.forEach { (l, v) -> put(l.name, v.toDouble()) } }
+        return JSONObject()
+            .put("dial", d.dial.name)
+            .put("colores", d.colores.name)
+            .put("perilla", d.perilla.name)
+            .put("dialH", cajas(d.horizontal))
+            .put("dialV", cajas(d.vertical))
+            .put("perillaH", cajas(d.knobH))
+            .put("perillaV", cajas(d.knobV))
+            .put("letrasH", letras(d.letrasH))
+            .put("letrasV", letras(d.letrasV))
+    }
+
+    // La "Rueda" de antes ahora es el modo Perilla
     private fun leerDial(nombre: String?): TipoDial = when (nombre) {
         "RUEDA" -> TipoDial.KNOB
         null -> TipoDial.REGLA

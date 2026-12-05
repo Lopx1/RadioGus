@@ -30,9 +30,7 @@ import androidx.compose.ui.unit.sp
 import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Emisora
 import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.sin
 
 /** Grados que gira la perilla por unidad: de punta a punta del dial son unas tres vueltas. */
 private fun gradosPorUnidad(banda: Banda, cantidadWeb: Int): Float = when (banda) {
@@ -55,6 +53,7 @@ fun PerillaSintonia(
     onSoltar: (Float) -> Unit,
     modifier: Modifier = Modifier,
     escala: Float = 1f,
+    tipo: TipoPerilla = TipoPerilla.METAL,
 ) {
     val rango = rangoDial(banda, emisoras.size)
     val gpu = gradosPorUnidad(banda, emisoras.size)
@@ -110,44 +109,32 @@ fun PerillaSintonia(
                         }
                     },
             ) {
-                dibujarPerillaSintonia((valor - rango.start) * gpu)
+                val giro = (valor - rango.start) * gpu
+                // Rayitas fijas alrededor; se ilumina la que tiene enfrente la marca
+                val marca = giro - 90f
+                val rayitas = 36
+                val apuntada = (0 until rayitas).minBy { distanciaAngular(-90f + it * 360f / rayitas, marca) }
+                anilloRayitas(rayitas, -90f, 360f, 9, cerrado = true) { k, _ -> k == apuntada }
+                if (tipo == TipoPerilla.METAL) perillaMetal(marca) else dibujarPerillaClasica(giro)
             }
             Text(
-                "SINTONÍA", color = Retro.textoSuave, fontSize = letra.sp, softWrap = false,
+                "SINTONÍA", color = Retro.escala, fontSize = letra.sp, softWrap = false,
                 fontWeight = FontWeight.Bold, letterSpacing = (letra * 0.12f).sp, maxLines = 1,
             )
         }
     }
 }
 
-/**
- * Rayitas fijas alrededor (como la escala de la de volumen) y adentro la perilla de baquelita
- * con estrías y una marquita que giran con el dial.
- */
-private fun DrawScope.dibujarPerillaSintonia(giro: Float) {
+/** La perilla oscura de baquelita de antes, con estrías y una marquita que giran con el dial. */
+private fun DrawScope.dibujarPerillaClasica(giro: Float) {
     val c = center
     val r = size.minDimension / 2f
-    fun punto(ang: Float, radio: Float): Offset {
-        val rad = Math.toRadians(ang.toDouble())
-        return Offset(c.x + radio * cos(rad).toFloat(), c.y + radio * sin(rad).toFloat())
-    }
-
-    // Escala fija alrededor: rayitas parejas, una más larga arriba
-    val rayas = 36
-    for (k in 0 until rayas) {
-        val ang = -90f + k * (360f / rayas)
-        val grande = k % 9 == 0
-        drawLine(
-            Retro.textoSuave.copy(alpha = if (grande) 0.85f else 0.5f),
-            punto(ang, r * (if (grande) 0.84f else 0.88f)), punto(ang, r * 0.97f),
-            (if (grande) 2.5f else 1.6f).dp.toPx(), cap = StrokeCap.Round,
-        )
-    }
+    fun punto(ang: Float, radio: Float): Offset = punto(c, ang, radio)
 
     // Perilla
-    val rp = r * 0.80f
+    val rp = r * 0.78f
     drawCircle(Color.Black.copy(alpha = 0.5f), rp, c + Offset(0f, 3.dp.toPx()))
-    drawCircle(Color(0xFF151515), rp, c)
+    drawCircle(Retro.marcoOscuro, rp, c)
 
     // Borde con estrías que giran
     val rEstrias = rp * 0.94f
@@ -169,10 +156,10 @@ private fun DrawScope.dibujarPerillaSintonia(giro: Float) {
     )
     drawCircle(Color.White.copy(alpha = 0.06f), rTapa, c, style = Stroke(1.dp.toPx()))
 
-    // Marquita (arriba cuando el dial está al principio)
+    // Marquita (arriba cuando el dial está al principio), del color fuerte del tema
     val ang = giro - 90f
     drawLine(
-        Color(0xFFE6E6E6), punto(ang, rTapa * 0.45f), punto(ang, rTapa * 0.90f),
+        Retro.aguja, punto(ang, rTapa * 0.40f), punto(ang, rEstrias * 0.98f),
         (rp * 0.07f).coerceIn(2.5.dp.toPx(), 6.dp.toPx()), cap = StrokeCap.Round,
     )
 }

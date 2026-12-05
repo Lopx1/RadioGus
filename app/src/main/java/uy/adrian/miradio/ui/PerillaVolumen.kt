@@ -46,17 +46,17 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import uy.adrian.miradio.audio.Reproductor
 import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /** Donde empieza el arco (abajo a la izquierda) y cuánto abarca, en grados de pantalla. */
 private const val ARCO_INICIO = 135f
@@ -73,6 +73,7 @@ fun PerillaVolumen(
     error: Boolean,
     modifier: Modifier = Modifier,
     escala: Float = 1f,
+    tipo: TipoPerilla = TipoPerilla.METAL,
 ) {
     val context = LocalContext.current
     val audio = remember { context.getSystemService(AudioManager::class.java) }
@@ -116,6 +117,8 @@ fun PerillaVolumen(
         quiereSonar -> "pausar"
         else -> "reproducir"
     }
+
+    val medidor = rememberTextMeasurer()
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val densidad = LocalDensity.current
@@ -182,62 +185,65 @@ fun PerillaVolumen(
                         }
                     },
             ) {
-                dibujarPerillaVolumen(volumen, maximo, quiereSonar, error)
+                dibujarPerillaVolumen(volumen, maximo, quiereSonar, error, tipo, medidor)
             }
             Text(
-                "VOLUMEN", color = Retro.textoSuave, fontSize = letra.sp,
+                "VOLUMEN", color = Retro.escala, fontSize = letra.sp,
                 fontWeight = FontWeight.Bold, letterSpacing = (letra * 0.12f).sp, maxLines = 1,
             )
         }
     }
 }
 
-private fun DrawScope.dibujarPerillaVolumen(volumen: Int, maximo: Int, quiereSonar: Boolean, error: Boolean) {
+private fun DrawScope.dibujarPerillaVolumen(
+    volumen: Int,
+    maximo: Int,
+    quiereSonar: Boolean,
+    error: Boolean,
+    tipo: TipoPerilla,
+    medidor: TextMeasurer,
+) {
     val c = center
     val r = size.minDimension / 2f
-    fun punto(ang: Float, radio: Float): Offset {
-        val rad = Math.toRadians(ang.toDouble())
-        return Offset(c.x + radio * cos(rad).toFloat(), c.y + radio * sin(rad).toFloat())
+    val fraccion = volumen.toFloat() / maximo
+    val giro = ARCO_INICIO + ARCO_BARRIDO * fraccion
+
+    // Rayitas del recorrido: se iluminan desde el mínimo hasta el volumen actual
+    val rayitas = 28
+    anilloRayitas(rayitas, ARCO_INICIO, ARCO_BARRIDO, 9, cerrado = false) { k, _ ->
+        volumen > 0 && k.toFloat() / (rayitas - 1) <= fraccion + 1e-4f
+    }
+    // MIN y MAX en el hueco de abajo, al lado de cada punta del recorrido
+    val letraRotulo = (r * 0.12f).coerceIn(7.dp.toPx(), 12.dp.toPx())
+    rotulo(medidor, "MIN", punto(c, ARCO_INICIO - 22f, r * 0.90f), letraRotulo)
+    rotulo(medidor, "MAX", punto(c, ARCO_INICIO + ARCO_BARRIDO + 22f, r * 0.90f), letraRotulo)
+
+    if (tipo == TipoPerilla.METAL) {
+        perillaMetal(giro)
+        // Ícono chico, oscuro y grabado en el metal (con un filo claro abajo, como hundido)
+        val t = r * CARA * 0.20f
+        val oscuro = if (error) Retro.aguja else Color(0xFF2B2E31)
+        iconoCentro(c + Offset(0f, 1.dp.toPx()), t, Color.White.copy(alpha = 0.35f), quiereSonar, error)
+        iconoCentro(c, t, oscuro.copy(alpha = 0.85f), quiereSonar, error)
+        return
     }
 
-    // Marquitas alrededor (una por paso si entran, si no cada tanto)
-    val cada = when {
-        maximo <= 20 -> 1
-        maximo <= 40 -> 2
-        else -> maximo / 15
-    }
-    var k = 0
-    while (k <= maximo) {
-        val ang = ARCO_INICIO + ARCO_BARRIDO * k / maximo
-        val encendida = k <= volumen && volumen > 0
-        val grande = k == 0 || k == maximo
-        drawLine(
-            if (encendida) Retro.acento else Retro.textoSuave.copy(alpha = 0.55f),
-            punto(ang, r * (if (grande) 0.80f else 0.85f)), punto(ang, r * 0.97f),
-            (if (grande) 2.5f else 1.6f).dp.toPx(), cap = StrokeCap.Round,
-        )
-        k += cada
-    }
-
-    // Arco del volumen
-    val radioArco = r * 0.76f
-    val grosor = (r * 0.07f).coerceAtLeast(3.dp.toPx())
+    // Clásica: arco de color, cuerpo oscuro con estrías y el ícono claro en el medio
+    val radioArco = r * 0.74f
+    val grosor = (r * 0.06f).coerceAtLeast(3.dp.toPx())
     val arcoTopLeft = Offset(c.x - radioArco, c.y - radioArco)
     val arcoSize = Size(radioArco * 2, radioArco * 2)
     drawArc(
-        Color(0xFF151515), ARCO_INICIO, ARCO_BARRIDO, false, arcoTopLeft, arcoSize,
+        Retro.marcoOscuro, ARCO_INICIO, ARCO_BARRIDO, false, arcoTopLeft, arcoSize,
         style = Stroke(grosor, cap = StrokeCap.Round),
     )
-    val fraccion = volumen.toFloat() / maximo
     if (fraccion > 0f) {
         drawArc(
-            Retro.acento, ARCO_INICIO, ARCO_BARRIDO * fraccion, false, arcoTopLeft, arcoSize,
+            Retro.acentoTema, ARCO_INICIO, ARCO_BARRIDO * fraccion, false, arcoTopLeft, arcoSize,
             style = Stroke(grosor, cap = StrokeCap.Round),
         )
     }
-
-    // Cuerpo de la perilla con estrías
-    val rCuerpo = r * 0.64f
+    val rCuerpo = r * 0.62f
     drawCircle(Color.Black.copy(alpha = 0.45f), rCuerpo * 1.04f, c + Offset(0f, 2.dp.toPx()))
     drawCircle(
         Brush.radialGradient(
@@ -246,42 +252,42 @@ private fun DrawScope.dibujarPerillaVolumen(volumen: Int, maximo: Int, quiereSon
         ),
         rCuerpo, c,
     )
-    val giro = ARCO_INICIO + ARCO_BARRIDO * fraccion
     for (e in 0 until 32) {
         val ang = giro + e * (360f / 32)
-        drawLine(Color(0xFF1E1E1E), punto(ang, rCuerpo * 0.88f), punto(ang, rCuerpo), 1.5.dp.toPx())
+        drawLine(Color(0xFF1E1E1E), punto(c, ang, rCuerpo * 0.88f), punto(c, ang, rCuerpo), 1.5.dp.toPx())
     }
     drawCircle(Color(0xFF333333), rCuerpo * 0.80f, c)
-    // Marquita que gira con el volumen
+    // Marquita que gira con el volumen, del color fuerte del tema
     drawLine(
-        Color(0xFFE0E0E0), punto(giro, rCuerpo * 0.58f), punto(giro, rCuerpo * 0.78f),
-        (r * 0.05f).coerceAtLeast(2.dp.toPx()), cap = StrokeCap.Round,
+        Retro.aguja, punto(c, giro, rCuerpo * 0.56f), punto(c, giro, rCuerpo * 0.97f),
+        (r * 0.05f).coerceAtLeast(2.5.dp.toPx()), cap = StrokeCap.Round,
     )
+    iconoCentro(c, rCuerpo * 0.36f, if (error) Retro.acento else Retro.texto, quiereSonar, error)
+}
 
-    // Ícono del centro
-    val t = rCuerpo * 0.36f
-    val colorIcono = if (error) Retro.acento else Retro.texto
+/** Pausa, play o reintentar, de tamaño [t], centrado en [c]. */
+private fun DrawScope.iconoCentro(c: Offset, t: Float, color: Color, quiereSonar: Boolean, error: Boolean) {
     when {
         error -> {
             val rr = t * 0.85f
             drawArc(
-                colorIcono, -60f, 290f, false, Offset(c.x - rr, c.y - rr), Size(rr * 2, rr * 2),
+                color, -60f, 290f, false, Offset(c.x - rr, c.y - rr), Size(rr * 2, rr * 2),
                 style = Stroke(t * 0.28f, cap = StrokeCap.Round),
             )
             // Puntita de flecha al final del arco
-            val fin = punto(-60f, rr)
+            val fin = punto(c, -60f, rr)
             val flecha = Path().apply {
                 moveTo(fin.x - t * 0.45f, fin.y - t * 0.10f)
                 lineTo(fin.x + t * 0.30f, fin.y - t * 0.30f)
                 lineTo(fin.x + t * 0.10f, fin.y + t * 0.45f)
                 close()
             }
-            drawPath(flecha, colorIcono)
+            drawPath(flecha, color)
         }
         quiereSonar -> {
             val anchoBarra = t * 0.38f
-            drawRect(colorIcono, Offset(c.x - t * 0.55f, c.y - t * 0.75f), Size(anchoBarra, t * 1.5f))
-            drawRect(colorIcono, Offset(c.x + t * 0.55f - anchoBarra, c.y - t * 0.75f), Size(anchoBarra, t * 1.5f))
+            drawRect(color, Offset(c.x - t * 0.55f, c.y - t * 0.75f), Size(anchoBarra, t * 1.5f))
+            drawRect(color, Offset(c.x + t * 0.55f - anchoBarra, c.y - t * 0.75f), Size(anchoBarra, t * 1.5f))
         }
         else -> {
             val play = Path().apply {
@@ -290,8 +296,7 @@ private fun DrawScope.dibujarPerillaVolumen(volumen: Int, maximo: Int, quiereSon
                 lineTo(c.x - t * 0.45f, c.y + t * 0.8f)
                 close()
             }
-            drawPath(play, colorIcono)
+            drawPath(play, color)
         }
     }
 }
-

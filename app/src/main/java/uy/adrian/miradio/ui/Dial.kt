@@ -118,7 +118,7 @@ fun Dial(
             val px = x(v)
             val l = if (grande) largo else largo * 0.55f
             drawLine(
-                if (grande) Retro.digito else Retro.textoSuave,
+                if (grande) Retro.digito else Retro.escala,
                 Offset(px, medioRayas - l), Offset(px, medioRayas + l),
                 if (grande) 2.5.dp.toPx() else 1.2.dp.toPx(),
             )

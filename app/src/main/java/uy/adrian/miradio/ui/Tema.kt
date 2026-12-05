@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -60,6 +61,20 @@ object Retro {
     val botonOscuro = Color(0xFF3A3A3A)
     val acento = Color(0xFFFFB300)
     val vivo = Color(0xFF66BB6A)
+
+    // Derivados del skin de colores, para que toda la pantalla principal siga al tema elegido
+    /** Fondo de los bloques de las perillas y de las memorias vacías. */
+    val bloque: Color get() = lerp(visor, Color.Black, 0.22f)
+    /** Botones de memoria: normal y la que suena. */
+    val memoria: Color get() = lerp(visor, Color.White, 0.07f)
+    val memoriaElegida: Color get() = lerp(visor, Color.White, 0.17f)
+    /** Marco de la ventana del dial (arriba más claro, abajo más oscuro). */
+    val marcoClaro: Color get() = lerp(visor, Color.White, 0.10f)
+    val marcoOscuro: Color get() = lerp(visor, Color.Black, 0.55f)
+    /** Rayitas, aros y rótulos chicos: del color de los números, más tenue. */
+    val escala: Color get() = digito.copy(alpha = 0.6f)
+    /** Lo que se ilumina en las perillas (rayitas encendidas). */
+    val acentoTema: Color get() = linea
 }
 
 val Segmentos = FontFamily(Font(R.font.dseg7_bold))
