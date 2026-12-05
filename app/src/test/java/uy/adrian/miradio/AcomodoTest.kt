@@ -6,11 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import uy.adrian.miradio.ui.Bloque
 import uy.adrian.miradio.ui.CAJAS_HORIZONTAL
+import uy.adrian.miradio.ui.CAJAS_KNOB_HORIZONTAL
+import uy.adrian.miradio.ui.CAJAS_KNOB_VERTICAL
 import uy.adrian.miradio.ui.CAJAS_VERTICAL
 import uy.adrian.miradio.ui.Caja
 import uy.adrian.miradio.ui.DisenoListo
 import uy.adrian.miradio.ui.MIN_H
 import uy.adrian.miradio.ui.MIN_W
+import uy.adrian.miradio.ui.TipoDial
 import uy.adrian.miradio.ui.acomodar
 import uy.adrian.miradio.ui.imantarEstirar
 import uy.adrian.miradio.ui.imantarMover
@@ -47,10 +50,10 @@ class AcomodoTest {
 
     @Test
     fun loQueNoSeEncimaNoSeToca() {
-        listOf(CAJAS_HORIZONTAL, CAJAS_VERTICAL).forEach { cajas ->
+        listOf(CAJAS_HORIZONTAL, CAJAS_VERTICAL, CAJAS_KNOB_HORIZONTAL, CAJAS_KNOB_VERTICAL).forEach { cajas ->
             val r = acomodar(cajas, null)
             cajas.forEach { (b, c) -> igual(c, r.getValue(b), b.name) }
-            Bloque.entries.forEach { m ->
+            cajas.keys.forEach { m ->
                 val r2 = acomodar(cajas, m)
                 cajas.forEach { (b, c) -> igual(c, r2.getValue(b), "$b con $m mandando") }
             }
@@ -59,9 +62,14 @@ class AcomodoTest {
 
     @Test
     fun losDisenosListosNoSeEnciman() {
+        val regla = Bloque.entries.toSet() - Bloque.SINTONIA
         DisenoListo.entries.forEach { d ->
-            listOf(d.horizontal, d.vertical).forEach { cajas ->
-                assertEquals(Bloque.entries.toSet(), cajas.keys)
+            listOf(true, false).forEach { h ->
+                // La Regla no tiene perilla de sintonía; el Knob tiene los 5 bloques
+                assertEquals(regla, d.cajas(h, TipoDial.REGLA).keys)
+                assertEquals(Bloque.entries.toSet(), d.cajas(h, TipoDial.KNOB).keys)
+            }
+            listOf(d.horizontal, d.vertical, d.knobHorizontal, d.knobVertical).forEach { cajas ->
                 sinEncimar(cajas, d.name)
                 adentro(cajas, d.name)
                 cajas.values.forEach { assertTrue("${d.name} muy chico: $it", it.w >= MIN_W - tol && it.h >= MIN_H - tol) }
@@ -152,7 +160,7 @@ class AcomodoTest {
     fun alAzar() {
         val azar = Random(20261205)
         repeat(800) { vuelta ->
-            val cantidad = 2 + azar.nextInt(3)
+            val cantidad = 2 + azar.nextInt(4)
             val bloques = Bloque.entries.shuffled(azar).take(cantidad)
             val cajas = bloques.associateWith {
                 val w = 0.05f + azar.nextFloat() * 1.0f
@@ -179,9 +187,11 @@ class AcomodoTest {
         // Como en la pantalla: se parte de un diseño sin encimar y se arrastra o estira uno
         val azar = Random(7)
         repeat(600) { vuelta ->
-            val base = listOf(CAJAS_HORIZONTAL, CAJAS_VERTICAL, DisenoListo.AUTO.horizontal, DisenoListo.GIGANTES.vertical)
-                .random(azar)
-            val b = Bloque.entries.random(azar)
+            val base = listOf(
+                CAJAS_HORIZONTAL, CAJAS_VERTICAL, DisenoListo.AUTO.horizontal, DisenoListo.GIGANTES.vertical,
+                CAJAS_KNOB_HORIZONTAL, CAJAS_KNOB_VERTICAL, DisenoListo.AUTO.knobVertical, DisenoListo.GIGANTES.knobHorizontal,
+            ).random(azar)
+            val b = base.keys.random(azar)
             val c = base.getValue(b)
             val w = (c.w + azar.nextFloat() * 0.6f - 0.3f).coerceIn(MIN_W, 1f)
             val h = (c.h + azar.nextFloat() * 0.6f - 0.3f).coerceIn(MIN_H, 1f)
@@ -192,6 +202,33 @@ class AcomodoTest {
             adentro(r, ctx)
             r.values.forEach { assertTrue("muy chico $ctx", it.w >= MIN_W * 0.5f - tol && it.h >= MIN_H * 0.5f - tol) }
         }
+    }
+
+    @Test
+    fun cincoBloquesKnob() {
+        // Arrastrar la perilla de sintonía al medio de las memorias: las memorias se corren y nada se encima
+        val base = CAJAS_KNOB_HORIZONTAL
+        val movida = Caja(0.4f, 0.55f, 0.2f, 0.45f)
+        val r = acomodar(base + (Bloque.SINTONIA to movida), Bloque.SINTONIA)
+        assertEquals(5, r.size)
+        sinEncimar(r)
+        adentro(r)
+        igual(movida, r.getValue(Bloque.SINTONIA))
+        // El visor y la ventana de arriba no tienen por qué moverse
+        igual(base.getValue(Bloque.VISOR), r.getValue(Bloque.VISOR))
+        igual(base.getValue(Bloque.DIAL), r.getValue(Bloque.DIAL))
+    }
+
+    @Test
+    fun cincoEncimadosSeArreglan() {
+        val todos = Bloque.entries.associateWith { Caja(0.1f, 0.1f, 0.7f, 0.7f) }
+        val r = acomodar(todos, null)
+        sinEncimar(r)
+        adentro(r)
+        val r2 = acomodar(todos, Bloque.SINTONIA)
+        sinEncimar(r2)
+        adentro(r2)
+        igual(Caja(0.1f, 0.1f, 0.7f, 0.7f), r2.getValue(Bloque.SINTONIA))
     }
 
     @Test

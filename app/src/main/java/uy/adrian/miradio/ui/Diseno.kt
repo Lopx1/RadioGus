@@ -11,7 +11,7 @@ import kotlin.math.abs
 enum class TipoDial(val titulo: String) {
     /** La regla de siempre: se desliza con el dedo. */
     REGLA("Dial"),
-    /** Ventana con las escalas FM/AM y perilla de sintonía (DialVentana). */
+    /** Ventana con las escalas FM/AM (DialVentana) y su propio bloque con la perilla de sintonía. */
     KNOB("Knob"),
 }
 
@@ -36,6 +36,8 @@ enum class Bloque(val titulo: String) {
     /** Antes era la fila de 5 botones; ahora es la perilla de volumen (el nombre queda por los diseños guardados). */
     BOTONES("Volumen"),
     MEMORIAS("Memorias"),
+    /** Solo en modo Knob: la perilla de sintonía, aparte de la ventana. */
+    SINTONIA("Perilla de sintonía"),
 }
 
 /** Lugar de un bloque, en proporción del área (0 a 1). */
@@ -58,6 +60,31 @@ val CAJAS_VERTICAL = mapOf(
     Bloque.BOTONES to Caja(0f, 0.82f, 1f, 0.18f),
 )
 
+// Modo Knob, acostado: arriba el visor y la ventana con sus flechas; abajo, como una radio de mesa,
+// sintonía en una punta, memorias en el medio y volumen en la otra (las dos perillas iguales).
+val CAJAS_KNOB_HORIZONTAL = mapOf(
+    Bloque.VISOR to Caja(0f, 0f, 0.40f, 0.50f),
+    Bloque.DIAL to Caja(0.40f, 0f, 0.60f, 0.50f),
+    Bloque.SINTONIA to Caja(0f, 0.50f, 0.20f, 0.50f),
+    Bloque.MEMORIAS to Caja(0.20f, 0.50f, 0.60f, 0.50f),
+    Bloque.BOTONES to Caja(0.80f, 0.50f, 0.20f, 0.50f),
+)
+
+// Modo Knob, parado: visor, ventana, memorias y abajo las dos perillas, sintonía a la izquierda
+val CAJAS_KNOB_VERTICAL = mapOf(
+    Bloque.VISOR to Caja(0f, 0f, 1f, 0.25f),
+    Bloque.DIAL to Caja(0f, 0.25f, 1f, 0.18f),
+    Bloque.MEMORIAS to Caja(0f, 0.43f, 1f, 0.33f),
+    Bloque.SINTONIA to Caja(0f, 0.76f, 0.5f, 0.24f),
+    Bloque.BOTONES to Caja(0.5f, 0.76f, 0.5f, 0.24f),
+)
+
+/** Cajas de fábrica según el modo del dial y la posición del teléfono. */
+fun cajasDeFabrica(dial: TipoDial, horizontal: Boolean): Map<Bloque, Caja> = when (dial) {
+    TipoDial.REGLA -> if (horizontal) CAJAS_HORIZONTAL else CAJAS_VERTICAL
+    TipoDial.KNOB -> if (horizontal) CAJAS_KNOB_HORIZONTAL else CAJAS_KNOB_VERTICAL
+}
+
 // Los que venían antes de la perilla de volumen: si alguien los tiene guardados tal cual, pasa a los nuevos
 private val CAJAS_HORIZONTAL_VIEJAS = mapOf(
     Bloque.VISOR to Caja(0f, 0f, 0.5f, 0.56f),
@@ -73,15 +100,23 @@ private val CAJAS_VERTICAL_VIEJAS = mapOf(
     Bloque.MEMORIAS to Caja(0f, 0.67f, 1f, 0.33f),
 )
 
-/** Diseños armados para elegir en el modo edición. Se aplican solo a la posición del teléfono en que se está. */
+/**
+ * Diseños armados para elegir en el modo edición. Se aplican solo a la posición del teléfono en que se está
+ * y al modo del dial que se esté usando (el Knob tiene su versión con la perilla de sintonía).
+ */
 enum class DisenoListo(
     val titulo: String,
     val detalle: String,
     val horizontal: Map<Bloque, Caja>,
     val vertical: Map<Bloque, Caja>,
+    val knobHorizontal: Map<Bloque, Caja>,
+    val knobVertical: Map<Bloque, Caja>,
     val letras: Map<Letra, Float> = emptyMap(),
 ) {
-    COMO_VENIA("Como venía", "El diseño de fábrica", CAJAS_HORIZONTAL, CAJAS_VERTICAL),
+    COMO_VENIA(
+        "Como venía", "El diseño de fábrica",
+        CAJAS_HORIZONTAL, CAJAS_VERTICAL, CAJAS_KNOB_HORIZONTAL, CAJAS_KNOB_VERTICAL,
+    ),
     AUTO(
         "Auto", "Dial y memorias grandes, para mirar de reojo manejando",
         mapOf(
@@ -95,6 +130,20 @@ enum class DisenoListo(
             Bloque.DIAL to Caja(0f, 0.21f, 1f, 0.24f),
             Bloque.MEMORIAS to Caja(0f, 0.45f, 1f, 0.40f),
             Bloque.BOTONES to Caja(0f, 0.85f, 1f, 0.15f),
+        ),
+        mapOf(
+            Bloque.VISOR to Caja(0f, 0f, 0.34f, 0.46f),
+            Bloque.DIAL to Caja(0.34f, 0f, 0.66f, 0.46f),
+            Bloque.SINTONIA to Caja(0f, 0.46f, 0.20f, 0.54f),
+            Bloque.MEMORIAS to Caja(0.20f, 0.46f, 0.60f, 0.54f),
+            Bloque.BOTONES to Caja(0.80f, 0.46f, 0.20f, 0.54f),
+        ),
+        mapOf(
+            Bloque.VISOR to Caja(0f, 0f, 1f, 0.20f),
+            Bloque.DIAL to Caja(0f, 0.20f, 1f, 0.20f),
+            Bloque.MEMORIAS to Caja(0f, 0.40f, 1f, 0.38f),
+            Bloque.SINTONIA to Caja(0f, 0.78f, 0.5f, 0.22f),
+            Bloque.BOTONES to Caja(0.5f, 0.78f, 0.5f, 0.22f),
         ),
     ),
     GIGANTES(
@@ -111,12 +160,29 @@ enum class DisenoListo(
             Bloque.MEMORIAS to Caja(0f, 0.54f, 1f, 0.31f),
             Bloque.BOTONES to Caja(0f, 0.85f, 1f, 0.15f),
         ),
+        mapOf(
+            Bloque.VISOR to Caja(0f, 0f, 0.60f, 0.58f),
+            Bloque.DIAL to Caja(0.60f, 0f, 0.40f, 0.58f),
+            Bloque.SINTONIA to Caja(0f, 0.58f, 0.20f, 0.42f),
+            Bloque.MEMORIAS to Caja(0.20f, 0.58f, 0.60f, 0.42f),
+            Bloque.BOTONES to Caja(0.80f, 0.58f, 0.20f, 0.42f),
+        ),
+        mapOf(
+            Bloque.VISOR to Caja(0f, 0f, 1f, 0.34f),
+            Bloque.DIAL to Caja(0f, 0.34f, 1f, 0.17f),
+            Bloque.MEMORIAS to Caja(0f, 0.51f, 1f, 0.29f),
+            Bloque.SINTONIA to Caja(0f, 0.80f, 0.5f, 0.20f),
+            Bloque.BOTONES to Caja(0.5f, 0.80f, 0.5f, 0.20f),
+        ),
         // Menos texto alrededor así el número se luce
         mapOf(Letra.VISOR_TEXTO to 0.8f),
     ),
     ;
 
-    fun cajas(horizontal: Boolean) = if (horizontal) this.horizontal else vertical
+    fun cajas(horizontal: Boolean, dial: TipoDial): Map<Bloque, Caja> = when (dial) {
+        TipoDial.REGLA -> if (horizontal) this.horizontal else vertical
+        TipoDial.KNOB -> if (horizontal) knobHorizontal else knobVertical
+    }
 }
 
 data class Diseno(
@@ -124,27 +190,39 @@ data class Diseno(
     val colores: SkinColor = SkinColor.GRIS,
     val horizontal: Map<Bloque, Caja> = CAJAS_HORIZONTAL,
     val vertical: Map<Bloque, Caja> = CAJAS_VERTICAL,
+    /** Lugares del modo Knob, guardados aparte (tienen la perilla de sintonía). */
+    val knobH: Map<Bloque, Caja> = CAJAS_KNOB_HORIZONTAL,
+    val knobV: Map<Bloque, Caja> = CAJAS_KNOB_VERTICAL,
     /** Tamaño de letra/números dentro de cada bloque (1 = automático), aparte acostado y parado. */
     val letrasH: Map<Letra, Float> = emptyMap(),
     val letrasV: Map<Letra, Float> = emptyMap(),
 ) {
     fun letra(l: Letra, horizontal: Boolean) = letras(horizontal)[l] ?: 1f
 
-    fun cajas(horizontal: Boolean) = if (horizontal) this.horizontal else vertical
+    /** Las cajas que se ven: las del modo del dial en uso, en la posición indicada. */
+    fun cajas(horizontal: Boolean, modo: TipoDial = dial): Map<Bloque, Caja> = when (modo) {
+        TipoDial.REGLA -> if (horizontal) this.horizontal else vertical
+        TipoDial.KNOB -> if (horizontal) knobH else knobV
+    }
     fun letras(horizontal: Boolean) = if (horizontal) letrasH else letrasV
 
-    /** Cambia lugares y tamaños de letra de una sola posición del teléfono. */
-    fun con(horizontal: Boolean, cajas: Map<Bloque, Caja>, letras: Map<Letra, Float>) =
-        if (horizontal) copy(horizontal = cajas, letrasH = letras) else copy(vertical = cajas, letrasV = letras)
+    /** Cambia lugares (del modo indicado) y tamaños de letra de una sola posición del teléfono. */
+    fun con(horizontal: Boolean, cajas: Map<Bloque, Caja>, letras: Map<Letra, Float>, modo: TipoDial = dial): Diseno {
+        val conCajas = when {
+            modo == TipoDial.KNOB && horizontal -> copy(knobH = cajas)
+            modo == TipoDial.KNOB -> copy(knobV = cajas)
+            horizontal -> copy(horizontal = cajas)
+            else -> copy(vertical = cajas)
+        }
+        return if (horizontal) conCajas.copy(letrasH = letras) else conCajas.copy(letrasV = letras)
+    }
 
     /** Cambia un tamaño solo en la posición del teléfono indicada. */
     fun conLetra(l: Letra, v: Float, horizontal: Boolean) =
         if (horizontal) copy(letrasH = letrasH + (l to v)) else copy(letrasV = letrasV + (l to v))
 
-    /** Vuelve a como venía solo la posición indicada (lugares y tamaños). */
-    fun reiniciado(horizontal: Boolean) =
-        if (horizontal) copy(horizontal = CAJAS_HORIZONTAL, letrasH = emptyMap())
-        else copy(vertical = CAJAS_VERTICAL, letrasV = emptyMap())
+    /** Vuelve a como venía solo la posición indicada (lugares del modo en uso y tamaños). */
+    fun reiniciado(horizontal: Boolean) = con(horizontal, cajasDeFabrica(dial, horizontal), emptyMap())
 }
 
 /** Lo que se puede agrandar o achicar adentro de los bloques. */
@@ -155,6 +233,7 @@ enum class Letra(val bloque: Bloque, val titulo: String) {
     BOTONES_ICONOS(Bloque.BOTONES, "Perilla"),
     MEMORIAS_NUMERO(Bloque.MEMORIAS, "Número"),
     MEMORIAS_NOMBRE(Bloque.MEMORIAS, "Nombre"),
+    SINTONIA_PERILLA(Bloque.SINTONIA, "Perilla"),
 }
 
 object DisenoStore {
@@ -169,6 +248,9 @@ object DisenoStore {
             colores = runCatching { SkinColor.valueOf(p.getString("d_colores", "GRIS")!!) }.getOrDefault(SkinColor.GRIS),
             horizontal = leerCajas(p.getString("d_cajas_h2", null), CAJAS_HORIZONTAL, CAJAS_HORIZONTAL_VIEJAS),
             vertical = leerCajas(p.getString("d_cajas_v3", null), CAJAS_VERTICAL, CAJAS_VERTICAL_VIEJAS),
+            // Claves nuevas: lo que estaba guardado en modo knob antes de la perilla aparte no se mezcla
+            knobH = leerCajas(p.getString("d_knob_h", null), CAJAS_KNOB_HORIZONTAL),
+            knobV = leerCajas(p.getString("d_knob_v", null), CAJAS_KNOB_VERTICAL),
             letrasH = leerLetras(p.getString("d_letras_h", null)),
             letrasV = leerLetras(p.getString("d_letras_v", null)),
         )
@@ -181,6 +263,8 @@ object DisenoStore {
             .putString("d_colores", d.colores.name)
             .putString("d_cajas_h2", escribirCajas(d.horizontal))
             .putString("d_cajas_v3", escribirCajas(d.vertical))
+            .putString("d_knob_h", escribirCajas(d.knobH))
+            .putString("d_knob_v", escribirCajas(d.knobV))
             .putString("d_letras_h", escribirLetras(d.letrasH))
             .putString("d_letras_v", escribirLetras(d.letrasV))
             .apply()
@@ -195,7 +279,7 @@ object DisenoStore {
 
     // ------------------------------------------------ Deshacer (solo mientras se edita)
 
-    private data class Paso(val cajas: Map<Bloque, Caja>, val letras: Map<Letra, Float>)
+    private data class Paso(val modo: TipoDial, val cajas: Map<Bloque, Caja>, val letras: Map<Letra, Float>)
 
     private const val MAX_DESHACER = 30
     private val pilaH = mutableStateListOf<Paso>()
@@ -209,7 +293,7 @@ object DisenoStore {
     fun anotar(horizontal: Boolean) {
         val d = estado.value
         val pila = pila(horizontal)
-        val paso = Paso(d.cajas(horizontal), d.letras(horizontal))
+        val paso = Paso(d.dial, d.cajas(horizontal), d.letras(horizontal))
         if (pila.lastOrNull() != paso) pila.add(paso)
         while (pila.size > MAX_DESHACER) pila.removeAt(0)
         ultimaLetra = null
@@ -231,7 +315,7 @@ object DisenoStore {
         if (pila.isEmpty()) return
         val paso = pila.removeAt(pila.lastIndex)
         ultimaLetra = null
-        guardar(p, estado.value.con(horizontal, paso.cajas, paso.letras))
+        guardar(p, estado.value.con(horizontal, paso.cajas, paso.letras, paso.modo))
     }
 
     fun olvidarDeshacer() {
@@ -254,16 +338,21 @@ object DisenoStore {
         String.format(Locale.US, "%s:%.4f,%.4f,%.4f,%.4f", b.name, c.x, c.y, c.w, c.h)
     }
 
-    private fun leerCajas(texto: String?, porDefecto: Map<Bloque, Caja>, viejas: Map<Bloque, Caja>): Map<Bloque, Caja> {
+    private fun leerCajas(
+        texto: String?,
+        porDefecto: Map<Bloque, Caja>,
+        viejas: Map<Bloque, Caja> = emptyMap(),
+    ): Map<Bloque, Caja> {
         if (texto.isNullOrBlank()) return porDefecto
         val leidas = texto.split(";").mapNotNull { parte ->
             val (nombre, numeros) = parte.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
-            val b = runCatching { Bloque.valueOf(nombre) }.getOrNull() ?: return@mapNotNull null
+            // Solo los bloques que tiene este modo (la Regla no tiene perilla de sintonía)
+            val b = runCatching { Bloque.valueOf(nombre) }.getOrNull()?.takeIf { it in porDefecto } ?: return@mapNotNull null
             val n = numeros.split(",").mapNotNull { it.toFloatOrNull() }
             if (n.size != 4) null else b to Caja(n[0], n[1], n[2], n[3])
         }.toMap()
         // Si nunca lo tocó (quedó guardado el diseño de fábrica viejo), pasa al nuevo
-        val sinTocar = viejas.all { (b, v) ->
+        val sinTocar = viejas.isNotEmpty() && viejas.all { (b, v) ->
             val l = leidas[b] ?: return@all false
             abs(l.x - v.x) < 1e-3f && abs(l.y - v.y) < 1e-3f && abs(l.w - v.w) < 1e-3f && abs(l.h - v.h) < 1e-3f
         }

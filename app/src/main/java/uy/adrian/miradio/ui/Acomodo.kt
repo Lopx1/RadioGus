@@ -42,11 +42,11 @@ fun normalizar(c: Caja): Caja {
  * Deja las cajas sin encimarse y adentro del área.
  *
  * - [manda] (el bloque que se acaba de mover o estirar) queda donde está.
- * - Los que pisa se corren lo menos posible hacia donde haya lugar; si al correrse pisan a otro,
- *   ese también se corre (en cascada).
- * - Si no entran en ningún lado, se achican lo justo (sin bajar de [MIN_W] x [MIN_H]).
- * - Último recurso: van al hueco libre más grande. Si ni así, se reparten en la franja libre
- *   más grande al lado del que manda (y solo si ni eso hay, el que manda cede un poco).
+ * - Cada bloque pisado mira sus salidas: correrse a un lugar libre, achicarse para entrar en lo libre,
+ *   o correrse empujando a otros (que a su vez se corren, en cascada). Gana la que menos desarma la
+ *   pantalla en total: lo que se mueven todos más lo que se achican (pesado por [PESO_ACHICAR]).
+ * - Nunca bajan de [MIN_W] x [MIN_H]. Último recurso: el hueco libre más grande. Si ni así, se reparten
+ *   en la franja libre más grande al lado del que manda (y solo si ni eso hay, el que manda cede un poco).
  *
  * Con [manda] = null (diseños guardados que vinieron encimados) se queda quieto el más grande.
  */
@@ -60,38 +60,96 @@ fun acomodar(cajas: Map<Bloque, Caja>, manda: Bloque?): Map<Bloque, Caja> {
             .thenByDescending { norm.getValue(it).area }
             .thenBy { it.ordinal },
     )
-    val resultado = intentar(norm, jefe, orden) ?: repartir(norm, jefe ?: orden.first())
+    val inicio = if (jefe != null) mapOf(jefe to norm.getValue(jefe)) else emptyMap()
+    val resultado = resolver(norm, inicio, orden, buscar = true)?.first ?: repartir(norm, jefe ?: orden.first())
     // Mismo orden de claves que vino
     return norm.keys.associateWith { resultado.getValue(it) }
 }
+
+/** Cuánto pesa achicar un bloque frente a moverlo (área perdida contra distancia recorrida). */
+private const val PESO_ACHICAR = 2f
 
 private fun pisada(a: Caja, b: Caja): Float =
     (minOf(a.x + a.w, b.x + b.w) - maxOf(a.x, b.x)).coerceAtLeast(0f) *
         (minOf(a.y + a.h, b.y + b.h) - maxOf(a.y, b.y)).coerceAtLeast(0f)
 
-/** Corre en cascada desde el que manda. Devuelve null si alguno no encontró lugar. */
-private fun intentar(norm: Map<Bloque, Caja>, jefe: Bloque?, orden: List<Bloque>): Map<Bloque, Caja>? {
-    val puestas = LinkedHashMap<Bloque, Caja>()
-    if (jefe != null) puestas[jefe] = norm.getValue(jefe)
-    val pendientes = orden.toMutableList()
-    while (pendientes.isNotEmpty()) {
+private fun costo(antes: Caja, despues: Caja): Float =
+    hypot(despues.cx - antes.cx, despues.cy - antes.cy) + PESO_ACHICAR * (antes.area - despues.area).coerceAtLeast(0f)
+
+/**
+ * Ubica en cascada los [pendientes] sin pisar a los ya [puestos]. Devuelve las cajas y lo que costó,
+ * o null si alguno no encontró lugar. Con [buscar], en cada bloque prueba sus salidas simulando el resto
+ * y se queda con la de menor costo total; sin [buscar], elige cada una por su propio costo.
+ */
+private fun resolver(
+    norm: Map<Bloque, Caja>,
+    puestos: Map<Bloque, Caja>,
+    pendientes: List<Bloque>,
+    buscar: Boolean,
+): Pair<Map<Bloque, Caja>, Float>? {
+    val puestas = LinkedHashMap(puestos)
+    val faltan = pendientes.toMutableList()
+    var total = 0f
+    while (faltan.isNotEmpty()) {
         // Cascada: primero los que están pisados por alguno ya ubicado
-        val b = pendientes.firstOrNull { p -> puestas.values.any { seEnciman(it, norm.getValue(p)) } }
-            ?: pendientes.first()
-        pendientes.remove(b)
+        val b = faltan.firstOrNull { p -> puestas.values.any { seEnciman(it, norm.getValue(p)) } } ?: faltan.first()
+        faltan.remove(b)
         val c = norm.getValue(b)
         val obstaculos = puestas.values.toList()
-        puestas[b] = if (obstaculos.none { seEnciman(it, c) }) c else ubicar(c, obstaculos) ?: return null
+        if (obstaculos.none { seEnciman(it, c) }) {
+            puestas[b] = c
+            continue
+        }
+        val salidas = salidas(c, obstaculos, faltan.map { norm.getValue(it) })
+        if (salidas.isEmpty()) return null
+        val elegida = if (!buscar || salidas.size == 1) {
+            salidas.minBy { costo(c, it) }
+        } else {
+            salidas.minBy { s ->
+                val resto = resolver(norm, puestas + (b to s), faltan, buscar = false)
+                costo(c, s) + (resto?.second ?: 1000f)
+            }
+        }
+        puestas[b] = elegida
+        total += costo(c, elegida)
     }
-    return puestas
+    return puestas to total
 }
 
 /**
- * El lugar libre más cercano para [c] sin pisar [obstaculos]: primero a tamaño completo
- * (lo que menos se mueva), si no achicado lo justo, y si no el hueco libre más grande.
+ * Las salidas posibles de [c] sin pisar [puestas]: lo más cerca posible a tamaño completo o achicado lo justo,
+ * primero sin tocar a las [quietas] (bloques que todavía no se movieron) y después empujándolas.
+ * Si no hay ninguna, el hueco libre más grande.
  */
-private fun ubicar(c: Caja, obstaculos: List<Caja>): Caja? {
-    val huecos = huecosLibres(obstaculos)
+private fun salidas(c: Caja, puestas: List<Caja>, quietas: List<Caja>): List<Caja> {
+    val libresDeTodo = huecosLibres(puestas + quietas)
+    val libresDePuestas = huecosLibres(puestas)
+    val lista = listOfNotNull(
+        mejorEn(c, libresDeTodo, achicando = false),
+        mejorEn(c, libresDeTodo, achicando = true),
+        mejorEn(c, libresDePuestas, achicando = false),
+        mejorEn(c, libresDePuestas, achicando = true),
+    ).distinct()
+    if (lista.isNotEmpty()) return lista
+    // Último recurso: el hueco más grande, si al menos sirve de algo
+    val grande = libresDePuestas.maxByOrNull { it.area } ?: return emptyList()
+    if (grande.w < MIN_W * 0.5f || grande.h < MIN_H * 0.5f) return emptyList()
+    val w = minOf(c.w, grande.w)
+    val h = minOf(c.h, grande.h)
+    return listOf(
+        Caja(
+            (c.cx - w / 2f).entre(grande.x, grande.x + grande.w - w),
+            (c.cy - h / 2f).entre(grande.y, grande.y + grande.h - h),
+            w, h,
+        ),
+    )
+}
+
+/**
+ * El lugar más cercano para [c] dentro de alguno de los [huecos]. Sin [achicando], solo donde entra entero;
+ * [achicando], donde haya que achicarlo lo menos posible (sin bajar del mínimo).
+ */
+private fun mejorEn(c: Caja, huecos: List<Caja>, achicando: Boolean): Caja? {
     var mejor: Caja? = null
     var mejorPerdida = Float.MAX_VALUE
     var mejorDistancia = Float.MAX_VALUE
@@ -99,10 +157,11 @@ private fun ubicar(c: Caja, obstaculos: List<Caja>): Caja? {
         val w = minOf(c.w, r.w)
         val h = minOf(c.h, r.h)
         if (w < MIN_W - EPS || h < MIN_H - EPS) continue
+        val perdida = c.area - w * h
+        if (!achicando && perdida > EPS) continue
         // Lo más cerca posible de donde estaba (por el centro)
         val x = (c.cx - w / 2f).entre(r.x, r.x + r.w - w)
         val y = (c.cy - h / 2f).entre(r.y, r.y + r.h - h)
-        val perdida = c.area - w * h
         val distancia = hypot(x + w / 2f - c.cx, y + h / 2f - c.cy)
         val esMejor = perdida < mejorPerdida - EPS ||
             (abs(perdida - mejorPerdida) <= EPS && distancia < mejorDistancia - 1e-6f)
@@ -112,17 +171,7 @@ private fun ubicar(c: Caja, obstaculos: List<Caja>): Caja? {
             mejorDistancia = distancia
         }
     }
-    if (mejor != null) return mejor
-    // Último recurso: el hueco más grande, si al menos sirve de algo
-    val grande = huecos.maxByOrNull { it.area } ?: return null
-    if (grande.w < MIN_W * 0.5f || grande.h < MIN_H * 0.5f) return null
-    val w = minOf(c.w, grande.w)
-    val h = minOf(c.h, grande.h)
-    return Caja(
-        (c.cx - w / 2f).entre(grande.x, grande.x + grande.w - w),
-        (c.cy - h / 2f).entre(grande.y, grande.y + grande.h - h),
-        w, h,
-    )
+    return mejor
 }
 
 /**

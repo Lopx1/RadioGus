@@ -170,6 +170,13 @@ fun PantallaRadio(
             if (prefs.getBoolean(Prefs.SINTONIA_VIBRAR, true)) Vibracion.tic(context)
         }
     }
+    // Al soltar el dial, la ventana o la perilla de sintonía: engancha la radio más cercana
+    val soltar: (Float) -> Unit = { v ->
+        arrastrando = null
+        val destino = masCercana(v, deLaBanda)
+        SonidoSintonia.terminar(haciaRadio = destino?.tieneSenal == true)
+        destino?.let { Reproductor.tocar(context, player, it) }
+    }
     val saltarCon: (Int) -> Unit = { paso ->
         if (prefs.getBoolean(Prefs.SINTONIA_SONIDO, true)) SonidoSintonia.rafaga(context)
         Reproductor.saltar(context, player, paso)
@@ -214,12 +221,6 @@ fun PantallaRadio(
             Bloque.DIAL -> BoxWithConstraints(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(4.dp),
             ) {
-                val soltar: (Float) -> Unit = { v ->
-                    arrastrando = null
-                    val destino = masCercana(v, deLaBanda)
-                    SonidoSintonia.terminar(haciaRadio = destino?.tieneSenal == true)
-                    destino?.let { Reproductor.tocar(context, player, it) }
-                }
                 // Flechas ‹ › a los costados; si el bloque es muy angosto, el dial no se queda sin lugar
                 // Angostas y no más altas que 1,6 veces su ancho, centradas a la altura del dial
                 val anchoFlecha = minOf((maxWidth * 0.08f).coerceIn(40.dp, 56.dp), maxWidth * 0.25f)
@@ -256,6 +257,12 @@ fun PantallaRadio(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.panel).padding(6.dp),
                 escala = diseno.letra(Letra.BOTONES_ICONOS, acostado),
             )
+            // Solo existe en las cajas del modo Knob; gira por el mismo camino que el dial (estática, vibración)
+            Bloque.SINTONIA -> PerillaSintonia(
+                banda, deLaBanda, aguja, mover, soltar,
+                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.panel).padding(6.dp),
+                escala = diseno.letra(Letra.SINTONIA_PERILLA, acostado),
+            )
             Bloque.MEMORIAS -> Memorias(
                 favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO, acostado), diseno.letra(Letra.MEMORIAS_NOMBRE, acostado),
             ) { Reproductor.tocar(context, player, it) }
@@ -264,7 +271,8 @@ fun PantallaRadio(
 
     Box(Modifier.fillMaxSize().background(Retro.fondo)) {
         val horizontal = acostado
-        val cajas = if (horizontal) diseno.horizontal else diseno.vertical
+        // Cada modo del dial tiene sus propias cajas (el Knob suma la perilla de sintonía)
+        val cajas = diseno.cajas(horizontal)
         // Todo cambio del modo edición queda anotado para poder deshacerlo
         val aplicarCajas: (Map<Bloque, Caja>) -> Unit = { nuevas ->
             DisenoStore.anotar(horizontal)
@@ -280,7 +288,7 @@ fun PantallaRadio(
         }
         val aplicarDiseno: (DisenoListo) -> Unit = { d ->
             DisenoStore.anotar(horizontal)
-            DisenoStore.guardar(prefs, diseno.con(horizontal, d.cajas(horizontal), d.letras))
+            DisenoStore.guardar(prefs, diseno.con(horizontal, d.cajas(horizontal, diseno.dial), d.letras))
         }
 
         val esFav = favoritos.any { it.id == actual?.id }
@@ -337,7 +345,7 @@ fun PantallaRadio(
                         DisenoListo.entries.forEach { d ->
                             OpcionRetro(
                                 d.titulo, Modifier.fillMaxWidth(), detalle = d.detalle,
-                                elegida = cajas == d.cajas(horizontal) && diseno.letras(horizontal) == d.letras,
+                                elegida = cajas == d.cajas(horizontal, diseno.dial) && diseno.letras(horizontal) == d.letras,
                             ) {
                                 elegirDiseno = false
                                 aplicarDiseno(d)
@@ -830,15 +838,24 @@ private fun Memorias(
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val espacio = 5.dp
-        // Parado: 3 arriba y 3 abajo, bien anchas. Acostado: 6 en una fila. Las demás, deslizando al costado.
-        val parado = maxWidth < 500.dp
-        val porFila = if (parado) 3 else 6
-        val filas = if (parado && maxHeight >= 110.dp) 2 else 1
-        val ancho = (maxWidth - espacio * (porFila - 1)) / porFila
-        val alto = (maxHeight - espacio * (filas - 1)) / filas
-        val hayNombre = alto.value > 56f
-        // Lo importante es el número; el nombre va chiquito abajo
-        val numero = minOf(ancho.value / 4.0f, alto.value * (if (hayNombre) 0.55f else 0.7f)) * escalaNumero
+        // Según la forma de la caja: 6 en fila si es bien ancha y baja, 3 arriba y 3 abajo si es más cuadrada
+        // (o 3 en fila si no da el alto). Gana la que deja el número más grande. Las demás, deslizando al costado.
+        data class Grilla(val porFila: Int, val filas: Int, val ancho: Dp, val alto: Dp, val hayNombre: Boolean, val numero: Float)
+        fun grilla(porFila: Int, filas: Int): Grilla {
+            val an = (maxWidth - espacio * (porFila - 1)) / porFila
+            val al = (maxHeight - espacio * (filas - 1)) / filas
+            val conNombre = al.value > 56f
+            // Lo importante es el número; el nombre va chiquito abajo
+            return Grilla(porFila, filas, an, al, conNombre, minOf(an.value / 4.0f, al.value * (if (conNombre) 0.55f else 0.7f)))
+        }
+        val g = listOf(grilla(6, 1), grilla(3, 2), grilla(3, 1))
+            .maxWith(compareBy<Grilla> { it.numero }.thenBy { it.porFila * it.filas })
+        val porFila = g.porFila
+        val filas = g.filas
+        val ancho = g.ancho
+        val alto = g.alto
+        val hayNombre = g.hayNombre
+        val numero = g.numero * escalaNumero
         val nombre = minOf(ancho.value / 9f, alto.value * 0.12f) * escalaNombre
         val paginas = favoritas.chunked(porFila * filas)
         LazyRow(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(espacio)) {
