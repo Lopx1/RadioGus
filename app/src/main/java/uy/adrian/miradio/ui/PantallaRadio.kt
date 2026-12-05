@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -718,37 +719,59 @@ private fun BoxScope.MarcoEdicion(
             },
     ) {
         // En el medio: nombre del bloque y − + para el tamaño de lo de adentro.
-        // Nunca encima de los círculos de las esquinas: va en la franja del medio, entre las dos filas de esquinas.
+        // El cartel siempre se ve entero: se elige la forma que entre (filas apiladas o una al lado de la
+        // otra, botones de 44 o 40 dp) y, si ni así entra, sobresale del bloque en vez de cortarse.
+        // Si es angosto y no toca los círculos de las esquinas, usa también el alto de las esquinas.
         val margenEsquina = 48.dp
-        val altoLibre = maxHeight - margenEsquina * 2
-        val anchoLibre = maxWidth - 8.dp
         val n = letras.size
         val anchoNombre = 58.dp
         val relleno = 12.dp
         val altoTitulo = 20.dp
-        // Lo más cómodo que entre: botones de 48, 40 o 34 dp; con título arriba si hay alto
-        val enFila = maxWidth >= (if (n > 1) 440.dp else 290.dp) && altoLibre >= 48.dp + relleno
-        var boton = 34.dp
+        val altoNombreArriba = 14.dp
+        val anchoTitulo = 96.dp
+        val anchoLibre = maxWidth - 8.dp
+        fun altoLibreDe(ancho: Dp) = if (ancho <= maxWidth - margenEsquina * 2) maxHeight - 8.dp else maxHeight - margenEsquina * 2
+        val enFila = maxWidth >= (if (n > 1) 440.dp else 290.dp) && maxHeight - margenEsquina * 2 >= 48.dp + relleno
+        var boton = 40.dp
         var conTitulo = false
         var conNombre = n > 1
+        var lado = false // true: cada letra en su grupo, uno al lado del otro (nombre arriba, − + abajo)
+        var margenVertical = margenEsquina
         if (!enFila) {
+            var elegido = false
             run elegir@{
-                listOf(48.dp, 40.dp, 34.dp).forEach { b ->
-                    listOf(true, false).forEach { titulo ->
-                        val nombre = n > 1 || anchoLibre >= b * 2 + anchoNombre + relleno
-                        val ancho = b * 2 + (if (nombre) anchoNombre else 0.dp) + relleno
-                        val alto = (if (titulo) altoTitulo else 0.dp) + b * n + relleno
-                        if (ancho <= anchoLibre && alto <= altoLibre) {
-                            boton = b; conTitulo = titulo; conNombre = nombre
-                            return@elegir
+                listOf(44.dp, 40.dp).forEach { b ->
+                    listOf(false, true).forEach { alLado ->
+                        if (alLado && n < 2) return@forEach
+                        listOf(true, false).forEach { titulo ->
+                            val nombre = n > 1 || anchoLibre >= b * 2 + anchoNombre + relleno
+                            val ancho = if (alLado) {
+                                maxOf((b * 2 + 4.dp) * n + 6.dp * (n - 1), if (titulo) anchoTitulo else 0.dp) + relleno
+                            } else {
+                                maxOf(b * 2 + (if (nombre) anchoNombre else 0.dp), if (titulo) anchoTitulo else 0.dp) + relleno
+                            }
+                            val alto = (if (titulo) altoTitulo else 0.dp) +
+                                (if (alLado) b + altoNombreArriba else b * n) + relleno
+                            if (ancho <= anchoLibre && alto <= altoLibreDe(ancho)) {
+                                boton = b; conTitulo = titulo; conNombre = nombre; lado = alLado
+                                margenVertical = if (ancho <= maxWidth - margenEsquina * 2) 0.dp else margenEsquina
+                                elegido = true
+                                return@elegir
+                            }
                         }
                     }
                 }
             }
+            if (!elegido) {
+                // No entra en ningún caso: la forma más baja, sin título, y que sobresalga del bloque
+                boton = 40.dp; conTitulo = false; conNombre = n > 1; lado = n > 1; margenVertical = 0.dp
+            }
         }
-        val formaChip = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xF0141414))
-            .border(1.dp, Retro.acento, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 3.dp)
-        Box(Modifier.fillMaxSize().padding(vertical = margenEsquina), contentAlignment = Alignment.Center) {
+        val colorBorde = Color(0xFFE6E6E6)
+        val formaChip = Modifier.wrapContentSize(unbounded = true).zIndex(20f)
+            .clip(RoundedCornerShape(10.dp)).background(Color(0xFF141414))
+            .border(1.5.dp, colorBorde, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 3.dp)
+        Box(Modifier.fillMaxSize().padding(vertical = if (enFila) margenEsquina else margenVertical), contentAlignment = Alignment.Center) {
             if (enFila) {
                 Row(
                     formaChip,
@@ -766,17 +789,32 @@ private fun BoxScope.MarcoEdicion(
             } else {
                 Column(formaChip, horizontalAlignment = Alignment.CenterHorizontally) {
                     if (conTitulo) {
-                        Text(bloque.titulo, color = Retro.acento, fontSize = tam(13f), fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(bloque.titulo, color = Retro.acento, fontSize = tam(12f), fontWeight = FontWeight.Bold, maxLines = 1)
                     }
-                    letras.forEach { l ->
-                        val v = diseno.letra(l, horizontal)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            BotonMini("−", boton, "Achicar ${l.titulo}") { onLetra(l, v - 0.1f) }
-                            if (conNombre) {
-                                Text(l.titulo, color = Retro.texto, fontSize = tam(12f), maxLines = 1,
-                                    modifier = Modifier.widthIn(max = anchoNombre), textAlign = TextAlign.Center)
+                    if (lado) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            letras.forEach { l ->
+                                val v = diseno.letra(l, horizontal)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(l.titulo, color = Retro.texto, fontSize = tam(11f), maxLines = 1)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        BotonMini("−", boton, "Achicar ${l.titulo}") { onLetra(l, v - 0.1f) }
+                                        BotonMini("+", boton, "Agrandar ${l.titulo}") { onLetra(l, v + 0.1f) }
+                                    }
+                                }
                             }
-                            BotonMini("+", boton, "Agrandar ${l.titulo}") { onLetra(l, v + 0.1f) }
+                        }
+                    } else {
+                        letras.forEach { l ->
+                            val v = diseno.letra(l, horizontal)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                BotonMini("−", boton, "Achicar ${l.titulo}") { onLetra(l, v - 0.1f) }
+                                if (conNombre) {
+                                    Text(l.titulo, color = Retro.texto, fontSize = tam(11f), maxLines = 1,
+                                        modifier = Modifier.widthIn(max = anchoNombre), textAlign = TextAlign.Center)
+                                }
+                                BotonMini("+", boton, "Agrandar ${l.titulo}") { onLetra(l, v + 0.1f) }
+                            }
                         }
                     }
                 }

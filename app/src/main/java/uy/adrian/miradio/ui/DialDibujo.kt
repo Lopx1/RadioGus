@@ -86,9 +86,10 @@ internal fun CacheDrawScope.dibujoRegla(
     val filasNumeros = if (lista) 1 else 2
     val carril = (ah * 0.08f).coerceIn(6.dp.toPx(), 12.dp.toPx())
 
-    // Letra: que llene el alto del vidrio. Si a lo ancho no entra, primero se numeran menos rayas
-    // (FM cada 1, 2 o 4 MHz; AM cada 100, 200 o 400 kHz, alternando arriba y abajo) y recién
-    // después se achica. Así de reojo se leen números grandes.
+    // Letra: que llene el alto del vidrio. Se prefieren MÁS números aunque queden chicos (el tamaño se
+    // ajusta a mano en el modo edición): siempre FM cada 1 MHz (AM cada 100 kHz) achicando la letra hasta
+    // un mínimo legible; solo si ni a ese mínimo entran sin pisarse se pasa a cada 2 y, si tampoco, a cada 4.
+    // La escala del usuario cuenta: si con ella los números se pisarían, se numera menos seguido.
     val anchoUtil = gw - 2 * padH
     fun porAncho(k: Float) = anchoUtil * k / (2f + 1.75f * k)
     val tope = 44.dp.toPx()
@@ -107,7 +108,11 @@ internal fun CacheDrawScope.dibujoRegla(
             (5f * cada / maxOf(1, total - 1)).coerceAtMost(0.5f)
         }
     }
-    val paso = opciones.firstOrNull { minOf(porAncho(kDe(it)), objetivo) >= objetivo * 0.72f } ?: opciones.last()
+    val letraMinima = 10.dp.toPx()
+    val paso = opciones.firstOrNull {
+        val ajuste = porAncho(kDe(it))
+        ajuste >= letraMinima && minOf(ajuste, objetivo) * escalaNumeros <= ajuste
+    } ?: opciones.last()
     val maxAlto = maxOf(8.dp.toPx(), ah * (if (lista) 0.46f else 0.28f))
     val letra = (minOf(porAncho(kDe(paso)), objetivo) * escalaNumeros).coerceIn(8.dp.toPx(), maxAlto)
     val estilo = TextStyle(
