@@ -43,6 +43,19 @@ object Repositorio {
     val PAIS_UY_AR = Pais(UY_AR, "Uruguay y Argentina", 0)
     private const val MAX_HISTORIAL = 10
 
+    /** País donde está el teléfono: red celular, después el chip, después el idioma del sistema; si no, Uruguay. */
+    private fun paisDelTelefono(context: Context): Pais {
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+        val codigo = listOfNotNull(
+            runCatching { tm?.networkCountryIso }.getOrNull(),
+            runCatching { tm?.simCountryIso }.getOrNull(),
+            java.util.Locale.getDefault().country,
+        ).map { it.trim().uppercase() }.firstOrNull { it.length == 2 } ?: "UY"
+        val nombre = java.util.Locale("", codigo).getDisplayCountry(java.util.Locale("es"))
+            .takeIf { it.isNotBlank() && it != codigo } ?: if (codigo == "UY") "Uruguay" else codigo
+        return Pais(codigo, nombre, 0)
+    }
+
     fun iniciar(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext
@@ -53,11 +66,13 @@ object Repositorio {
         Salud.iniciar(app)
         calidad.value = runCatching { Calidad.valueOf(prefs.getString(Prefs.CALIDAD, "AUTO")!!) }
             .getOrDefault(Calidad.AUTO)
-        // Sin país guardado (instalación nueva): Uruguay y Argentina juntos. Si había uno, se respeta.
-        pais.value = if (prefs.contains(Prefs.PAIS_CODIGO)) Pais(
-            prefs.getString(Prefs.PAIS_CODIGO, "UY")!!,
+        // Sin país guardado (instalación nueva): el país donde está el teléfono. Si había uno, se respeta.
+        // El dial muestra solo el país elegido ("UY+AR" de versiones de prueba también pasa al del teléfono).
+        val guardado = prefs.getString(Prefs.PAIS_CODIGO, null)
+        pais.value = if (guardado != null && guardado != UY_AR) Pais(
+            guardado,
             prefs.getString(Prefs.PAIS_NOMBRE, "Uruguay")!!, 0,
-        ) else PAIS_UY_AR
+        ) else paisDelTelefono(app)
         banda.value = runCatching { Banda.valueOf(prefs.getString(Prefs.BANDA, "FM")!!) }
             .getOrDefault(Banda.FM)
         actual.value = Prefs.leerUltima(prefs)

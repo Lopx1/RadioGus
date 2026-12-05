@@ -499,7 +499,7 @@ private fun ElegirPais(onCerrar: () -> Unit, onElegir: (Pais) -> Unit) {
     val filtrados = remember(paises, q) {
         val n = Texto.normalizar(q)
         val uy = Pais("UY", "Uruguay", 0)
-        (listOf(Repositorio.PAIS_UY_AR, uy) + paises.filter { it.codigo != "UY" }.sortedBy { Texto.normalizar(nombrePais(it)) })
+        (listOf(uy) + paises.filter { it.codigo != "UY" }.sortedBy { Texto.normalizar(nombrePais(it)) })
             .distinctBy { it.codigo }
             .filter { n.isBlank() || Texto.normalizar(nombrePais(it)).contains(n) || Texto.normalizar(it.nombre).contains(n) }
     }
