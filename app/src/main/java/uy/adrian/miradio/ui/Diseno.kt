@@ -74,11 +74,20 @@ val CAJAS_VERTICAL = mapOf(
 
 // Modo Perilla, acostado: como una radio de mesa. Arriba el visor y las memorias; abajo la ventana
 // en el medio, entre la perilla de sintonía (izquierda) y la de volumen (derecha), las dos iguales.
+/** Tamaños de letra de fábrica acostado (los que dejó Adrian en el X3). */
+val LETRAS_FABRICA_H = mapOf(
+    Letra.VISOR_NUMERO to 1.3f,
+    Letra.VISOR_TEXTO to 1.1f,
+    Letra.DIAL_NUMEROS to 0.7f,
+)
+
 val CAJAS_KNOB_HORIZONTAL = mapOf(
-    Bloque.VISOR to Caja(0f, 0f, 0.40f, 0.50f),
-    Bloque.MEMORIAS to Caja(0.40f, 0f, 0.60f, 0.50f),
-    Bloque.SINTONIA to Caja(0f, 0.50f, 0.20f, 0.50f),
-    Bloque.DIAL to Caja(0.20f, 0.50f, 0.60f, 0.50f),
+    // Copiado del diseño que armó Adrian en el X3 (2026-12-05): ventana grande arriba a la derecha,
+    // abajo sintonía | memorias | volumen
+    Bloque.VISOR to Caja(0f, 0f, 0.2848f, 0.50f),
+    Bloque.DIAL to Caja(0.2848f, 0f, 0.7152f, 0.50f),
+    Bloque.SINTONIA to Caja(0f, 0.50f, 0.2848f, 0.50f),
+    Bloque.MEMORIAS to Caja(0.2848f, 0.50f, 0.5152f, 0.50f),
     Bloque.BOTONES to Caja(0.80f, 0.50f, 0.20f, 0.50f),
 )
 
@@ -199,8 +208,8 @@ enum class DisenoListo(
 }
 
 data class Diseno(
-    val dial: TipoDial = TipoDial.REGLA,
-    val colores: SkinColor = SkinColor.GRIS,
+    val dial: TipoDial = TipoDial.KNOB,
+    val colores: SkinColor = SkinColor.AZUL,
     val perilla: TipoPerilla = TipoPerilla.METAL,
     val horizontal: Map<Bloque, Caja> = CAJAS_HORIZONTAL,
     val vertical: Map<Bloque, Caja> = CAJAS_VERTICAL,
@@ -208,7 +217,7 @@ data class Diseno(
     val knobH: Map<Bloque, Caja> = CAJAS_KNOB_HORIZONTAL,
     val knobV: Map<Bloque, Caja> = CAJAS_KNOB_VERTICAL,
     /** Tamaño de letra/números dentro de cada bloque (1 = automático), aparte acostado y parado. */
-    val letrasH: Map<Letra, Float> = emptyMap(),
+    val letrasH: Map<Letra, Float> = LETRAS_FABRICA_H,
     val letrasV: Map<Letra, Float> = emptyMap(),
 ) {
     fun letra(l: Letra, horizontal: Boolean) = letras(horizontal)[l] ?: 1f
@@ -236,7 +245,8 @@ data class Diseno(
         if (horizontal) copy(letrasH = letrasH + (l to v)) else copy(letrasV = letrasV + (l to v))
 
     /** Vuelve a como venía solo la posición indicada (lugares del modo en uso y tamaños). */
-    fun reiniciado(horizontal: Boolean) = con(horizontal, cajasDeFabrica(dial, horizontal), emptyMap())
+    fun reiniciado(horizontal: Boolean) =
+        con(horizontal, cajasDeFabrica(dial, horizontal), if (horizontal) LETRAS_FABRICA_H else emptyMap())
 }
 
 /** Lo que se puede agrandar o achicar adentro de los bloques. */
@@ -259,14 +269,14 @@ object DisenoStore {
     fun cargar(p: SharedPreferences) {
         estado.value = Diseno(
             dial = leerDial(p.getString("d_dial", null)),
-            colores = runCatching { SkinColor.valueOf(p.getString("d_colores", "GRIS")!!) }.getOrDefault(SkinColor.GRIS),
+            colores = runCatching { SkinColor.valueOf(p.getString("d_colores", "AZUL")!!) }.getOrDefault(SkinColor.AZUL),
             perilla = runCatching { TipoPerilla.valueOf(p.getString(Prefs.TIPO_PERILLA, "METAL")!!) }.getOrDefault(TipoPerilla.METAL),
             horizontal = leerCajas(p.getString("d_cajas_h2", null), CAJAS_HORIZONTAL, CAJAS_HORIZONTAL_VIEJAS),
             vertical = leerCajas(p.getString("d_cajas_v3", null), CAJAS_VERTICAL, CAJAS_VERTICAL_VIEJAS),
             // Claves nuevas: lo que estaba guardado en modo knob antes de la perilla aparte no se mezcla
             knobH = leerCajas(p.getString("d_knob_h", null), CAJAS_KNOB_HORIZONTAL),
             knobV = leerCajas(p.getString("d_knob_v", null), CAJAS_KNOB_VERTICAL),
-            letrasH = leerLetras(p.getString("d_letras_h", null)),
+            letrasH = p.getString("d_letras_h", null)?.let { leerLetras(it) } ?: LETRAS_FABRICA_H,
             letrasV = leerLetras(p.getString("d_letras_v", null)),
         )
     }
@@ -311,7 +321,7 @@ object DisenoStore {
     // La "Rueda" de antes ahora es el modo Perilla
     private fun leerDial(nombre: String?): TipoDial = when (nombre) {
         "RUEDA" -> TipoDial.KNOB
-        null -> TipoDial.REGLA
+        null -> TipoDial.KNOB
         else -> runCatching { TipoDial.valueOf(nombre) }.getOrDefault(TipoDial.REGLA)
     }
 
