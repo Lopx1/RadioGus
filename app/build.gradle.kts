@@ -42,6 +42,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // NewPipe Extractor usa java.nio de Java moderno: con minSdk < 33 hace falta desugaring
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures {
@@ -66,6 +68,10 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-session:$media3")
     implementation("com.google.guava:guava:33.3.1-android")
+
+    // Vivos de YouTube (solo la capa de datos por ahora)
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
 
     testImplementation("junit:junit:4.13.2")
     // org.json de verdad para los tests en la PC (el de Android es un esqueleto vacío)

@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // NewPipe Extractor (vivos de YouTube) se publica en JitPack
+        maven("https://jitpack.io")
     }
 }
 rootProject.name = "MiRadio"
