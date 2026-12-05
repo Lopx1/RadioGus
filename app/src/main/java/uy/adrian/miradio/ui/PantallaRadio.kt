@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
@@ -80,6 +81,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import uy.adrian.miradio.audio.Reproductor
+import uy.adrian.miradio.audio.SonidoSintonia
+import uy.adrian.miradio.audio.Vibracion
 import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Emisora
 import uy.adrian.miradio.data.Prefs
@@ -142,12 +145,35 @@ fun PantallaRadio(
     val posicionActual = actual?.takeIf { it.banda == banda }?.let { posicionEnDial(it, deLaBanda) }
         ?: rangoDial(banda, deLaBanda.size).start
     val aguja = arrastrando ?: posicionActual
-    val bajoAguja: Emisora? = arrastrando?.let { v ->
-        masCercana(v, deLaBanda)?.takeIf {
-            val tolerancia = when (banda) { Banda.FM -> 0.15f; Banda.AM -> 15f; Banda.WEB -> 0.5f }
-            abs(posicionEnDial(it, deLaBanda) - v) <= tolerancia
+    fun radioEn(v: Float): Emisora? = masCercana(v, deLaBanda)?.takeIf {
+        val tolerancia = when (banda) { Banda.FM -> 0.15f; Banda.AM -> 15f; Banda.WEB -> 0.5f }
+        abs(posicionEnDial(it, deLaBanda) - v) <= tolerancia
+    }
+    val bajoAguja: Emisora? = arrastrando?.let { radioEn(it) }
+
+    // Sintonía: estática mientras se arrastra y un toquecito al pasar por cada radio
+    val ultimaPasada = remember { arrayOfNulls<String>(1) }
+    val mover: (Float) -> Unit = { v ->
+        if (arrastrando == null) {
+            ultimaPasada[0] = radioEn(aguja)?.id
+            if (prefs.getBoolean(Prefs.SINTONIA_SONIDO, true)) SonidoSintonia.empezar(context, player)
+        }
+        arrastrando = v
+        val e = radioEn(v)
+        if (e == null) {
+            // Salió de la radio: si vuelve a la misma, vuelve a vibrar
+            ultimaPasada[0] = null
+        } else if (e.id != ultimaPasada[0]) {
+            ultimaPasada[0] = e.id
+            if (prefs.getBoolean(Prefs.SINTONIA_VIBRAR, true)) Vibracion.tic(context)
         }
     }
+    val saltarCon: (Int) -> Unit = { paso ->
+        if (prefs.getBoolean(Prefs.SINTONIA_SONIDO, true)) SonidoSintonia.rafaga(context)
+        Reproductor.saltar(context, player, paso)
+    }
+    LaunchedEffect(Unit) { if (prefs.getBoolean(Prefs.SINTONIA_SONIDO, true)) SonidoSintonia.preparar(context) }
+    DisposableEffect(Unit) { onDispose { SonidoSintonia.cancelarArrastre() } }
 
     val estado = when {
         arrastrando != null -> if (bajoAguja != null) "Soltá para escuchar" else "Sintonizando…"
@@ -183,7 +209,9 @@ fun PantallaRadio(
             ) {
                 val soltar: (Float) -> Unit = { v ->
                     arrastrando = null
-                    masCercana(v, deLaBanda)?.let { Reproductor.tocar(context, player, it) }
+                    val destino = masCercana(v, deLaBanda)
+                    SonidoSintonia.terminar(haciaRadio = destino?.tieneSenal == true)
+                    destino?.let { Reproductor.tocar(context, player, it) }
                 }
                 // Flechas ‹ › a los costados; si el bloque es muy angosto, el dial no se queda sin lugar
                 // Angostas y no más altas que 1,6 veces su ancho, centradas a la altura del dial
@@ -195,7 +223,7 @@ fun PantallaRadio(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FlechaSalto(-1, { Reproductor.saltar(context, player, -1) }, flecha)
+                    FlechaSalto(-1, { saltarCon(-1) }, flecha)
                     Box(
                         Modifier.weight(1f).fillMaxHeight()
                             .semantics { contentDescription = "Dial. Arrastrá para cambiar de radio" },
@@ -207,13 +235,13 @@ fun PantallaRadio(
                                 color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
                             )
                             diseno.dial == TipoDial.KNOB ->
-                                DialVentana(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.fillMaxSize(),
+                                DialVentana(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
                                     diseno.letra(Letra.DIAL_NUMEROS, acostado))
-                            else -> Dial(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.fillMaxSize(),
+                            else -> Dial(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
                                 diseno.letra(Letra.DIAL_NUMEROS, acostado))
                         }
                     }
-                    FlechaSalto(1, { Reproductor.saltar(context, player, 1) }, flecha)
+                    FlechaSalto(1, { saltarCon(1) }, flecha)
                 }
             }
             Bloque.BOTONES -> PerillaVolumen(

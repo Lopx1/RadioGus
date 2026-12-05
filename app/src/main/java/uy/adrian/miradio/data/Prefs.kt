@@ -24,6 +24,10 @@ object Prefs {
     const val VERSION_CONSULTADA = "version_consultada"
     /** Última versión nueva encontrada, en JSON (para seguir avisando entre consultas). */
     const val VERSION_NUEVA = "version_nueva"
+    /** Estática al mover el dial y al saltar con ‹ › (de entrada, sí). */
+    const val SINTONIA_SONIDO = "sintonia_sonido"
+    /** Vibración cortita al pasar por una radio arrastrando el dial (de entrada, sí). */
+    const val SINTONIA_VIBRAR = "sintonia_vibrar"
 
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)

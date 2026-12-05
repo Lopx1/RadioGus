@@ -38,6 +38,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import uy.adrian.miradio.audio.Reproductor
+import uy.adrian.miradio.audio.SonidoSintonia
 import uy.adrian.miradio.data.Repositorio
 import uy.adrian.miradio.ui.EstadoAudio
 import uy.adrian.miradio.ui.PantallaAjustes
@@ -140,6 +141,7 @@ class MainActivity : ComponentActivity() {
         f.addListener({
             runCatching { f.get() }.getOrNull()?.let { c ->
                 controller = c
+                c.volume = 1f // por si quedó agachada por la estática del dial
                 c.addListener(escucha)
                 actualizar(c)
             }
@@ -147,10 +149,17 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // Si se va al fondo en medio de un arrastre, la estática se apaga y la radio vuelve a su volumen
+        SonidoSintonia.callar()
         controller?.removeListener(escucha)
         controller = null
         futuro?.let { MediaController.releaseFuture(it) }
         futuro = null
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        SonidoSintonia.liberar()
+        super.onDestroy()
     }
 }

@@ -68,10 +68,10 @@ fun DialVentana(
     BoxWithConstraints(modifier) {
         val separacion = 10.dp
         if (maxWidth >= maxHeight) {
-            // Ventana ancha y baja (unos 2.6 a 1), perilla chica al costado; todo centrado en alto
+            // Ventana ancha (hasta 2 a 1 si hay lugar), perilla chica al costado; todo centrado en alto
             val anchoPerilla = minOf(maxHeight, maxWidth * 0.235f)
             val anchoVentana = (maxWidth - anchoPerilla - separacion).coerceAtLeast(0.dp)
-            val altoVentana = minOf(maxHeight, anchoVentana / 2.6f)
+            val altoVentana = minOf(maxHeight, anchoVentana / 2.0f)
             Row(
                 Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(separacion),
@@ -82,7 +82,7 @@ fun DialVentana(
             }
         } else {
             // Parado: la ventana ancha y baja arriba, la perilla abajo, centradas
-            val altoVentana = minOf(maxWidth / 2.6f, maxHeight * 0.55f)
+            val altoVentana = minOf(maxWidth / 2.0f, maxHeight * 0.55f)
             val altoPerilla = minOf(maxWidth * 0.45f, maxHeight - altoVentana - separacion).coerceAtLeast(0.dp)
             Column(
                 Modifier.fillMaxSize(),
@@ -242,7 +242,7 @@ private fun DrawScope.dibujarVentana(
 
     // Letra: la que entre en el alto de la fila; si los números no caben a lo ancho, se achica
     // (saltear números queda como último recurso, más abajo)
-    var letra = (minOf(altoFila * 0.36f, 24.dp.toPx()) * escalaNumeros).coerceAtLeast(8.dp.toPx())
+    var letra = (minOf(altoFila * 0.40f, 34.dp.toPx()) * escalaNumeros).coerceAtLeast(8.dp.toPx())
     var estiloNumero = TextStyle()
     var estiloBanda = TextStyle()
     var estiloUnidad = TextStyle()
@@ -432,8 +432,17 @@ private fun PerillaSintonia(
     val soltar by rememberUpdatedState(onSoltar)
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val letra = (12f * escalaNumeros.coerceIn(0.8f, 1.6f)).coerceAtLeast(9f)
-        val altoTexto = with(LocalDensity.current) { (letra * 1.5f).sp.toDp() }
+        val densidad = LocalDensity.current
+        val medidor = rememberTextMeasurer()
+        // "SINTONÍA" entero siempre: si no entra en el ancho, se achica la letra
+        val letraBase = (12f * escalaNumeros.coerceIn(0.8f, 1.6f)).coerceAtLeast(9f)
+        val anchoBase = medidor.measure(
+            "SINTONÍA",
+            TextStyle(fontSize = letraBase.sp, fontWeight = FontWeight.Bold, letterSpacing = (letraBase * 0.12f).sp),
+        ).size.width
+        val anchoDisponible = with(densidad) { maxWidth.toPx() } * 0.95f
+        val letra = if (anchoBase > anchoDisponible && anchoBase > 0) letraBase * anchoDisponible / anchoBase else letraBase
+        val altoTexto = with(densidad) { (letra * 1.5f).sp.toDp() }
         val lado = minOf(maxWidth, maxHeight - altoTexto - 4.dp).coerceAtLeast(36.dp)
 
         Column(
@@ -474,7 +483,7 @@ private fun PerillaSintonia(
                 dibujarPerillaSintonia((valor - rango.start) * gpu)
             }
             Text(
-                "SINTONÍA", color = Retro.textoSuave, fontSize = letra.sp,
+                "SINTONÍA", color = Retro.textoSuave, fontSize = letra.sp, softWrap = false,
                 fontWeight = FontWeight.Bold, letterSpacing = (letra * 0.12f).sp, maxLines = 1,
             )
         }

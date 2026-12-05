@@ -56,6 +56,8 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
     val cargando by Repositorio.cargando.collectAsState()
     val diseno by DisenoStore.estado
     var confirmarReinicio by remember { mutableStateOf(false) }
+    var sonidoDial by remember { mutableStateOf(prefs.getBoolean(Prefs.SINTONIA_SONIDO, true)) }
+    var vibrarDial by remember { mutableStateOf(prefs.getBoolean(Prefs.SINTONIA_VIBRAR, true)) }
 
     var apagarEn by remember { mutableLongStateOf(prefs.getLong(Prefs.APAGAR_EN, 0L)) }
     var minutosElegidos by remember { mutableIntStateOf(prefs.getInt("apagar_min", 0)) }
@@ -108,6 +110,20 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                 }
             }
             NotaChica("Si ponés pausa más de 30 segundos, la radio corta la conexión para no gastar datos.")
+
+            Espacio()
+            TituloSeccion("SINTONÍA")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OpcionRetro("Sonido al mover el dial", Modifier.fillMaxWidth(), elegida = sonidoDial) {
+                    sonidoDial = !sonidoDial
+                    prefs.edit().putBoolean(Prefs.SINTONIA_SONIDO, sonidoDial).apply()
+                }
+                OpcionRetro("Vibrar al pasar por una radio", Modifier.fillMaxWidth(), elegida = vibrarDial) {
+                    vibrarDial = !vibrarDial
+                    prefs.edit().putBoolean(Prefs.SINTONIA_VIBRAR, vibrarDial).apply()
+                }
+            }
+            NotaChica("Al girar el dial suena estática bajita, como una radio de verdad, y el teléfono vibra apenas en cada radio.")
 
             Espacio()
             TituloSeccion("CÓMO SE VE")
