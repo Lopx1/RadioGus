@@ -23,6 +23,7 @@ data class EstadoRadio(val anda: Boolean, val cuando: Long)
  * Estado de las radios: si andan o están caídas. Se sabe de dos formas:
  * - al sonar (lo avisa audio/Transmision), y
  * - con un chequeo activo de favoritas + historial (ver [revisar]), solo con la app a la vista.
+ * En los canales de YouTube (banda YT) "anda" quiere decir "está en vivo ahora" (sin bajar audio).
  * Se guarda en Prefs.SALUD para que los puntitos sigan al volver a abrir.
  */
 object Salud {
@@ -52,6 +53,11 @@ object Salud {
     fun marcar(context: Context, id: String?, anda: Boolean) {
         if (id.isNullOrBlank()) return
         iniciar(context)
+        marcar(id, anda)
+    }
+
+    /** Como [marcar] pero sin contexto: se guarda solo si Salud ya se inició (lo hace Repositorio). */
+    internal fun marcar(id: String, anda: Boolean) {
         val ahora = System.currentTimeMillis()
         estado.update { viejo ->
             val nuevo = LinkedHashMap(viejo)
@@ -81,9 +87,15 @@ object Salud {
             pendientes.map { e ->
                 async {
                     cupo.withPermit {
-                        // Prueba hasta dos transmisiones de la radio: alcanza con que una ande
-                        val anda = e.streams.take(2).any { probar(it.url) }
-                        marcar(context, e.id, anda)
+                        val canal = YouTube.canalDe(e)
+                        if (canal != null) {
+                            // Canal de YouTube: anda = está en vivo. Si no hay red no se anota nada.
+                            YouTube.estaEnVivo(canal)?.let { marcar(context, e.id, it) }
+                        } else {
+                            // Prueba hasta dos transmisiones de la radio: alcanza con que una ande
+                            val anda = e.streams.take(2).any { probar(it.url) }
+                            marcar(context, e.id, anda)
+                        }
                     }
                 }
             }.awaitAll()
@@ -91,7 +103,13 @@ object Salud {
     }
 
     /** true si la URL responde 2xx y manda bytes que parecen audio (o una lista HLS). */
-    fun probar(url: String): Boolean = runCatching {
+    fun probar(url: String): Boolean = sondear(url).anda
+
+    /** Lo que se supo al pedir una URL: si anda y, si la radio lo manda, su nombre (icy-name) y kbps. */
+    data class Sondeo(val anda: Boolean, val nombre: String? = null, val kbps: Int = 0, val tipo: String = "")
+
+    /** Como [probar], pero además devuelve las cabeceras útiles. Bloqueante. */
+    fun sondear(url: String): Sondeo = runCatching {
         var direccion = url
         repeat(4) {
             val c = URL(direccion).openConnection() as HttpURLConnection
@@ -103,13 +121,16 @@ object Salud {
                 c.setRequestProperty("Icy-MetaData", "0")
                 val codigo = c.responseCode
                 if (codigo in 300..399) {
-                    val destino = c.getHeaderField("Location") ?: return false
+                    val destino = c.getHeaderField("Location") ?: return Sondeo(false)
                     direccion = URL(URL(direccion), destino).toString()
                     return@repeat
                 }
-                if (codigo !in 200..299) return false
+                if (codigo !in 200..299) return Sondeo(false)
                 val tipo = c.contentType.orEmpty().lowercase()
-                if (tipo.startsWith("text/html")) return false
+                if (tipo.startsWith("text/html")) return Sondeo(false)
+                val nombre = c.getHeaderField("icy-name")?.trim()?.takeIf { it.isNotEmpty() }
+                val kbps = c.getHeaderField("icy-br")?.substringBefore(',')?.trim()?.toIntOrNull() ?: 0
+                fun sondeo(anda: Boolean) = Sondeo(anda, nombre, kbps, tipo)
                 val buffer = ByteArray(4096)
                 var total = 0
                 c.inputStream.use { entrada ->
@@ -127,16 +148,16 @@ object Salud {
                     }
                     val inicio = String(primeros, 0, cuantosPrimeros, Charsets.ISO_8859_1)
                     // Una lista HLS es texto corto: si empieza bien, se da por buena
-                    if (inicio.startsWith("#EXTM3U")) return true
-                    if (inicio.trimStart().startsWith("<")) return false // una página web, no audio
+                    if (inicio.startsWith("#EXTM3U")) return sondeo(true)
+                    if (inicio.trimStart().startsWith("<")) return sondeo(false) // una página web, no audio
                 }
-                return total >= MIN_BYTES
+                return sondeo(total >= MIN_BYTES)
             } finally {
                 c.disconnect()
             }
         }
-        false
-    }.getOrDefault(false)
+        Sondeo(false)
+    }.getOrDefault(Sondeo(false))
 
     private fun leer(p: SharedPreferences): Map<String, EstadoRadio> = runCatching {
         val o = JSONObject(p.getString(Prefs.SALUD, "{}") ?: "{}")

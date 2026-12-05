@@ -30,6 +30,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import uy.adrian.miradio.audio.ArranqueSolo
 import uy.adrian.miradio.audio.Ecualizador
+import uy.adrian.miradio.audio.FuenteYT
 import uy.adrian.miradio.audio.ModoVoz
 import uy.adrian.miradio.audio.Nivelador
 import uy.adrian.miradio.audio.Reproductor
@@ -126,7 +127,8 @@ class PlaybackService : MediaSessionService() {
         }
 
         player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
+            // Los canales de YouTube ("yt://<canalId>") se traducen a la URL del vivo recién al cargar
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(FuenteYT.envolver(http)))
             .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()

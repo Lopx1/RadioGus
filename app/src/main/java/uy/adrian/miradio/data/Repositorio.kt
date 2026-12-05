@@ -10,6 +10,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.URI
+import java.security.MessageDigest
+
+/** Lo que encontró [Repositorio.agregarPorEnlace]. Nada se guarda solo: la UI pregunta y guarda. */
+sealed interface ResultadoAgregar {
+    /** Un canal de YouTube (banda YT). Para guardarlo: Repositorio.agregarCanal(e). */
+    data class Canal(val e: Emisora) : ResultadoAgregar
+    /** Una radio por internet que suena (banda WEB). Para guardarla: Repositorio.agregarPropia(e). */
+    data class Radio(val e: Emisora) : ResultadoAgregar
+    /** No se encontró nada que sirva; [mensaje] es para mostrar tal cual. */
+    data class Error(val mensaje: String) : ResultadoAgregar
+}
 
 /** Estado de la app: qué país, qué banda, qué radios hay y cuál suena. */
 object Repositorio {
@@ -28,6 +40,10 @@ object Repositorio {
     val favoritos = MutableStateFlow<List<Emisora>>(emptyList())
     /** Últimas radios que sonaron, la más reciente primero (sin repetidas, hasta [MAX_HISTORIAL]). */
     val historial = MutableStateFlow<List<Emisora>>(emptyList())
+    /** Canales de YouTube guardados (banda YT), en el orden en que se agregaron. */
+    val canales = MutableStateFlow<List<Emisora>>(emptyList())
+    /** Radios propias agregadas por enlace (banda WEB); salen en la banda WEB junto con las demás. */
+    val propias = MutableStateFlow<List<Emisora>>(emptyList())
     val calidad = MutableStateFlow(Calidad.AUTO)
     val paises = MutableStateFlow<List<Pais>>(emptyList())
 
@@ -63,6 +79,8 @@ object Repositorio {
         rb = RadioBrowser(app.cacheDir)
         favoritos.value = Prefs.leerFavoritos(prefs)
         historial.value = Prefs.leerHistorial(prefs)
+        canales.value = Prefs.leerLista(prefs, Prefs.CANALES)
+        propias.value = Prefs.leerLista(prefs, Prefs.PROPIAS)
         Salud.iniciar(app)
         calidad.value = runCatching { Calidad.valueOf(prefs.getString(Prefs.CALIDAD, "AUTO")!!) }
             .getOrDefault(Calidad.AUTO)
@@ -104,7 +122,7 @@ object Repositorio {
                 }
                 emisoras.value = lista
                 prefs.edit().putLong(Prefs.ULTIMA_ACTUALIZACION, System.currentTimeMillis()).apply()
-                if (lista.none { it.banda == banda.value }) {
+                if (deBanda(banda.value, lista).isEmpty()) {
                     cambiarBanda(lista.firstOrNull()?.banda ?: Banda.WEB)
                 }
             } catch (e: Exception) {
@@ -139,10 +157,116 @@ object Repositorio {
         prefs.edit().putString(Prefs.CALIDAD, c.name).apply()
     }
 
-    /** Radios de una banda, en el orden del dial. */
+    /**
+     * Radios de una banda, en el orden del dial. WEB suma al final las propias (agregadas por enlace)
+     * y YT son los canales guardados, en su orden.
+     */
     fun deBanda(b: Banda, lista: List<Emisora> = emisoras.value): List<Emisora> {
         val filtradas = lista.filter { it.banda == b }
-        return if (b == Banda.WEB) filtradas else filtradas.sortedBy { it.frecuencia ?: 0.0 }
+        return when (b) {
+            Banda.WEB -> (filtradas + propias.value).distinctBy { it.id }
+            Banda.YT -> (canales.value + filtradas).distinctBy { it.id }
+            else -> filtradas.sortedBy { it.frecuencia ?: 0.0 }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Canales de YouTube y radios propias
+
+    fun esCanalGuardado(id: String?): Boolean = id != null && canales.value.any { it.id == id }
+
+    /** Guarda el canal (banda YT) al final, sin duplicar (si ya estaba, actualiza nombre y avatar). */
+    fun agregarCanal(e: Emisora) {
+        val nueva = if (esCanalGuardado(e.id)) canales.value.map { if (it.id == e.id) e else it }
+        else canales.value + e
+        canales.value = nueva
+        Prefs.guardarLista(prefs, Prefs.CANALES, nueva)
+    }
+
+    /** Saca el canal de los guardados y también de las favoritas (memorias). */
+    fun quitarCanal(id: String) {
+        val nueva = canales.value.filterNot { it.id == id }
+        canales.value = nueva
+        Prefs.guardarLista(prefs, Prefs.CANALES, nueva)
+        quitarDeFavoritas(id)
+    }
+
+    /** Guarda una radio propia (banda WEB) al final, sin duplicar. */
+    fun agregarPropia(e: Emisora) {
+        val nueva = if (propias.value.any { it.id == e.id }) propias.value.map { if (it.id == e.id) e else it }
+        else propias.value + e
+        propias.value = nueva
+        Prefs.guardarLista(prefs, Prefs.PROPIAS, nueva)
+    }
+
+    /** Saca la radio propia y también de las favoritas (memorias). */
+    fun quitarPropia(id: String) {
+        val nueva = propias.value.filterNot { it.id == id }
+        propias.value = nueva
+        Prefs.guardarLista(prefs, Prefs.PROPIAS, nueva)
+        quitarDeFavoritas(id)
+    }
+
+    private fun quitarDeFavoritas(id: String) {
+        if (favoritos.value.none { it.id == id }) return
+        val nueva = favoritos.value.filterNot { it.id == id }
+        favoritos.value = nueva
+        Prefs.guardarFavoritos(prefs, nueva)
+    }
+
+    /**
+     * Mira un texto pegado o compartido y dice qué hay: un canal de YouTube, una radio por internet
+     * que suena, o un error para mostrar. No guarda nada (la UI pregunta y llama a agregarCanal o
+     * agregarPropia). Tarda unos segundos (pregunta a YouTube o prueba la radio); no necesita Main.
+     */
+    suspend fun agregarPorEnlace(context: Context, texto: String): ResultadoAgregar = withContext(Dispatchers.IO) {
+        val enlace = YouTube.extraerEnlace(texto)
+            ?: return@withContext ResultadoAgregar.Error("No encontré un enlace en ese texto.")
+        when {
+            YouTube.esEnlaceYouTubeMusic(enlace) -> ResultadoAgregar.Error(
+                "Los enlaces de YouTube Music no sirven. Probá con el enlace del canal en YouTube.",
+            )
+            YouTube.esEnlaceYouTube(enlace) -> {
+                val canal = YouTube.resolverCanal(enlace)
+                if (canal == null) ResultadoAgregar.Error("No encontré el canal de YouTube de ese enlace.")
+                else ResultadoAgregar.Canal(YouTube.comoEmisora(canal))
+            }
+            else -> {
+                val sondeo = Salud.sondear(enlace)
+                if (!sondeo.anda) {
+                    ResultadoAgregar.Error("No encontré una radio que suene en ese enlace.")
+                } else {
+                    Salud.marcar(context, idPropia(enlace), anda = true)
+                    ResultadoAgregar.Radio(armarPropia(enlace, sondeo))
+                }
+            }
+        }
+    }
+
+    /** Id estable de una radio propia: "propia:" + parte del SHA-1 de la URL. */
+    fun idPropia(url: String): String {
+        val hash = MessageDigest.getInstance("SHA-1").digest(url.trim().toByteArray())
+        return "propia:" + hash.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun armarPropia(url: String, sondeo: Salud.Sondeo): Emisora {
+        val host = runCatching { URI(url).host }.getOrNull().orEmpty().removePrefix("www.")
+        val ruta = runCatching { URI(url).path }.getOrNull().orEmpty().lowercase()
+        val codec = when {
+            "mpeg" in sondeo.tipo || ruta.endsWith(".mp3") -> "mp3"
+            "aac" in sondeo.tipo || ruta.endsWith(".aac") -> "aac"
+            "ogg" in sondeo.tipo -> "ogg"
+            else -> ""
+        }
+        return Emisora(
+            id = idPropia(url),
+            nombre = sondeo.nombre ?: host.ifBlank { url },
+            banda = Banda.WEB,
+            frecuencia = null,
+            ciudad = "",
+            pais = "",
+            streams = listOf(Stream(url.trim(), sondeo.kbps, codec, hls = ruta.endsWith(".m3u8"))),
+        )
     }
 
     fun esFavorita(e: Emisora?): Boolean = e != null && favoritos.value.any { it.id == e.id }
@@ -196,7 +320,7 @@ object Repositorio {
             historial.value = nuevo
             Prefs.guardarHistorial(prefs, nuevo)
         }
-        if (e.banda != banda.value && emisoras.value.any { it.id == e.id }) cambiarBanda(e.banda)
+        if (e.banda != banda.value && deBanda(e.banda).any { it.id == e.id }) cambiarBanda(e.banda)
         // Actualiza la copia guardada en favoritos (por si cambió la URL)
         if (esFavorita(e)) {
             val nueva = favoritos.value.map { if (it.id == e.id) e else it }

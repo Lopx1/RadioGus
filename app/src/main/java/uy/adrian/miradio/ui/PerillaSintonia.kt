@@ -36,7 +36,7 @@ import kotlin.math.hypot
 private fun gradosPorUnidad(banda: Banda, cantidadWeb: Int): Float = when (banda) {
     Banda.FM -> 1080f / 20.5f
     Banda.AM -> 1080f / 1180f
-    Banda.WEB -> (1080f / maxOf(1, cantidadWeb - 1)).coerceIn(6f, 30f)
+    Banda.WEB, Banda.YT -> (1080f / maxOf(1, cantidadWeb - 1)).coerceIn(6f, 30f)
 }
 
 /**

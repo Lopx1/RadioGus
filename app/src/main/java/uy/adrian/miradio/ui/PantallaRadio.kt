@@ -161,7 +161,7 @@ fun PantallaRadio(
         ?: rangoDial(banda, deLaBanda.size).start
     val aguja = arrastrando ?: posicionActual
     fun radioEn(v: Float): Emisora? = masCercana(v, deLaBanda)?.takeIf {
-        val tolerancia = when (banda) { Banda.FM -> 0.15f; Banda.AM -> 15f; Banda.WEB -> 0.5f }
+        val tolerancia = when (banda) { Banda.FM -> 0.15f; Banda.AM -> 15f; Banda.WEB, Banda.YT -> 0.5f }
         abs(posicionEnDial(it, deLaBanda) - v) <= tolerancia
     }
     val bajoAguja: Emisora? = arrastrando?.let { radioEn(it) }
@@ -772,7 +772,7 @@ private fun Visor(
         val (fantasma, valor, unidad) = when (banda) {
             Banda.FM -> Triple("888.8", String.format(Locale.US, "%5.1f", posicion), "MHz")
             Banda.AM -> Triple("8888", String.format(Locale.US, "%4d", posicion.toInt()), "kHz")
-            Banda.WEB -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
+            Banda.WEB, Banda.YT -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
         }
         val anchoDigitos = if (banda == Banda.WEB) 3.2f else 4.3f
         val alto = maxHeight.value * 0.96f   // un poco de margen: las líneas de texto no miden exacto

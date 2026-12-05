@@ -292,7 +292,7 @@ private fun DrawScope.dibujarVentana(
         val (rayas, marcas) = when (fila) {
             Banda.FM -> escalaFm()
             Banda.AM -> escalaAm()
-            Banda.WEB -> {
+            Banda.WEB, Banda.YT -> {
                 val n = emisoras.size.coerceAtLeast(1)
                 val porRadio = (x1 - x0) / maxOf(1, n - 1)
                 val necesita = mitadNumero * 2f * 1.6f
@@ -344,7 +344,7 @@ private fun DrawScope.dibujarVentana(
         val unidad = when (fila) {
             Banda.FM -> "MHz"
             Banda.AM -> "kHz"
-            Banda.WEB -> null
+            Banda.WEB, Banda.YT -> null
         }
         if (unidad != null) {
             val u = medidor.measure(unidad, estiloUnidad.copy(color = colorSuave))

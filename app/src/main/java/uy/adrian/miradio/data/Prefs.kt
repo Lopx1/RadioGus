@@ -59,6 +59,11 @@ object Prefs {
     /** Avisar en el visor a partir de estos MB con datos móviles en el mes (de entrada 500; 0 = nunca). */
     const val CONSUMO_AVISO_MB = "consumo_aviso_mb"
 
+    /** Canales de YouTube guardados (banda YT), en orden, mismo formato JSON que favoritos. */
+    const val CANALES = "canales"
+    /** Radios propias agregadas por enlace (banda WEB), mismo formato JSON que favoritos. */
+    const val PROPIAS = "propias"
+
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)
 
@@ -70,6 +75,17 @@ object Prefs {
     fun guardarFavoritos(p: SharedPreferences, lista: List<Emisora>) {
         val arr = JSONArray().apply { lista.forEach { put(it.toJson()) } }
         p.edit().putString(FAVORITOS, arr.toString()).apply()
+    }
+
+    /** Lee una lista de emisoras guardada como JSON en [clave] (vacía si no hay o está rota). */
+    fun leerLista(p: SharedPreferences, clave: String): List<Emisora> = runCatching {
+        val arr = JSONArray(p.getString(clave, "[]"))
+        (0 until arr.length()).map { Emisora.fromJson(arr.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun guardarLista(p: SharedPreferences, clave: String, lista: List<Emisora>) {
+        val arr = JSONArray().apply { lista.forEach { put(it.toJson()) } }
+        p.edit().putString(clave, arr.toString()).apply()
     }
 
     fun leerHistorial(p: SharedPreferences): List<Emisora> = runCatching {

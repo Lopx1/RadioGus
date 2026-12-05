@@ -17,7 +17,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Pasar la radio armada (diseño, favoritas, presets del ecualizador y opciones) a otro teléfono
+ * Pasar la radio armada (diseño, favoritas, canales de YouTube, radios propias, presets del
+ * ecualizador y opciones) a otro teléfono
  * en un archivo `.radiogus` que se manda por WhatsApp. Solo viaja lo de la lista blanca de abajo:
  * nada de historial, salud, actualizaciones, datos del aparato ni cachés.
  */
@@ -38,6 +39,8 @@ object Compartir {
         "d_cajas_h2", "d_cajas_v3", "d_knob_h", "d_knob_v", "d_letras_h", "d_letras_v",
         // Favoritas = memorias, en orden (JSON)
         Prefs.FAVORITOS,
+        // Canales de YouTube guardados y radios propias por enlace (JSON, como favoritas)
+        Prefs.CANALES, Prefs.PROPIAS,
         // Ajustes y ecualizador
         Prefs.CALIDAD, Prefs.EQ_NIVELES, "eq_preset_nombre",
         Prefs.PAIS_CODIGO, Prefs.PAIS_NOMBRE,
@@ -50,6 +53,15 @@ object Compartir {
     )
 
     val ENTEROS = listOf(Prefs.BASS, Prefs.CONSUMO_AVISO_MB)
+
+    /** Listas de emisoras en JSON: se revisa que sean una lista válida. */
+    private val LISTAS = setOf(Prefs.FAVORITOS, Prefs.CANALES, Prefs.PROPIAS)
+
+    /**
+     * Claves que, si el archivo no las trae (archivos de antes de que existieran), se dejan como
+     * están en vez de borrarlas.
+     */
+    private val SI_FALTAN_QUEDAN = setOf(Prefs.CANALES, Prefs.PROPIAS)
 
     /** Lo que se leyó de un archivo válido. */
     data class Paquete(
@@ -101,7 +113,7 @@ object Compartir {
         val r = linkedMapOf<String, Any>()
         TEXTOS.forEach { k ->
             val v = valores[k]
-            if (v is String && (k != Prefs.FAVORITOS || runCatching { JSONArray(v) }.isSuccess)) r[k] = v
+            if (v is String && (k !in LISTAS || runCatching { JSONArray(v) }.isSuccess)) r[k] = v
         }
         SI_NO.forEach { k -> (valores[k] as? Boolean)?.let { r[k] = it } }
         ENTEROS.forEach { k ->
@@ -169,7 +181,7 @@ object Compartir {
                 is String -> ed.putString(k, v)
                 is Boolean -> ed.putBoolean(k, v)
                 is Int -> ed.putInt(k, v)
-                else -> ed.remove(k)
+                else -> if (k !in SI_FALTAN_QUEDAN) ed.remove(k)
             }
         }
         ed.commit()
@@ -178,6 +190,8 @@ object Compartir {
         // Recargar lo que se ve
         DisenoStore.cargar(p)
         Repositorio.favoritos.value = Prefs.leerFavoritos(p)
+        Repositorio.canales.value = Prefs.leerLista(p, Prefs.CANALES)
+        Repositorio.propias.value = Prefs.leerLista(p, Prefs.PROPIAS)
         Repositorio.cambiarCalidad(
             runCatching { Calidad.valueOf(p.getString(Prefs.CALIDAD, "AUTO")!!) }.getOrDefault(Calidad.AUTO),
         )

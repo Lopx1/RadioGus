@@ -24,7 +24,7 @@ import uy.adrian.miradio.data.Emisora
 fun rangoDial(banda: Banda, cantidadWeb: Int): ClosedFloatingPointRange<Float> = when (banda) {
     Banda.FM -> 87.5f..108f
     Banda.AM -> 530f..1710f
-    Banda.WEB -> 0f..maxOf(1, cantidadWeb - 1).toFloat()
+    Banda.WEB, Banda.YT -> 0f..maxOf(1, cantidadWeb - 1).toFloat()
 }
 
 fun posicionEnDial(e: Emisora, lista: List<Emisora>): Float =
@@ -91,7 +91,7 @@ fun Dial(
         val separacion = when (banda) {
             Banda.FM -> ancho * 2f / 20.5f
             Banda.AM -> ancho * 200f / 1180f
-            Banda.WEB -> ancho / 6f
+            Banda.WEB, Banda.YT -> ancho / 6f
         }
         val letra = (minOf(alto * 0.15f, separacion / 1.9f, 16.dp.toPx()) * escalaNumeros)
             .coerceAtLeast(8.dp.toPx())
@@ -148,7 +148,7 @@ fun Dial(
                     f += 50
                 }
             }
-            Banda.WEB -> {
+            Banda.WEB, Banda.YT -> {
                 val total = emisoras.size.coerceAtLeast(1)
                 val cada = when {
                     total <= 30 -> 1

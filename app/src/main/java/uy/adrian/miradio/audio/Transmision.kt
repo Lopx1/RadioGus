@@ -22,7 +22,9 @@ import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Red
 import uy.adrian.miradio.data.Repositorio
 import uy.adrian.miradio.data.Salud
+import uy.adrian.miradio.data.NoEstaEnVivo
 import uy.adrian.miradio.data.Stream
+import uy.adrian.miradio.data.YouTube
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -43,6 +45,10 @@ import java.net.URL
  *   que dejan puesto el test del servidor), esa transmisión se da por caída por 10 min: se pasa a la
  *   siguiente de la misma radio y, si no queda ninguna, se para con el aviso "Esta radio no está
  *   transmitiendo ahora". No entra en reconexión (reintentar ruido no tiene sentido).
+ * - Canales de YouTube ("yt://<canalId>", ver FuenteYT): tienen una sola transmisión, así que no
+ *   hay subir ni bajar calidad. Si el canal no está en vivo, se reintenta como cualquier corte
+ *   (puede ser un corte del vivo) pero solo una vuelta de esperas (~1 min); después se para con
+ *   el aviso "Este canal no está en vivo ahora". Con "no quedarse muda" apagada se para enseguida.
  *
  * Todo corre en el hilo principal (el del player).
  */
@@ -66,6 +72,7 @@ class Transmision(
         const val TOPE_DATOS_KBPS = 64
         const val PRUEBA_REINTENTO_MS = 10 * 60_000L
         const val AVISO_SIN_TRANSMISION = "Esta radio no está transmitiendo ahora"
+        const val AVISO_SIN_VIVO = "Este canal no está en vivo ahora"
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -205,6 +212,11 @@ class Transmision(
     override fun onPlayerError(error: PlaybackException) {
         // Sin internet no es culpa de la radio: no se la marca caída
         if (hayRed()) Salud.marcar(context, emisoraId, anda = false)
+        if (esNoEstaEnVivo(error) && (!noQuedarMuda() || intento >= ESPERAS_S.size)) {
+            pararSinVivo()
+            actualizarSenal()
+            return
+        }
         if (noQuedarMuda()) {
             if (player.playWhenReady) empezarReconexion()
         } else {
@@ -244,7 +256,30 @@ class Transmision(
     }
 
     private fun limpiarAvisoDePrueba() {
-        if (Repositorio.aviso.value == AVISO_SIN_TRANSMISION) Repositorio.aviso.value = null
+        val aviso = Repositorio.aviso.value
+        if (aviso == AVISO_SIN_TRANSMISION || aviso == AVISO_SIN_VIVO) Repositorio.aviso.value = null
+    }
+
+    /** El error viene de que el canal de YouTube no está en vivo (ver FuenteYT). */
+    private fun esNoEstaEnVivo(error: PlaybackException): Boolean {
+        var c: Throwable? = error
+        repeat(8) {
+            if (c == null) return false
+            if (c is NoEstaEnVivo) return true
+            c = c?.cause
+        }
+        return false
+    }
+
+    /** El canal no está en vivo: se corta (sin más reintentos) y el visor avisa. */
+    private fun pararSinVivo() {
+        handler.removeCallbacks(chequeoArranque)
+        handler.removeCallbacks(trabado)
+        handler.removeCallbacks(subir)
+        terminarReconexion()
+        player.pause()
+        player.stop()
+        Repositorio.aviso.value = AVISO_SIN_VIVO
     }
 
     /** La transmisión actual manda ruido de prueba: se da por caída y se pasa a otra o se para. */
@@ -300,6 +335,8 @@ class Transmision(
     private fun noQuedarMuda() = prefs.getBoolean(Prefs.NO_QUEDAR_MUDA, true)
     private fun kbps(s: Stream) = if (s.bitrate <= 0) 128 else s.bitrate
     private fun urlActual() = player.currentMediaItem?.localConfiguration?.uri?.toString()
+    /** Lista HLS por la URL, o canal de YouTube (siempre HLS). */
+    private fun esHls(url: String) = url.contains(".m3u8") || YouTube.canalDeUrl(url) != null
 
     /** Pasa a la transmisión inmediatamente peor de la misma radio. false si no hay. */
     private fun bajar(): Boolean {
@@ -368,7 +405,8 @@ class Transmision(
      * Con HLS no se puede medir así: se prueba directo.
      */
     private fun medirRed(s: Stream, fin: (Boolean) -> Unit) {
-        if (s.hls || s.url.contains(".m3u8")) {
+        // Con HLS (y los canales de YouTube, "yt://") no se puede medir así: se prueba directo
+        if (s.hls || esHls(s.url)) {
             fin(true)
             return
         }
@@ -412,7 +450,7 @@ class Transmision(
         val item = player.currentMediaItem ?: return
         val nuevo = item.buildUpon()
             .setUri(s.url)
-            .setMimeType(if (s.hls || s.url.contains(".m3u8")) MimeTypes.APPLICATION_M3U8 else null)
+            .setMimeType(if (s.hls || esHls(s.url)) MimeTypes.APPLICATION_M3U8 else null)
             .build()
         urlPropia = s.url
         cortes.clear()
@@ -431,7 +469,7 @@ class Transmision(
         }
         val urls = listOfNotNull(item.localConfiguration?.uri?.toString()) +
             (item.mediaMetadata.extras?.getStringArrayList(PlaybackService.EXTRA_ALTERNATIVAS) ?: emptyList())
-        return urls.distinct().map { Stream(it, 0, "", it.contains(".m3u8")) }
+        return urls.distinct().map { Stream(it, 0, "", esHls(it)) }
     }
 
     private fun nombreRadio(): String? =
@@ -476,6 +514,8 @@ class Transmision(
         }
         val s = lista[(baseRotacion + intento) % lista.size]
         intento++
+        // Canal de YouTube: algo falló, así que se vuelve a preguntar por el vivo (no la URL guardada)
+        YouTube.canalDeUrl(s.url)?.let { YouTube.olvidarVivo(it) }
         cambiarA(s)
     }
 
@@ -506,7 +546,7 @@ class Transmision(
             }
             val nuevo = item.buildUpon()
                 .setUri(siguiente)
-                .setMimeType(if (siguiente.contains(".m3u8")) MimeTypes.APPLICATION_M3U8 else null)
+                .setMimeType(if (esHls(siguiente)) MimeTypes.APPLICATION_M3U8 else null)
                 .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(nuevosExtras).build())
                 .build()
             urlPropia = siguiente

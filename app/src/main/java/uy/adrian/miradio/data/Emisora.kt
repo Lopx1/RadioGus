@@ -5,7 +5,8 @@ import org.json.JSONObject
 import java.text.Normalizer
 import java.util.Locale
 
-enum class Banda { FM, AM, WEB }
+/** YT = canales de YouTube en vivo (se portan como WEB: sin frecuencia). */
+enum class Banda { FM, AM, WEB, YT }
 
 enum class Calidad(val titulo: String, val detalle: String) {
     AUTO("Automática", "Con Wi‑Fi la mejor; con datos, la de ahorro."),
@@ -32,7 +33,7 @@ data class Emisora(
     val id: String,
     val nombre: String,
     val banda: Banda,
-    /** MHz en FM, kHz en AM, null en WEB. */
+    /** MHz en FM, kHz en AM, null en WEB y YT. */
     val frecuencia: Double?,
     val ciudad: String,
     val pais: String,
@@ -40,19 +41,22 @@ data class Emisora(
     val rbUuid: String? = null,
     /** Géneros de Radio Browser ("news", "tango"…), normalizados. Vacío en el catálogo propio. */
     val tags: List<String> = emptyList(),
+    /** Imagen de la radio o del canal (URL), si hay. */
+    val avatar: String? = null,
 ) {
     val tieneSenal: Boolean get() = streams.isNotEmpty()
 
     fun frecuenciaTexto(): String = when (banda) {
         Banda.FM -> frecuencia?.let { String.format(Locale.US, "%.1f", it) } ?: ""
         Banda.AM -> frecuencia?.toInt()?.toString() ?: ""
-        Banda.WEB -> ""
+        Banda.WEB, Banda.YT -> ""
     }
 
     fun etiqueta(): String = when (banda) {
         Banda.FM -> "${frecuenciaTexto()} FM"
         Banda.AM -> "${frecuenciaTexto()} AM"
         Banda.WEB -> "Online"
+        Banda.YT -> "En vivo"
     }
 
     fun toJson(): JSONObject = JSONObject()
@@ -62,6 +66,7 @@ data class Emisora(
         .put("rbUuid", rbUuid ?: JSONObject.NULL)
         .put("streams", JSONArray().apply { streams.forEach { put(it.toJson()) } })
         .put("tags", JSONArray().apply { tags.forEach { put(it) } })
+        .put("avatar", avatar ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(o: JSONObject): Emisora {
@@ -76,6 +81,7 @@ data class Emisora(
                 streams = (0 until arr.length()).map { Stream.fromJson(arr.getJSONObject(it)) },
                 rbUuid = if (o.isNull("rbUuid")) null else o.optString("rbUuid"),
                 tags = o.optJSONArray("tags")?.let { t -> (0 until t.length()).map { t.optString(it) } }.orEmpty(),
+                avatar = if (o.isNull("avatar")) null else o.optString("avatar").ifBlank { null },
             )
         }
     }

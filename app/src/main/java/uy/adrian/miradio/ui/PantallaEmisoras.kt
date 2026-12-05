@@ -72,7 +72,7 @@ fun nombrePais(p: Pais): String =
 private fun tituloBanda(b: Banda) = when (b) {
     Banda.FM -> "FM"
     Banda.AM -> "AM"
-    Banda.WEB -> "WEB · solo por internet"
+    Banda.WEB, Banda.YT -> "WEB · solo por internet"
 }
 
 @OptIn(ExperimentalFoundationApi::class)

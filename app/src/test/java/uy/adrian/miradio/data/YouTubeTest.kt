@@ -58,6 +58,26 @@ class YouTubeTest {
         }
     }
 
+    @Test fun resolverUrlYtDeLofiGirl() {
+        // Lo que hace FuenteYT al cargar "yt://<canalId>": tiene que dar una lista HLS que responda 200
+        val canal = runBlocking { YouTube.resolverCanal("https://www.youtube.com/@LofiGirl") }
+        assertNotNull("no resolvió @LofiGirl", canal)
+        val e = YouTube.comoEmisora(canal!!)
+        val url = e.streams.single().url
+        val id = YouTube.canalDeUrl(url)
+        assertEquals(canal.id, id)
+        val real = YouTube.resolverVivo(id!!)
+        println("[yt://] $url -> host=${URI(real).host}")
+        val (codigo, cuerpo) = bajar(real, 1024 * 1024)
+        assertEquals(200, codigo)
+        assertTrue("no es un m3u8", String(cuerpo).startsWith("#EXTM3U"))
+        // La segunda vez sale de la caché (misma URL); forzando se vuelve a pedir
+        assertEquals(real, YouTube.resolverVivo(id))
+        assertEquals(id, YouTube.canalDeUrlResuelta(real))
+        assertTrue(YouTube.resolverVivo(id, forzar = true).startsWith("https://"))
+        assertEquals(true, YouTube.estaEnVivo(canal))
+    }
+
     @Test fun resolverDesdeVideo() = runBlocking {
         // Un video cualquiera (Rick Astley): tiene que devolver el canal
         val canal = YouTube.resolverCanal("https://youtu.be/dQw4w9WgXcQ")

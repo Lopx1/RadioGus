@@ -20,11 +20,14 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamType
 import java.io.ByteArrayOutputStream
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 
 /** Un canal de YouTube (lo que se guarda para después preguntar si está en vivo). */
@@ -39,9 +42,12 @@ data class VivoYT(
     val esHls: Boolean,
 )
 
+/** El canal no está en vivo. Es FileNotFoundException para que el reproductor no reintente la carga. */
+class NoEstaEnVivo : FileNotFoundException("El canal no está en vivo ahora")
+
 /**
- * Vivos de YouTube con NewPipe Extractor. Solo capa de datos: todavía no lo usa la UI.
- * Todo corre en Dispatchers.IO y los errores se registran y devuelven null / lista vacía.
+ * Vivos de YouTube con NewPipe Extractor.
+ * Las funciones suspend corren en Dispatchers.IO y los errores se registran y devuelven null / lista vacía.
  */
 object YouTube {
     private const val TAG = "YouTube"
@@ -104,24 +110,170 @@ object YouTube {
      */
     suspend fun vivoActual(canal: CanalYT): VivoYT? = withContext(Dispatchers.IO) {
         try {
-            iniciar()
-            val pagina = DescargadorYT.get("https://www.youtube.com/channel/${canal.id}/live")
-            if (pagina.responseCode() != 200) return@withContext null
-            val videoId = Regex("""<link rel="canonical" href="https://www\.youtube\.com/watch\?v=([\w-]{11})"""")
-                .find(pagina.responseBody())?.groupValues?.get(1)
-                ?: return@withContext null
-
-            // Un vivo programado (que todavía no empezó) tira excepción acá: es "no está en vivo"
-            val info = StreamInfo.getInfo(servicio, "https://www.youtube.com/watch?v=$videoId")
-            if (info.streamType != StreamType.LIVE_STREAM && info.streamType != StreamType.AUDIO_LIVE_STREAM) {
-                return@withContext null
-            }
-            elegirStream(info, videoId)
+            buscarVivo(canal.id)
         } catch (e: Exception) {
             registrar("vivoActual(${canal.nombre})", e)
             null
         }
     }
+
+    /**
+     * Bloqueante. null si el canal no está en vivo. Tira IOException solo si no se pudo ni pedir
+     * la página del canal (sin red): así se distingue "no está en vivo" de "no hay internet".
+     */
+    private fun buscarVivo(canalId: String): VivoYT? {
+        val (info, videoId) = infoDelVivo(canalId) ?: return null
+        return elegirStream(info, videoId)
+    }
+
+    /** Lo del video en vivo del canal, o null si no hay vivo ahora. IOException si no hay red. */
+    private fun infoDelVivo(canalId: String): Pair<StreamInfo, String>? {
+        iniciar()
+        val pagina = DescargadorYT.get("https://www.youtube.com/channel/$canalId/live")
+        if (pagina.responseCode() != 200) return null
+        val videoId = Regex("""<link rel="canonical" href="https://www\.youtube\.com/watch\?v=([\w-]{11})"""")
+            .find(pagina.responseBody())?.groupValues?.get(1)
+            ?: return null
+        return try {
+            // Un vivo programado (que todavía no empezó) tira excepción acá: es "no está en vivo"
+            val info = StreamInfo.getInfo(servicio, "https://www.youtube.com/watch?v=$videoId")
+            if (info.streamType != StreamType.LIVE_STREAM && info.streamType != StreamType.AUDIO_LIVE_STREAM) {
+                null
+            } else {
+                info to videoId
+            }
+        } catch (e: Exception) {
+            registrar("infoDelVivo($canalId)", e)
+            null
+        }
+    }
+
+    /**
+     * Bloqueante (llamar desde Dispatchers.IO). Si el canal está en vivo ahora, sin bajar audio.
+     * null si no se pudo saber (sin red o YouTube pidió captcha).
+     */
+    fun estaEnVivo(canal: CanalYT): Boolean? = try {
+        infoDelVivo(canal.id) != null
+    } catch (e: Exception) {
+        registrar("estaEnVivo(${canal.nombre})", e)
+        null
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Reproducción: la URL "yt://<canalId>" se traduce a la del vivo recién al cargar (FuenteYT)
+
+    /** Esquema de las URL de canal que entiende el reproductor. */
+    const val ESQUEMA = "yt"
+    /** Cuánto vale una URL de vivo ya resuelta (YouTube las firma y vencen en unas horas). */
+    private const val VENCE_MS = 30 * 60_000L
+
+    private class Resuelta(val url: String, val cuando: Long)
+    private val resueltas = ConcurrentHashMap<String, Resuelta>()
+
+    /** "yt://<canalId>" para un canal. */
+    fun urlDeCanal(canalId: String): String = "$ESQUEMA://$canalId"
+
+    /** El canalId de una URL "yt://<canalId>", o null si no es de canal. */
+    fun canalDeUrl(url: String?): String? {
+        if (url == null || !url.startsWith("$ESQUEMA://")) return null
+        return url.removePrefix("$ESQUEMA://").substringBefore('/').substringBefore('?').ifBlank { null }
+    }
+
+    /**
+     * Bloqueante (corre en el hilo de carga del reproductor): la URL de audio del vivo del canal.
+     * Usa la guardada si tiene menos de 30 min (salvo [forzar]). Si al volver a pedirla no hay
+     * red, sigue con la vieja. Tira [NoEstaEnVivo] si el canal no está en vivo, o IOException
+     * si no hay internet y no había ninguna guardada.
+     */
+    fun resolverVivo(canalId: String, forzar: Boolean = false): String {
+        val ahora = System.currentTimeMillis()
+        val guardada = resueltas[canalId]
+        if (!forzar && guardada != null && ahora - guardada.cuando < VENCE_MS) return guardada.url
+        val vivo = try {
+            buscarVivo(canalId)
+        } catch (e: Exception) {
+            if (!forzar && guardada != null) return guardada.url
+            throw if (e is IOException) e else IOException("No se pudo preguntar a YouTube", e)
+        } ?: run {
+            resueltas.remove(canalId)
+            throw NoEstaEnVivo()
+        }
+        resueltas[canalId] = Resuelta(vivo.urlAudio, System.currentTimeMillis())
+        return vivo.urlAudio
+    }
+
+    /** Si [url] es una URL de vivo ya resuelta, el canal al que pertenece. */
+    fun canalDeUrlResuelta(url: String): String? =
+        resueltas.entries.firstOrNull { it.value.url == url }?.key
+
+    /** Olvida la URL resuelta del canal (falló o venció): la próxima carga la vuelve a pedir. */
+    fun olvidarVivo(canalId: String) {
+        resueltas.remove(canalId)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Canales como emisoras
+
+    /** Prefijo del id de las emisoras que son canales: "yt:<canalId>". */
+    const val PREFIJO_ID = "yt:"
+
+    /**
+     * Un canal como Emisora de banda YT: así favoritas, memorias, historial y reproductor andan igual.
+     * Tiene una sola transmisión "yt://<canalId>" (HLS ~48 kbps) que se resuelve al sonar.
+     */
+    fun comoEmisora(c: CanalYT): Emisora = Emisora(
+        id = PREFIJO_ID + c.id,
+        nombre = c.nombre,
+        banda = Banda.YT,
+        frecuencia = null,
+        ciudad = "",
+        pais = "",
+        streams = listOf(Stream(urlDeCanal(c.id), 48, "aac", hls = true)),
+        avatar = c.avatar,
+    )
+
+    fun esYT(e: Emisora?): Boolean = e != null && (e.banda == Banda.YT || e.id.startsWith(PREFIJO_ID))
+
+    /** El id de canal de YouTube (UC...) de una emisora YT, o null si no es un canal. */
+    fun canalId(e: Emisora): String? {
+        if (!esYT(e)) return null
+        return e.id.removePrefix(PREFIJO_ID).ifBlank { null }
+            ?: e.streams.firstNotNullOfOrNull { canalDeUrl(it.url) }
+    }
+
+    /** El CanalYT de una emisora YT (para preguntar si está en vivo). */
+    fun canalDe(e: Emisora): CanalYT? = canalId(e)?.let {
+        CanalYT(it, e.nombre, "https://www.youtube.com/channel/$it", e.avatar)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Enlaces pegados o compartidos (puro: se prueba en la PC)
+
+    private val reConEsquema = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+    private val reYouTubeSinEsquema = Regex(
+        """(?<![\w.])((www\.|m\.|music\.)?youtube\.com/[^\s<>"']*|youtu\.be/[^\s<>"']+)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * El primer enlace de un texto ("mirá esto https://youtu.be/xxxx" → "https://youtu.be/xxxx").
+     * Acepta enlaces de YouTube sin "https://". null si no hay ninguno.
+     */
+    fun extraerEnlace(texto: String): String? {
+        val crudo = reConEsquema.find(texto)?.value
+            ?: reYouTubeSinEsquema.find(texto)?.value?.let { "https://$it" }
+            ?: return null
+        return crudo.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'').ifBlank { null }
+    }
+
+    private fun host(url: String): String? = runCatching { URI(url.trim()).host?.lowercase() }.getOrNull()
+
+    /** youtube.com, www./m.youtube.com o youtu.be. YouTube Music no cuenta. */
+    fun esEnlaceYouTube(url: String): Boolean =
+        host(url) in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be")
+
+    /** music.youtube.com (no sirve: ahí no hay canales con vivos). */
+    fun esEnlaceYouTubeMusic(url: String): Boolean = host(url) == "music.youtube.com"
 
     /** Prefiere solo audio; si no hay, la variante HLS más liviana (con video). */
     private fun elegirStream(info: StreamInfo, videoId: String): VivoYT? {
