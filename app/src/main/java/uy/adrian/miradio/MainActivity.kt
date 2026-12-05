@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         revisarRadiosConLaAppALaVista()
         if (savedInstanceState == null) recibirArchivo(intent)
+        if (savedInstanceState == null) sonarSiLaAbrioElAsistente()
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -189,6 +190,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        sonarSiLaAbrioElAsistente()
         recibirArchivo(intent)
     }
 
@@ -202,6 +204,28 @@ class MainActivity : ComponentActivity() {
         val texto = i?.getStringExtra(Compartir.EXTRA_TEXTO) ?: return
         i.removeExtra(Compartir.EXTRA_TEXTO)
         Compartir.leer(texto)?.let { Compartir.pendiente.value = it }
+    }
+
+    /**
+     * "Ok Google, abrí Radio Gus": si la abrió el asistente (Gemini o Google) y no está sonando,
+     * arranca la última radio. Gemini no le pasa a la app qué radio se pidió (probado 2026-12-05).
+     */
+    private fun sonarSiLaAbrioElAsistente() {
+        val quien = runCatching { referrer?.host }.getOrNull() ?: return
+        val asistentes = setOf(
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.apps.bard",
+            "com.google.android.apps.googleassistant",
+        )
+        if (quien !in asistentes || PlaybackService.sonando) return
+        val ultima = uy.adrian.miradio.data.Prefs.leerUltima(uy.adrian.miradio.data.Prefs.of(this))
+        if (ultima == null || !ultima.tieneSenal) return
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, PlaybackService::class.java).setAction(uy.adrian.miradio.audio.ArranqueSolo.ACCION),
+            )
+        }
     }
 
     override fun onStart() {
