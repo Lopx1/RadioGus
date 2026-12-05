@@ -34,6 +34,7 @@ import uy.adrian.miradio.audio.ModoVoz
 import uy.adrian.miradio.audio.Nivelador
 import uy.adrian.miradio.audio.Reproductor
 import uy.adrian.miradio.audio.Transmision
+import uy.adrian.miradio.data.Consumo
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Repositorio
 
@@ -78,6 +79,14 @@ class PlaybackService : MediaSessionService() {
         player.pause()
         player.stop()
         prefs.edit().putLong(Prefs.APAGAR_EN, 0L).apply()
+    }
+
+    /** Cuenta de datos del mes: cada 60 s, solo mientras suena (leer dos números, barato). */
+    private val muestrearConsumo = object : Runnable {
+        override fun run() {
+            if (sonando) runCatching { Consumo.muestrear(this@PlaybackService) }
+            handler.postDelayed(this, 60_000L)
+        }
     }
 
     private val escuchaPrefs = SharedPreferences.OnSharedPreferenceChangeListener { _, clave ->
@@ -140,6 +149,7 @@ class PlaybackService : MediaSessionService() {
                 sonando = playWhenReady && player.mediaItemCount > 0
                 handler.removeCallbacks(cortarSiSigueEnPausa)
                 if (!playWhenReady) {
+                    runCatching { Consumo.muestrear(this@PlaybackService) }
                     handler.postDelayed(cortarSiSigueEnPausa, Config.CORTAR_PAUSA_MS)
                 } else if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
                     player.prepare()
@@ -183,6 +193,7 @@ class PlaybackService : MediaSessionService() {
 
         prefs.registerOnSharedPreferenceChangeListener(escuchaPrefs)
         programarApagado()
+        handler.postDelayed(muestrearConsumo, 60_000L)
         ContextCompat.registerReceiver(
             this, receptorCargador, IntentFilter(Intent.ACTION_POWER_CONNECTED),
             ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -241,6 +252,7 @@ class PlaybackService : MediaSessionService() {
         transmision = null
         sonando = false
         handler.removeCallbacksAndMessages(null)
+        runCatching { Consumo.muestrear(this) }
         ecualizador?.liberar()
         modoVoz?.liberar()
         session?.run {

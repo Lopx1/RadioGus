@@ -2,7 +2,10 @@ package uy.adrian.miradio.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -25,7 +28,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,6 +51,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.SharedPreferences
+import androidx.compose.ui.text.style.TextOverflow
+import org.json.JSONArray
 import org.json.JSONObject
 import uy.adrian.miradio.data.Prefs
 import java.util.Locale
@@ -64,6 +72,33 @@ private val presetsPropios = listOf(
     "Más graves" to listOf(6f, 4f, 0f, 0f, 1f),
     "Tango y folclore" to listOf(2f, 1f, 2f, 3f, 1f),
 )
+
+/** Preajustes que el usuario guarda con nombre. Se guardan como JSON en las preferencias. */
+object PresetsEq {
+    const val CLAVE_PRESETS_PROPIOS = "eq_presets_propios"
+    const val MAX_LETRAS = 20
+
+    /** Lee los preajustes guardados: nombre y niveles (milibeles) por banda. Lo que venga roto se ignora. */
+    fun leer(prefs: SharedPreferences): List<Pair<String, List<Int>>> = runCatching {
+        val arr = JSONArray(prefs.getString(CLAVE_PRESETS_PROPIOS, "[]"))
+        (0 until arr.length()).mapNotNull { i ->
+            runCatching {
+                val o = arr.getJSONObject(i)
+                val nombre = o.getString("nombre").trim()
+                val n = o.getJSONArray("niveles")
+                if (nombre.isEmpty()) null else nombre to (0 until n.length()).map { n.getInt(it) }
+            }.getOrNull()
+        }
+    }.getOrDefault(emptyList())
+
+    fun guardar(prefs: SharedPreferences, lista: List<Pair<String, List<Int>>>) {
+        val arr = JSONArray()
+        lista.forEach { (nombre, niveles) ->
+            arr.put(JSONObject().put("nombre", nombre).put("niveles", JSONArray(niveles)))
+        }
+        prefs.edit().putString(CLAVE_PRESETS_PROPIOS, arr.toString()).apply()
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -132,14 +167,21 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                 }
             }
         }
-        val todosLosPresets = listOf("Plano" to List(bandas.size) { 0 }) +
+        val guardados = remember { mutableStateListOf<Pair<String, List<Int>>>().apply { addAll(PresetsEq.leer(prefs)) } }
+        var guardando by remember { mutableStateOf(false) }
+        var porBorrar by remember { mutableStateOf<String?>(null) }
+        val deFabrica = listOf("Plano" to List(bandas.size) { 0 }) +
             presetsPropios.map { (nombre, db) -> nombre to repartir(db, bandas.size) } +
             presets.filter { it.first != "Plano" && it.first != "Normal" }
+        val nombresFabrica = deFabrica.map { it.first }
         val preajustes: @Composable (Boolean) -> Unit = { enFilas ->
             TituloSeccion("PREAJUSTES")
             val chips: @Composable () -> Unit = {
-                todosLosPresets.forEach { (nombre, valores) ->
-                    OpcionRetro(nombre, elegida = presetElegido == nombre) { elegirPreset(nombre, valores) }
+                deFabrica.forEach { (nombre, valores) ->
+                    OpcionRetro(nombre, Modifier.heightIn(min = 56.dp), elegida = presetElegido == nombre) { elegirPreset(nombre, valores) }
+                }
+                guardados.toList().forEach { (nombre, valores) ->
+                    ChipPropio(nombre, elegida = presetElegido == nombre, onClick = { elegirPreset(nombre, valores) }, onLarga = { porBorrar = nombre })
                 }
             }
             if (enFilas) {
@@ -147,6 +189,9 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
             } else {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
             }
+            Spacer(Modifier.height(8.dp))
+            OpcionRetro("Guardar como…", Modifier.fillMaxWidth().heightIn(min = 56.dp), conLuz = false) { guardando = true }
+            if (guardados.isNotEmpty()) NotaChica("Para borrar uno que guardaste, mantenelo apretado.")
         }
         val refuerzo: @Composable () -> Unit = {
             TituloSeccion("REFUERZO DE GRAVES")
@@ -195,6 +240,56 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
             }
         }
 
+        if (guardando) {
+            var nombre by remember { mutableStateOf("") }
+            val limpio = nombre.trim()
+            val choca = nombresFabrica.any { it.equals(limpio, ignoreCase = true) } || limpio.equals("A mano", ignoreCase = true)
+            val puede = limpio.isNotEmpty() && !choca
+            fun confirmar() {
+                if (!puede) return
+                val existente = guardados.indexOfFirst { it.first.equals(limpio, ignoreCase = true) }
+                val nuevo = limpio to niveles.toList()
+                if (existente >= 0) guardados[existente] = nuevo else guardados.add(nuevo)
+                PresetsEq.guardar(prefs, guardados.toList())
+                presetElegido = limpio
+                prefs.edit().putString("eq_preset_nombre", limpio).apply()
+                guardando = false
+            }
+            AlertDialog(
+                onDismissRequest = { guardando = false },
+                title = { Text("Guardar como…") },
+                text = {
+                    Column {
+                        Text("Se guardan los niveles que tenés ahora.")
+                        Spacer(Modifier.height(12.dp))
+                        CampoRetro(nombre, { nombre = it.take(PresetsEq.MAX_LETRAS) }, "Nombre (hasta ${PresetsEq.MAX_LETRAS} letras)", Modifier.fillMaxWidth())
+                        if (choca) NotaChica("Ese nombre ya lo usa uno de los que vienen con la app.")
+                        else if (guardados.any { it.first.equals(limpio, ignoreCase = true) } && limpio.isNotEmpty()) NotaChica("Ya existe: se reemplaza.")
+                    }
+                },
+                confirmButton = { TextButton({ confirmar() }, Modifier.heightIn(min = 56.dp), enabled = puede) { Text("Guardar", fontSize = 18.sp) } },
+                dismissButton = { TextButton({ guardando = false }, Modifier.heightIn(min = 56.dp)) { Text("Cancelar", fontSize = 18.sp) } },
+            )
+        }
+        porBorrar?.let { nombreBorrar ->
+            AlertDialog(
+                onDismissRequest = { porBorrar = null },
+                title = { Text("¿Borrar «$nombreBorrar»?") },
+                confirmButton = {
+                    TextButton({
+                        guardados.removeAll { it.first == nombreBorrar }
+                        PresetsEq.guardar(prefs, guardados.toList())
+                        if (presetElegido == nombreBorrar) {
+                            presetElegido = "A mano"
+                            prefs.edit().putString("eq_preset_nombre", "A mano").apply()
+                        }
+                        porBorrar = null
+                    }, Modifier.heightIn(min = 56.dp)) { Text("Borrar", fontSize = 18.sp) }
+                },
+                dismissButton = { TextButton({ porBorrar = null }, Modifier.heightIn(min = 56.dp)) { Text("Cancelar", fontSize = 18.sp) } },
+            )
+        }
+
         // Sin scroll general: así arrastrar una perilla nunca mueve la pantalla
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(14.dp)) {
             if (maxWidth > maxHeight) {
@@ -220,6 +315,28 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Igual que OpcionRetro pero además responde a mantener apretado. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChipPropio(texto: String, elegida: Boolean, onClick: () -> Unit, onLarga: () -> Unit) {
+    val forma = RoundedCornerShape(5.dp)
+    Row(
+        Modifier.heightIn(min = 56.dp).clip(forma)
+            .background(if (elegida) Retro.boton else Retro.botonOscuro)
+            .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, forma)
+            .combinedClickable(onClick = onClick, onLongClick = onLarga)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Luz(elegida)
+        Text(
+            texto, color = Color.White, fontSize = 17.sp, fontWeight = if (elegida) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

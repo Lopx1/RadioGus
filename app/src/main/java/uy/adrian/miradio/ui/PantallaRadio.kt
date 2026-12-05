@@ -85,6 +85,7 @@ import uy.adrian.miradio.audio.Reproductor
 import uy.adrian.miradio.audio.SonidoSintonia
 import uy.adrian.miradio.audio.Vibracion
 import uy.adrian.miradio.data.Banda
+import uy.adrian.miradio.data.Consumo
 import uy.adrian.miradio.data.Emisora
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Red
@@ -762,6 +763,7 @@ private fun Visor(
     escalaTexto: Float,
 ) {
     val hora by horaActual()
+    val gastoMucho by Consumo.pasoElTope.collectAsState()
     BoxWithConstraints(
         Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
@@ -877,6 +879,42 @@ private fun Visor(
                 }
             }
         }
+        // Muchos datos móviles gastados este mes: iconito abajo a la izquierda (no tapa número ni reloj)
+        if (gastoMucho) {
+            DatosGastados(Modifier.align(Alignment.BottomStart).size((t * 0.26f).coerceIn(12f, 24f).dp))
+        }
+    }
+}
+
+/** Flecha hacia abajo con un rayito, en rojo. Solo aviso: no se toca. */
+@Composable
+private fun DatosGastados(modifier: Modifier) {
+    val rojo = Color(0xFFE53935)
+    Canvas(modifier.semantics { contentDescription = "Se gastaron muchos datos este mes" }) {
+        val w = size.width
+        val h = size.height
+        val trazo = w * 0.13f
+        // Flecha (lado izquierdo)
+        val cx = w * 0.32f
+        drawLine(rojo, Offset(cx, h * 0.08f), Offset(cx, h * 0.80f), strokeWidth = trazo)
+        val punta = androidx.compose.ui.graphics.Path().apply {
+            moveTo(cx - w * 0.28f, h * 0.55f)
+            lineTo(cx + w * 0.28f, h * 0.55f)
+            lineTo(cx, h * 0.95f)
+            close()
+        }
+        drawPath(punta, rojo)
+        // Rayito (lado derecho)
+        val rayo = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.86f, h * 0.05f)
+            lineTo(w * 0.62f, h * 0.50f)
+            lineTo(w * 0.78f, h * 0.50f)
+            lineTo(w * 0.66f, h * 0.92f)
+            lineTo(w * 0.98f, h * 0.40f)
+            lineTo(w * 0.82f, h * 0.40f)
+            close()
+        }
+        drawPath(rayo, rojo)
     }
 }
 

@@ -190,6 +190,38 @@ object Repositorio {
         }
     }
 
+    /**
+     * Radios de Uruguay o Argentina cargadas aparte, para las categorías y la búsqueda de Emisoras
+     * cuando el país elegido no las incluye. No van al dial (que sigue con [emisoras]).
+     */
+    val extra = MutableStateFlow<Map<String, List<Emisora>>>(emptyMap())
+    /** Códigos ("UY", "AR") que se están cargando para [extra]. */
+    val cargandoExtra = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Carga en segundo plano las radios de [codigo] ("UY" o "AR") en [extra], con la caché de siempre. */
+    fun cargarExtra(codigo: String) {
+        if (extra.value.containsKey(codigo) || codigo in cargandoExtra.value) return
+        cargandoExtra.value = cargandoExtra.value + codigo
+        scope.launch {
+            try {
+                val lista = withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (codigo == "UY") {
+                            val online = runCatching { rb.emisorasDePais("UY", false) }.getOrElse { emptyList() }
+                            Combinar.uruguay(Catalogo.cargar(app, false), online)
+                        } else {
+                            Combinar.otroPais(rb.emisorasDePais(codigo, false), codigo)
+                        }
+                    }.getOrNull()
+                }
+                // Si falló no se guarda nada: la próxima vez que se abra la grilla se reintenta
+                if (lista != null) extra.value = extra.value + (codigo to lista)
+            } finally {
+                cargandoExtra.value = cargandoExtra.value - codigo
+            }
+        }
+    }
+
     fun registrarClic(uuid: String) {
         scope.launch(Dispatchers.IO) { rb.registrarClic(uuid) }
     }

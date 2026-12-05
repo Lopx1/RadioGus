@@ -68,4 +68,6 @@ dependencies {
     implementation("com.google.guava:guava:33.3.1-android")
 
     testImplementation("junit:junit:4.13.2")
+    // org.json de verdad para los tests en la PC (el de Android es un esqueleto vacío)
+    testImplementation("org.json:json:20240303")
 }

@@ -2,6 +2,7 @@ package uy.adrian.miradio
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
@@ -31,6 +32,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Salud
 import uy.adrian.miradio.data.Actualizador
+import uy.adrian.miradio.data.Compartir
+import uy.adrian.miradio.data.Consumo
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
@@ -46,6 +49,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import uy.adrian.miradio.audio.Reproductor
 import uy.adrian.miradio.audio.SonidoSintonia
 import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.ui.DialogoUsarArchivo
 import uy.adrian.miradio.ui.EfectosDeAuto
 import uy.adrian.miradio.ui.EstadoAudio
 import uy.adrian.miradio.ui.PantallaAjustes
@@ -84,6 +88,7 @@ class MainActivity : ComponentActivity() {
         uy.adrian.miradio.ui.DisenoStore.cargar(uy.adrian.miradio.data.Prefs.of(this))
         volumeControlStream = AudioManager.STREAM_MUSIC
         revisarRadiosConLaAppALaVista()
+        if (savedInstanceState == null) recibirArchivo(intent)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -141,6 +146,8 @@ class MainActivity : ComponentActivity() {
                 }
                 // Pantalla prendida y modo noche (según Ajustes); la capa no toma toques
                 EfectosDeAuto(audio.quiereSonar)
+                // "¿Usar el diseño y las favoritas de este archivo?" (WhatsApp o Ajustes)
+                DialogoUsarArchivo()
                 }
             }
         }
@@ -168,8 +175,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recibirArchivo(intent)
+    }
+
+    /** Archivo de radio que llegó desde AbrirArchivoActivity: queda esperando el "¿Usar…?". */
+    private fun recibirArchivo(i: Intent?) {
+        val texto = i?.getStringExtra(Compartir.EXTRA_TEXTO) ?: return
+        i.removeExtra(Compartir.EXTRA_TEXTO)
+        Compartir.leer(texto)?.let { Compartir.pendiente.value = it }
+    }
+
     override fun onStart() {
         super.onStart()
+        runCatching { Consumo.muestrear(this) }
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val f = MediaController.Builder(this, token).buildAsync()
         futuro = f
@@ -186,6 +207,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // Si se va al fondo en medio de un arrastre, la estática se apaga y la radio vuelve a su volumen
         SonidoSintonia.callar()
+        runCatching { Consumo.muestrear(this) }
         controller?.removeListener(escucha)
         controller = null
         futuro?.let { MediaController.releaseFuture(it) }

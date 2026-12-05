@@ -60,6 +60,7 @@ import uy.adrian.miradio.data.Categoria
 import uy.adrian.miradio.data.EstadoRadio
 import uy.adrian.miradio.data.Generos
 import uy.adrian.miradio.data.Salud
+import androidx.compose.ui.platform.LocalConfiguration
 import java.util.Locale
 
 private val ESPANOL = Locale("es", "UY")
@@ -85,6 +86,8 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     val cargando by Repositorio.cargando.collectAsState()
     val aviso by Repositorio.aviso.collectAsState()
     val salud by Salud.estado.collectAsState()
+    val extra by Repositorio.extra.collectAsState()
+    val cargandoExtra by Repositorio.cargandoExtra.collectAsState()
 
     // null = la grilla de categorías
     var categoria by remember { mutableStateOf<Categoria?>(null) }
@@ -92,8 +95,21 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     var elegirPais by remember { mutableStateOf(false) }
 
     // Todo lo cargado, en el orden del dial (FM, AM, WEB); más favoritas e historial que no estén en la lista
-    val ordenadas = remember(todas) {
-        (Repositorio.deBanda(Banda.FM, todas) + Repositorio.deBanda(Banda.AM, todas) + Repositorio.deBanda(Banda.WEB, todas))
+    // Uruguay y Argentina siempre se ven en Emisoras: si el país elegido no las trae, se cargan aparte
+    // (solo para esta pantalla y la búsqueda; el dial sigue con el país elegido)
+    val faltan = remember(pais.codigo) {
+        when (pais.codigo) {
+            Repositorio.UY_AR -> emptyList()
+            "UY" -> listOf("AR")
+            "AR" -> listOf("UY")
+            else -> listOf("UY", "AR")
+        }
+    }
+    // Al abrir la grilla y al tocar Uruguay o Argentina (si antes falló, se reintenta)
+    LaunchedEffect(faltan, categoria) { faltan.forEach { Repositorio.cargarExtra(it) } }
+    val sumadas = remember(todas, extra, faltan) { todas + faltan.flatMap { extra[it].orEmpty() } }
+    val ordenadas = remember(sumadas) {
+        (Repositorio.deBanda(Banda.FM, sumadas) + Repositorio.deBanda(Banda.AM, sumadas) + Repositorio.deBanda(Banda.WEB, sumadas))
             .distinctBy { it.id }
     }
     val porCategoria = remember(ordenadas, favoritos, historial) {
@@ -145,11 +161,13 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
         )
     }
 
+    // Acostado: lo de arriba va en una sola fila para que la lista tenga lugar
+    val acostado = LocalConfiguration.current.screenWidthDp > 600
     Column(Modifier.fillMaxSize().background(Retro.fondo)) {
         BarraArriba(if (busqueda.isBlank()) categoria?.titulo ?: "Emisoras" else "Buscar", volver)
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val ancho = maxWidth > 600.dp
+            val ancho = acostado
             val filaPais: @Composable (Modifier) -> Unit = { mod ->
                 Row(
                     mod.heightIn(min = 56.dp).clip(RoundedCornerShape(6.dp)).background(Retro.panel)
@@ -167,11 +185,13 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
             if (ancho) {
                 // Acostado: todo en una sola fila, así la lista tiene más lugar
                 Row(
-                    Modifier.fillMaxWidth().padding(10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    filaPais(Modifier.width(260.dp))
+                    // El nombre de la categoría ya está en la barra de arriba
+                    if (categoria != null && busqueda.isBlank()) BotonCategorias { categoria = null }
+                    filaPais(Modifier.width(230.dp))
                     CampoRetro(busqueda, { busqueda = it }, "Buscar nombre, ciudad o frecuencia", Modifier.weight(1f))
                 }
             } else {
@@ -203,13 +223,17 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                 if (aviso != null && todas.isEmpty()) Vacio(aviso!!, reintentar = true)
                 GrillaCategorias(
                     cantidades = porCategoria.mapValues { it.value.size },
+                    cargandoCat = buildSet {
+                        if ("UY" in cargandoExtra && "UY" in faltan) add(Categoria.URUGUAY)
+                        if ("AR" in cargandoExtra && "AR" in faltan) add(Categoria.ARGENTINA)
+                    },
                     onElegir = { categoria = it },
                     modifier = Modifier.weight(1f),
                 )
             }
 
             else -> {
-                VolverACategorias(cat) { categoria = null }
+                if (!acostado) VolverACategorias(cat) { categoria = null }
                 val lista = porCategoria[cat].orEmpty()
                 when {
                     cat == Categoria.FAVORITAS && lista.isNotEmpty() ->
@@ -219,7 +243,8 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                             Categoria.FAVORITAS -> "Todavía no hay favoritas. Tocá la estrella de una radio para guardarla."
                             Categoria.HISTORIAL -> "Todavía no sonó ninguna radio."
                             Categoria.URUGUAY, Categoria.ARGENTINA ->
-                                "No hay radios de ${cat.titulo} cargadas. Cambiá el país a \"Uruguay y Argentina\"."
+                                if (cargandoExtra.isNotEmpty()) "Cargando radios de ${cat.titulo}…"
+                                else "No se pudo bajar la lista de radios de ${cat.titulo}. ¿Hay internet?"
                             else -> aviso ?: "No hay radios de ${cat.titulo} en la lista."
                         },
                         reintentar = aviso != null && cat !in setOf(Categoria.FAVORITAS, Categoria.HISTORIAL),
@@ -259,7 +284,7 @@ private fun Vacio(texto: String, reintentar: Boolean = false) {
 
 /** Botones grandes de categoría: acostado entran todos en dos filas. */
 @Composable
-private fun GrillaCategorias(cantidades: Map<Categoria, Int>, onElegir: (Categoria) -> Unit, modifier: Modifier = Modifier) {
+private fun GrillaCategorias(cantidades: Map<Categoria, Int>, cargandoCat: Set<Categoria>, onElegir: (Categoria) -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columnas = (maxWidth / 125.dp).toInt().coerceIn(2, 6)
         Column(
@@ -281,7 +306,7 @@ private fun GrillaCategorias(cantidades: Map<Categoria, Int>, onElegir: (Categor
                         ) {
                             Text(c.titulo, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (n == 1) "1 radio" else "$n radios", color = Retro.textoSuave, fontSize = 14.sp, maxLines = 1)
+                            Text(if (c in cargandoCat && n == 0) "Cargando…" else if (n == 1) "1 radio" else "$n radios", color = Retro.textoSuave, fontSize = 14.sp, maxLines = 1)
                         }
                     }
                     // Completa la última fila para que los botones no se estiren
@@ -300,17 +325,23 @@ private fun VolverACategorias(cat: Categoria, onVolver: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(5.dp)).background(Retro.botonOscuro)
-                .clickable(onClick = onVolver).padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Retro.texto)
-            Spacer(Modifier.width(8.dp))
-            Text("Categorías", color = Color.White, fontSize = 17.sp)
-        }
+        BotonCategorias(onVolver)
         Text(cat.titulo, color = Retro.linea, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+}
+
+/** Botón grande "← Categorías" para volver a la grilla. */
+@Composable
+private fun BotonCategorias(onVolver: () -> Unit) {
+    Row(
+        Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(5.dp)).background(Retro.botonOscuro)
+            .clickable(onClick = onVolver).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Retro.texto)
+        Spacer(Modifier.width(8.dp))
+        Text("Categorías", color = Color.White, fontSize = 17.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -332,9 +363,11 @@ private fun ListaFavoritas(
         onSoltar = { desde, hasta -> Repositorio.mover(desde, hasta) },
     )
     Column(modifier) {
-        NotaChica(
+        // Una sola línea chica, para no comerle lugar a la lista
+        Text(
             "Mantené apretada una radio y arrastrala para cambiar el orden. El número es su memoria.",
-            Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            color = Retro.textoSuave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
         )
         LazyColumn(Modifier.weight(1f).arrastrable(arrastre), state = estadoLista) {
             itemsIndexed(orden, key = { _, e -> e.id }) { i, e ->
@@ -399,19 +432,22 @@ private fun FilaEmisora(
         }
         // La frecuencia en segmentos, como en el visor
         Box(
-            Modifier.width(104.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(5.dp)).background(Retro.visor)
+            Modifier.width(122.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(5.dp)).background(Retro.visor)
                 .border(1.5.dp, if (sonando) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             val color = if (e.tieneSenal) Retro.digito else Retro.sinSenal
             if (e.banda == Banda.WEB) {
-                Text("WEB", color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("WEB", color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             } else {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(e.frecuenciaTexto(), fontFamily = Segmentos, color = color, fontSize = 22.sp, maxLines = 1)
+                    // Entra "108.9 FM" y "1600 AM" sin partir la unidad
+                    Text(e.frecuenciaTexto(), fontFamily = Segmentos, color = color, fontSize = 20.sp,
+                        maxLines = 1, softWrap = false)
                     Spacer(Modifier.width(3.dp))
-                    Text(e.banda.name, color = color, fontSize = 11.sp, modifier = Modifier.padding(bottom = 2.dp))
+                    Text(e.banda.name, color = color, fontSize = 11.sp, maxLines = 1, softWrap = false,
+                        modifier = Modifier.padding(bottom = 2.dp))
                 }
             }
         }

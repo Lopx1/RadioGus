@@ -83,21 +83,28 @@ class EstadoArrastre internal constructor(
         }
     }
 
-    /** Píxeles por cuadro que se corre la lista sola cuando la fila levantada llega a un borde. */
-    internal fun velocidadBorde(): Float {
-        val actual = infoArrastrado ?: return 0f
+    /**
+     * Cuánto se mete la fila levantada en la zona de un borde: de 0 (nada) a 1 (del todo);
+     * positivo abajo, negativo arriba. Junto con el alto de la fila, para calcular la velocidad.
+     */
+    internal fun enBorde(): Pair<Float, Int> {
+        val actual = infoArrastrado ?: return 0f to 0
         val arriba = actual.offset + desplazamiento
         val abajo = arriba + actual.size
         val inicio = lista.layoutInfo.viewportStartOffset
         val fin = lista.layoutInfo.viewportEndOffset
         val zona = actual.size / 2f
-        return when {
-            abajo > fin - zona && lista.canScrollForward -> ((abajo - (fin - zona)) / zona).coerceIn(0f, 1f) * 18f + 4f
-            arriba < inicio + zona && lista.canScrollBackward -> -(((inicio + zona) - arriba) / zona).coerceIn(0f, 1f) * 18f - 4f
+        val cuanto = when {
+            abajo > fin - zona && lista.canScrollForward -> ((abajo - (fin - zona)) / zona).coerceIn(0f, 1f)
+            arriba < inicio + zona && lista.canScrollBackward -> -(((inicio + zona) - arriba) / zona).coerceIn(0f, 1f)
             else -> 0f
         }
+        return cuanto to actual.size
     }
 }
+
+private const val ESPERA_BORDE_MS = 400L
+private const val MS_POR_FILA = 500f
 
 @Composable
 fun rememberEstadoArrastre(
@@ -108,14 +115,28 @@ fun rememberEstadoArrastre(
     val mover by rememberUpdatedState(onMover)
     val soltar by rememberUpdatedState(onSoltar)
     val estado = remember(lista) { EstadoArrastre(lista, { a, b -> mover(a, b) }, { a, b -> soltar(a, b) }) }
-    // Mientras haya una fila levantada, cada cuadro mira si está en un borde y corre la lista
+    // Mientras haya una fila levantada, cada cuadro mira si está en un borde. Si se queda ahí más de
+    // ESPERA_BORDE_MS, la lista se corre despacio: como mucho una fila cada MS_POR_FILA.
     LaunchedEffect(estado) {
         snapshotFlow { estado.indiceArrastrado != null }.collectLatest { arrastrando ->
+            var enBordeDesde = -1L
+            var anterior = -1L
             while (arrastrando) {
-                withFrameMillis { }
-                val v = estado.velocidadBorde()
-                if (v != 0f) {
-                    lista.scrollBy(v)
+                val ahora = withFrameMillis { it }
+                val dt = if (anterior < 0) 0L else (ahora - anterior).coerceAtMost(100L)
+                anterior = ahora
+                val (cuanto, alto) = estado.enBorde()
+                if (cuanto == 0f) {
+                    enBordeDesde = -1L
+                    continue
+                }
+                if (enBordeDesde < 0) enBordeDesde = ahora
+                if (ahora - enBordeDesde < ESPERA_BORDE_MS) continue
+                // Proporcional a cuánto se mete en el borde, con un mínimo para que se note
+                val fraccion = maxOf(kotlin.math.abs(cuanto), 0.25f) * kotlin.math.sign(cuanto)
+                val px = fraccion * alto * dt / MS_POR_FILA
+                if (px != 0f) {
+                    lista.scrollBy(px)
                     estado.arrastrar(0f)
                 }
             }

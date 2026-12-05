@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -24,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -37,21 +39,31 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import uy.adrian.miradio.BuildConfig
 import uy.adrian.miradio.audio.RadioFmTelefono
 import uy.adrian.miradio.audio.Reproductor
 import uy.adrian.miradio.data.Actualizador
 import uy.adrian.miradio.data.Calidad
+import uy.adrian.miradio.data.Compartir
+import uy.adrian.miradio.data.Consumo
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Repositorio
 import java.text.DateFormat
 import java.util.Date
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
+    // Al usar un archivo de radio cambian las opciones guardadas: se vuelven a leer
+    key(Compartir.version.intValue) { ContenidoAjustes(player, onVolver) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Prefs.of(context) }
     val calidad by Repositorio.calidad.collectAsState()
@@ -82,7 +94,25 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
     }
     val temporizadorActivo = apagarEn > ahora
 
+    // Datos del mes: se vuelven a contar mientras se mira
+    val medidosMes by Consumo.medidosMes.collectAsState()
+    val totalMes by Consumo.totalMes.collectAsState()
+    var avisoMb by remember { mutableIntStateOf(Consumo.avisoMb(prefs)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { Consumo.muestrear(context) }
+            delay(5_000)
+        }
+    }
+
     val scope = rememberCoroutineScope()
+    val abrirArchivo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val paquete = withContext(Dispatchers.IO) { Compartir.leerTexto(context, uri)?.let { Compartir.leer(it) } }
+            if (paquete == null) Toast.makeText(context, "Este archivo no es de Mi Radio", Toast.LENGTH_LONG).show()
+            else Compartir.pendiente.value = paquete
+        }
+    }
     var estadoActualizacion by remember { mutableStateOf<EstadoActualizacion>(EstadoActualizacion.Reposo) }
 
     Column(Modifier.fillMaxSize().background(Retro.fondo)) {
@@ -121,6 +151,33 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                 }
             }
             NotaChica("Si ponés pausa más de 30 segundos, la radio corta la conexión para no gastar datos.")
+
+            Espacio()
+            TituloSeccion("DATOS")
+            Text(
+                "Este mes: ${Consumo.texto(medidosMes)} con datos móviles · ${Consumo.texto(totalMes)} en total",
+                color = Retro.texto, fontSize = 18.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("Avisar a partir de", color = Retro.texto, fontSize = 16.sp)
+            FlowRow(
+                Modifier.padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Consumo.OPCIONES_AVISO_MB.forEach { mb ->
+                    val titulo = when {
+                        mb == 0 -> "Nunca"
+                        mb >= 1024 -> "${mb / 1024} GB"
+                        else -> "$mb MB"
+                    }
+                    OpcionRetro(titulo, Modifier.heightIn(min = 56.dp), elegida = avisoMb == mb) {
+                        avisoMb = mb
+                        prefs.edit().putInt(Prefs.CONSUMO_AVISO_MB, mb).apply()
+                        Consumo.refrescar(context)
+                    }
+                }
+            }
+            NotaChica("Cuenta solo lo que gasta esta app. Si pasa del tope con datos móviles, aparece una flechita roja en el visor.")
 
             Espacio()
             TituloSeccion("SINTONÍA")
@@ -232,6 +289,25 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                 OpcionRetro("Volver a como venía", conLuz = false) { confirmarReinicio = true }
             }
             NotaChica("En \"Acomodar\" arrastrás cada parte para moverla y la estirás desde las esquinas. Tocá Listo para terminar.")
+
+            Espacio()
+            TituloSeccion("COMPARTIR")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OpcionRetro(
+                    "Mandar mi radio", Modifier.fillMaxWidth().heightIn(min = 56.dp), conLuz = false,
+                    detalle = "Diseño, favoritas y ajustes en un archivo para WhatsApp",
+                ) {
+                    runCatching { context.startActivity(Compartir.intentMandar(context)) }.onFailure {
+                        Toast.makeText(context, "No se pudo armar el archivo.", Toast.LENGTH_LONG).show()
+                    }
+                }
+                OpcionRetro(
+                    "Abrir un archivo de radio", Modifier.fillMaxWidth().heightIn(min = 56.dp), conLuz = false,
+                ) {
+                    runCatching { abrirArchivo.launch(arrayOf("*/*")) }
+                }
+            }
+            NotaChica("En el otro teléfono, tocá el archivo en WhatsApp y elegí Mi Radio para abrirlo.")
 
             Espacio()
             TituloSeccion("RADIO FM DEL TELÉFONO (SIN INTERNET)")
@@ -348,4 +424,29 @@ private sealed interface EstadoActualizacion {
 @Composable
 private fun Espacio() {
     Spacer(Modifier.fillMaxWidth().height(26.dp))
+}
+
+/** El cartel grande "¿Usar el diseño y las favoritas de este archivo?". Va encima de todo (MainActivity). */
+@Composable
+fun DialogoUsarArchivo() {
+    val context = LocalContext.current
+    val paquete = Compartir.pendiente.value ?: return
+    val cerrar = { Compartir.pendiente.value = null }
+    AlertDialog(
+        onDismissRequest = cerrar,
+        title = { Text("Archivo de Mi Radio", fontSize = 24.sp) },
+        text = {
+            Text("¿Usar el diseño y las favoritas de este archivo? Se reemplazan los de ahora.", fontSize = 22.sp, lineHeight = 28.sp)
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                Compartir.aplicar(context, paquete)
+                cerrar()
+                Toast.makeText(context, "Listo", Toast.LENGTH_SHORT).show()
+            }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Usar", fontSize = 22.sp) }
+        },
+        dismissButton = {
+            TextButton(onClick = cerrar, modifier = Modifier.heightIn(min = 56.dp)) { Text("Cancelar", fontSize = 22.sp) }
+        },
+    )
 }

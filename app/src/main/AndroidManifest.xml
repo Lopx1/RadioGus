@@ -47,6 +47,48 @@
             </intent-filter>
         </activity>
 
+        <!-- Abrir un archivo de radio (.radiogus) tocándolo en WhatsApp u otra app: lo lee y se lo pasa a MainActivity -->
+        <activity
+            android:name=".AbrirArchivoActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <!-- Por tipo: WhatsApp suele mandarlo como octet-stream (también json o texto) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
+            <!-- Por nombre: ".radiogus" (variantes porque pathPattern no deja pasar puntos antes) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.radiogus" />
+                <data android:pathPattern=".*\\..*\\.radiogus" />
+                <data android:pathPattern=".*\\..*\\..*\\.radiogus" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.radiogus" />
+            </intent-filter>
+            <!-- Archivos sin tipo (file://...radiogus) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.radiogus" />
+                <data android:pathPattern=".*\\..*\\.radiogus" />
+                <data android:pathPattern=".*\\..*\\..*\\.radiogus" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.radiogus" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".PlaybackService"
             android:exported="true"

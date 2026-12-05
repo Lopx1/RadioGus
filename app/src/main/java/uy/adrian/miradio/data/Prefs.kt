@@ -48,6 +48,16 @@ object Prefs {
     const val SALUD = "salud"
     /** Revisar si las radios andan al abrir y cada 10 min con la app a la vista (de entrada, sí). */
     const val REVISAR_RADIOS = "revisar_radios"
+    /** Datos gastados por la app: mes de la cuenta ("aaaa-mm"). Lo maneja Consumo. */
+    const val CONSUMO_MES = "consumo_mes"
+    /** Última lectura de bytes (bajados + subidos) de la app; -1 = todavía no se leyó. */
+    const val CONSUMO_ULTIMA = "consumo_ultima"
+    /** Bytes gastados en el mes, en cualquier red. */
+    const val CONSUMO_TOTAL = "consumo_total"
+    /** Bytes gastados en el mes con red medida (datos móviles). */
+    const val CONSUMO_MEDIDOS = "consumo_medidos"
+    /** Avisar en el visor a partir de estos MB con datos móviles en el mes (de entrada 500; 0 = nunca). */
+    const val CONSUMO_AVISO_MB = "consumo_aviso_mb"
 
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)
