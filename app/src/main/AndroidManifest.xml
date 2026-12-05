@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Arrancar sola: saber que se conectó el Bluetooth del auto -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Arrancar sola con la app cerrada en Android 12+: pedir quedar fuera de la optimización de batería -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Apps de radio FM de fábrica que podemos abrir (Android 11+ pide declararlas) -->
     <queries>
@@ -50,6 +55,16 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- Arrancar sola al conectar el Bluetooth de audio (avisos que Android deja recibir con la app cerrada) -->
+        <receiver
+            android:name=".audio.ReceptorArranqueSolo"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Para pasarle al instalador del sistema el APK de la actualización -->
         <provider

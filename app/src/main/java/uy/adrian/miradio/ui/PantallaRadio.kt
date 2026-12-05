@@ -95,7 +95,6 @@ import kotlin.math.abs
 data class EstadoAudio(
     val quiereSonar: Boolean = false,
     val cargando: Boolean = false,
-    val sonando: String? = null,
     /** Se agotaron los reintentos: la radio no conecta. */
     val error: Boolean = false,
 )
@@ -123,6 +122,9 @@ fun PantallaRadio(
     val favoritos by Repositorio.favoritos.collectAsState()
     val aviso by Repositorio.aviso.collectAsState()
     val cargandoLista by Repositorio.cargando.collectAsState()
+    val senal by Repositorio.senal.collectAsState()
+    val sonandoAhora by Repositorio.sonandoAhora.collectAsState()
+    val reconectando by Repositorio.reconectando.collectAsState()
     val diseno by DisenoStore.estado
     // Acostado o parado: cada posición guarda sus propios lugares y tamaños
     val config = LocalConfiguration.current
@@ -180,6 +182,7 @@ fun PantallaRadio(
         actual == null -> aviso ?: "Mové el dial o elegí una radio"
         actual?.tieneSenal == false -> "Esta radio no transmite por internet"
         audio.error -> "No conecta · tocá la perilla para reintentar"
+        reconectando && audio.quiereSonar -> "Buscando señal…"
         audio.cargando && audio.quiereSonar -> "Conectando…"
         audio.quiereSonar -> buildString {
             append("● EN VIVO")
@@ -197,9 +200,13 @@ fun PantallaRadio(
                 banda = banda,
                 posicion = aguja,
                 indiceWeb = if (banda == Banda.WEB) aguja.toInt() + 1 else null,
-                sonando = if (arrastrando == null) audio.sonando else null,
+                sonando = if (arrastrando == null && audio.quiereSonar && !audio.error) sonandoAhora?.takeIf { it.isNotBlank() } else null,
                 estado = estado,
-                enVivo = arrastrando == null && audio.quiereSonar && !audio.cargando && !audio.error,
+                enVivo = arrastrando == null && audio.quiereSonar && !audio.cargando && !audio.error && !reconectando,
+                // Las rayitas de señal, solo en radios de internet que están sonando
+                senal = if (arrastrando == null && audio.quiereSonar && !audio.cargando && !audio.error && !reconectando &&
+                    actual?.tieneSenal == true
+                ) senal.coerceIn(0, 4) else null,
                 error = arrastrando == null && audio.error,
                 escalaNumero = diseno.letra(Letra.VISOR_NUMERO, acostado),
                 escalaTexto = diseno.letra(Letra.VISOR_TEXTO, acostado),
@@ -707,10 +714,13 @@ private fun Visor(
     sonando: String?,
     estado: String,
     enVivo: Boolean,
+    /** Rayitas encendidas (0..4), o null si no corresponde mostrarlas. */
+    senal: Int?,
     error: Boolean,
     escalaNumero: Float,
     escalaTexto: Float,
 ) {
+    val hora by horaActual()
     BoxWithConstraints(
         Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
@@ -722,14 +732,24 @@ private fun Visor(
             Banda.WEB -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
         }
         val anchoDigitos = if (banda == Banda.WEB) 3.2f else 4.3f
+        // Con la línea de "qué suena" hay una fila más: el número se achica un poco
         val base = minOf(maxHeight.value / 2.2f, maxWidth.value / (anchoDigitos + 0.9f))
         val d = base * escalaNumero   // tamaño del número grande
         val t = base * escalaTexto    // tamaño del texto de alrededor
+        // Reloj chico y tenue en la esquina de arriba a la derecha
+        Text(
+            String.format(Locale.US, "%02d:%02d", hora.hour, hora.minute),
+            fontFamily = Segmentos, color = Retro.digito.copy(alpha = 0.5f),
+            fontSize = tam(t * 0.2f), lineHeight = tam(t * 0.24f), maxLines = 1,
+            modifier = Modifier.align(Alignment.TopEnd),
+        )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 emisora?.nombre ?: "Mi Radio",
                 color = Retro.digito, fontSize = tam(t * 0.30f), fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.36f),
+                // Parejo a los dos lados para que el nombre no pase por debajo del reloj
+                modifier = Modifier.padding(horizontal = (t * 0.8f).dp),
             )
             Row(verticalAlignment = Alignment.Bottom) {
                 Box {
@@ -742,19 +762,52 @@ private fun Visor(
                 Spacer(Modifier.width(6.dp))
                 Text(unidad, color = Retro.digito, fontSize = tam(t * 0.22f), modifier = Modifier.padding(bottom = (d * 0.1f).dp))
             }
-            Text(
-                sonando?.takeIf { it.isNotBlank() }?.let { "♪ $it" }
-                    ?: emisora?.let { listOf(it.etiqueta(), it.ciudad).filter { s -> s.isNotBlank() }.joinToString(" · ") }
-                    ?: " ",
-                color = Retro.texto, fontSize = tam(t * 0.24f), maxLines = 1, lineHeight = tam(t * 0.29f),
-                modifier = Modifier.fillMaxWidth().basicMarquee(),
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                estado,
-                color = when { error -> Retro.acento; enVivo -> Retro.vivo; else -> Retro.textoSuave },
-                fontSize = tam(t * 0.24f), fontWeight = if (error) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.29f),
+            // Lo que suena ahora, si la radio lo manda, va en lugar de "frecuencia · ciudad"
+            // (la frecuencia ya está en el número grande): así el número nunca cambia de tamaño
+            if (sonando != null) {
+                Text(
+                    sonando,
+                    color = Retro.digito, fontSize = tam(t * 0.24f), maxLines = 1, softWrap = false,
+                    lineHeight = tam(t * 0.29f),
+                    modifier = Modifier.fillMaxWidth().basicMarquee(
+                        initialDelayMillis = 2_500, repeatDelayMillis = 2_500, velocity = 18.dp,
+                    ),
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                Text(
+                    emisora?.let { listOf(it.etiqueta(), it.ciudad).filter { s -> s.isNotBlank() }.joinToString(" · ") }
+                        ?: " ",
+                    color = Retro.texto, fontSize = tam(t * 0.24f), maxLines = 1, lineHeight = tam(t * 0.29f),
+                    modifier = Modifier.fillMaxWidth().basicMarquee(),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (senal != null) {
+                    RayitasDeSenal(senal, alto = (t * 0.22f).dp)
+                    Spacer(Modifier.width((t * 0.12f).dp))
+                }
+                Text(
+                    estado,
+                    color = when { error -> Retro.acento; enVivo -> Retro.vivo; else -> Retro.textoSuave },
+                    fontSize = tam(t * 0.24f), fontWeight = if (error) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.29f),
+                )
+            }
+        }
+    }
+}
+
+/** Cuatro rayitas crecientes, como la señal de un celu: se prenden tantas como diga `prendidas`. */
+@Composable
+private fun RayitasDeSenal(prendidas: Int, alto: Dp) {
+    Row(horizontalArrangement = Arrangement.spacedBy(alto * 0.14f), verticalAlignment = Alignment.Bottom) {
+        for (i in 1..4) {
+            Box(
+                Modifier.width(alto * 0.2f).height(alto * i / 4f)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(if (i <= prendidas) Retro.vivo else Retro.textoSuave.copy(alpha = 0.3f)),
             )
         }
     }

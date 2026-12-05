@@ -1,6 +1,8 @@
 package uy.adrian.miradio.ui
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +60,14 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
     var confirmarReinicio by remember { mutableStateOf(false) }
     var sonidoDial by remember { mutableStateOf(prefs.getBoolean(Prefs.SINTONIA_SONIDO, true)) }
     var vibrarDial by remember { mutableStateOf(prefs.getBoolean(Prefs.SINTONIA_VIBRAR, true)) }
+    var volumenParejo by remember { mutableStateOf(prefs.getBoolean(Prefs.VOLUMEN_PAREJO, true)) }
+    var noQuedarMuda by remember { mutableStateOf(prefs.getBoolean(Prefs.NO_QUEDAR_MUDA, true)) }
+    var arranqueSolo by remember { mutableStateOf(prefs.getBoolean(Prefs.ARRANQUE_SOLO, false)) }
+    var pantallaPrendida by remember { mutableStateOf(prefs.getBoolean(Prefs.PANTALLA_PRENDIDA, false)) }
+    var modoNoche by remember { mutableStateOf(prefs.getBoolean(Prefs.MODO_NOCHE, false)) }
+    var modoVoz by remember { mutableStateOf(prefs.getBoolean(Prefs.MODO_VOZ, false)) }
+    // Permisos que necesita "Arrancar sola" (Bluetooth cercano, etc.). La opción queda prendida aunque los rechace.
+    val pedirPermisos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     var apagarEn by remember { mutableLongStateOf(prefs.getLong(Prefs.APAGAR_EN, 0L)) }
     var minutosElegidos by remember { mutableIntStateOf(prefs.getInt("apagar_min", 0)) }
@@ -124,6 +134,61 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                 }
             }
             NotaChica("Al girar el dial suena estática bajita, como una radio de verdad, y el teléfono vibra apenas en cada radio.")
+
+            Espacio()
+            TituloSeccion("PARA EL AUTO")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OpcionRetro(
+                    "Volumen parejo entre radios", Modifier.fillMaxWidth(), elegida = volumenParejo,
+                    detalle = "Para que ninguna radio suene mucho más fuerte que otra.",
+                ) {
+                    volumenParejo = !volumenParejo
+                    prefs.edit().putBoolean(Prefs.VOLUMEN_PAREJO, volumenParejo).apply()
+                }
+                OpcionRetro(
+                    "No quedarse muda", Modifier.fillMaxWidth(), elegida = noQuedarMuda,
+                    detalle = "Si se corta la señal, suena una estática suave y reintenta sola.",
+                ) {
+                    noQuedarMuda = !noQuedarMuda
+                    prefs.edit().putBoolean(Prefs.NO_QUEDAR_MUDA, noQuedarMuda).apply()
+                }
+                OpcionRetro(
+                    "Arrancar sola en el auto", Modifier.fillMaxWidth(), elegida = arranqueSolo,
+                    detalle = "Empieza a sonar al conectar el Bluetooth del auto o el cargador.",
+                ) {
+                    arranqueSolo = !arranqueSolo
+                    prefs.edit().putBoolean(Prefs.ARRANQUE_SOLO, arranqueSolo).apply()
+                    if (arranqueSolo) {
+                        val permisos = uy.adrian.miradio.audio.permisosArranqueSolo()
+                        if (permisos.isNotEmpty()) pedirPermisos.launch(permisos)
+                        // Android 12+: sin esto no puede arrancar con la app cerrada
+                        uy.adrian.miradio.audio.pedidoBateriaArranqueSolo(context)?.let {
+                            runCatching { context.startActivity(it) }
+                        }
+                    }
+                }
+                OpcionRetro(
+                    "Pantalla siempre prendida", Modifier.fillMaxWidth(), elegida = pantallaPrendida,
+                    detalle = "Mientras suena la radio.",
+                ) {
+                    pantallaPrendida = !pantallaPrendida
+                    prefs.edit().putBoolean(Prefs.PANTALLA_PRENDIDA, pantallaPrendida).apply()
+                }
+                OpcionRetro(
+                    "Modo noche", Modifier.fillMaxWidth(), elegida = modoNoche,
+                    detalle = "De 20 a 7 h la pantalla se oscurece para no encandilar.",
+                ) {
+                    modoNoche = !modoNoche
+                    prefs.edit().putBoolean(Prefs.MODO_NOCHE, modoNoche).apply()
+                }
+                OpcionRetro(
+                    "Modo voz", Modifier.fillMaxWidth(), elegida = modoVoz,
+                    detalle = "Aclara las voces. Para programas hablados.",
+                ) {
+                    modoVoz = !modoVoz
+                    prefs.edit().putBoolean(Prefs.MODO_VOZ, modoVoz).apply()
+                }
+            }
 
             Espacio()
             TituloSeccion("CÓMO SE VE")

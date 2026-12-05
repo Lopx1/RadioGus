@@ -1,9 +1,11 @@
 package uy.adrian.miradio
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -11,21 +13,30 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import androidx.core.content.ContextCompat
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import uy.adrian.miradio.audio.ArranqueSolo
 import uy.adrian.miradio.audio.Ecualizador
+import uy.adrian.miradio.audio.ModoVoz
+import uy.adrian.miradio.audio.Nivelador
+import uy.adrian.miradio.audio.Reproductor
+import uy.adrian.miradio.audio.Transmision
 import uy.adrian.miradio.audio.VigiaVolumen
 import uy.adrian.miradio.data.Prefs
+import uy.adrian.miradio.data.Repositorio
 
 /**
  * El "motor" de la radio. Sigue sonando con la pantalla apagada, muestra la notificación
@@ -37,6 +48,10 @@ class PlaybackService : MediaSessionService() {
     companion object {
         const val EXTRA_ALTERNATIVAS = "alternativas"
         const val EXTRA_HLS = "hls"
+
+        /** true mientras la radio está puesta a sonar (lo mira el arranque solo para no pisarla). */
+        @Volatile var sonando = false
+            private set
     }
 
     private var session: MediaSession? = null
@@ -44,8 +59,17 @@ class PlaybackService : MediaSessionService() {
     private lateinit var prefs: SharedPreferences
     private var ecualizador: Ecualizador? = null
     private var vigiaVolumen: VigiaVolumen? = null
+    private var modoVoz: ModoVoz? = null
+    private var transmision: Transmision? = null
+    private val nivelador = Nivelador()
     private val handler = Handler(Looper.getMainLooper())
-    private var reintentos = 0
+
+    /** Cargador conectado: solo se registra con el servicio vivo (Android no lo avisa con la app cerrada). */
+    private val receptorCargador = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (i?.action == Intent.ACTION_POWER_CONNECTED) ArranqueSolo.arrancar(this@PlaybackService)
+        }
+    }
 
     /** Pausa larga = cortar la conexión. Así una pausa no sigue bajando datos. */
     private val cortarSiSigueEnPausa = Runnable {
@@ -62,6 +86,8 @@ class PlaybackService : MediaSessionService() {
         when (clave) {
             Prefs.EQ_ACTIVO, Prefs.EQ_NIVELES, Prefs.BASS -> ecualizador?.aplicar()
             Prefs.APAGAR_EN -> programarApagado()
+            Prefs.VOLUMEN_PAREJO -> nivelador.parejo = prefs.getBoolean(Prefs.VOLUMEN_PAREJO, true)
+            Prefs.MODO_VOZ -> modoVoz?.aplicar()
         }
     }
 
@@ -79,7 +105,20 @@ class PlaybackService : MediaSessionService() {
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(15_000)
 
-        player = ExoPlayer.Builder(this)
+        nivelador.parejo = prefs.getBoolean(Prefs.VOLUMEN_PAREJO, true)
+        // El nivelador de volumen va adentro de ExoPlayer, antes de los efectos de Android
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf(nivelador))
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+        }
+
+        player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(http))
             .setLoadControl(loadControl)
             .setAudioAttributes(
@@ -96,9 +135,11 @@ class PlaybackService : MediaSessionService() {
         val sesionAudio = Util.generateAudioSessionIdV21(this)
         player.setAudioSessionId(sesionAudio)
         ecualizador = Ecualizador(sesionAudio, prefs).also { it.aplicar() }
+        modoVoz = ModoVoz(sesionAudio, prefs).also { it.aplicar() }
 
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                sonando = playWhenReady && player.mediaItemCount > 0
                 handler.removeCallbacks(cortarSiSigueEnPausa)
                 if (!playWhenReady) {
                     handler.postDelayed(cortarSiSigueEnPausa, Config.CORTAR_PAUSA_MS)
@@ -107,12 +148,12 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) reintentos = 0
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                sonando = player.playWhenReady && player.mediaItemCount > 0
             }
-
-            override fun onPlayerError(error: PlaybackException) = probarOtraTransmision()
         })
+        // Calidad automática, señal, lo que suena y reconexión
+        transmision = Transmision(this, player, prefs, nivelador).also { it.arrancar() }
 
         val abrirApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -146,33 +187,40 @@ class PlaybackService : MediaSessionService() {
         programarApagado()
         // Volumen bajado a 0 mientras suena = pausa
         vigiaVolumen = VigiaVolumen(this, player).also { it.arrancar() }
+        ContextCompat.registerReceiver(
+            this, receptorCargador, IntentFilter(Intent.ACTION_POWER_CONNECTED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
-    /** Si una transmisión falla, prueba la siguiente de la misma radio; si no hay, reintenta. */
-    private fun probarOtraTransmision() {
-        val item = player.currentMediaItem ?: return
-        val extras = item.mediaMetadata.extras
-        val alternativas = extras?.getStringArrayList(EXTRA_ALTERNATIVAS) ?: arrayListOf()
-        if (alternativas.isNotEmpty()) {
-            val siguiente = alternativas.removeAt(0)
-            val nuevosExtras = Bundle(extras).apply { putStringArrayList(EXTRA_ALTERNATIVAS, alternativas) }
-            val nuevo = item.buildUpon()
-                .setUri(siguiente)
-                .setMimeType(if (siguiente.contains(".m3u8")) MimeTypes.APPLICATION_M3U8 else null)
-                .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(nuevosExtras).build())
-                .build()
-            player.setMediaItem(nuevo)
-            player.prepare()
-            player.play()
-        } else if (reintentos < 5) {
-            reintentos++
-            handler.postDelayed({
-                if (player.playWhenReady) {
-                    player.prepare()
-                    player.play()
-                }
-            }, 3_000L * reintentos)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ArranqueSolo.ACCION) arrancarSola()
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    /**
+     * Arranque solo (Bluetooth del auto o cargador): pone la última radio, pasa a primer plano
+     * con la notificación antes de pedir el audio (Android 15 lo exige) y entra con fundido largo.
+     */
+    private fun arrancarSola() {
+        val s = session
+        if (player.playWhenReady && player.mediaItemCount > 0) {
+            // Ya suena: igual hay que cumplir con el primer plano que pidió startForegroundService
+            s?.let { runCatching { onUpdateNotification(it, true) } }
+            return
         }
+        Repositorio.iniciar(this)
+        val ultima = Repositorio.actual.value ?: Prefs.leerUltima(prefs)
+        val item = ultima?.let { Reproductor.armarItem(this, it) }
+        if (item == null || s == null) {
+            stopSelf()
+            return
+        }
+        Nivelador.fundidoLargoPendiente = true
+        player.setMediaItem(item)
+        player.prepare()
+        runCatching { onUpdateNotification(s, true) }
+        player.play()
     }
 
     private fun programarApagado() {
@@ -192,10 +240,15 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         prefs.unregisterOnSharedPreferenceChangeListener(escuchaPrefs)
+        runCatching { unregisterReceiver(receptorCargador) }
+        transmision?.liberar()
+        transmision = null
+        sonando = false
         vigiaVolumen?.parar()
         vigiaVolumen = null
         handler.removeCallbacksAndMessages(null)
         ecualizador?.liberar()
+        modoVoz?.liberar()
         session?.run {
             player.release()
             release()

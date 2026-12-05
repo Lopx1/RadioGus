@@ -34,6 +34,10 @@ object SonidoSintonia {
     private const val NIVEL_ESPERA = NIVEL * 0.316f
     /** Volumen de la radio mientras suena la estática del arrastre. */
     private const val RADIO_AGACHADA = 0.2f
+    /** Unos -20 dB: la estática de fondo mientras se reconecta una radio que se cortó. */
+    private const val NIVEL_FONDO = NIVEL * 0.1f
+    private const val FONDO_ENTRA_MS = 2_000L
+    private const val FONDO_SALE_MS = 1_500L
     private const val ESPERA_MAXIMA_MS = 8_000L
     private const val SIN_USO_MS = 30_000L
 
@@ -64,6 +68,8 @@ object SonidoSintonia {
     @Volatile private var pcm: ShortArray? = null
     @Volatile private var tasa = 44_100
     @Volatile private var ganancia = 0f
+    /** Nivel al que vuelve la estática cuando no se está usando el dial (0, o el fondo de reconexión). */
+    @Volatile private var reposo = 0f
 
     /** Decodifica el audio de antemano (en otro hilo) para que el primer arrastre ya suene. */
     fun preparar(context: Context) {
@@ -89,7 +95,7 @@ object SonidoSintonia {
         val p = player
         if (!haciaRadio || p == null) {
             modo = Modo.QUIETO
-            mandar(null, 0f, 150)
+            mandar(null, reposo, 150)
             rampaVolumen(1f, 300)
             return
         }
@@ -114,6 +120,21 @@ object SonidoSintonia {
         mandar(context, NIVEL, 40, azar = true, rafagaMs = ms)
     }
 
+    /**
+     * Estática de fondo muy bajita mientras el servicio reconecta una radio que se cortó.
+     * Entra en ~2 s y sale en ~1,5 s, nunca de golpe. Si en ese momento se está usando el dial,
+     * el dial manda y al terminar la estática queda en este nivel de fondo.
+     */
+    fun fondo(context: Context, encendido: Boolean) {
+        val nivel = if (encendido) NIVEL_FONDO else 0f
+        if (reposo == nivel) return
+        reposo = nivel
+        if (modo == Modo.QUIETO || modo == Modo.RAFAGA) {
+            modo = Modo.QUIETO
+            if (encendido) mandar(context, nivel, FONDO_ENTRA_MS) else mandar(null, 0f, FONDO_SALE_MS)
+        }
+    }
+
     /** Si se está arrastrando (y la pantalla se va), se apaga como si se hubiera soltado sin radio. */
     fun cancelarArrastre() {
         if (modo == Modo.ARRASTRE) terminar(haciaRadio = false)
@@ -127,12 +148,14 @@ object SonidoSintonia {
         runCatching { player?.volume = 1f }
         modo = Modo.QUIETO
         player = null
-        mandar(null, 0f, 150)
+        mandar(null, reposo, 150)
     }
 
     /** Suelta el AudioTrack y el hilo (onDestroy). El audio decodificado queda en memoria. */
     fun liberar() {
         callar()
+        // Si está sonando el fondo de reconexión (lo maneja el servicio), el hilo sigue
+        if (reposo > 0f) return
         synchronized(lock) {
             salir = true
             activo = false
@@ -148,10 +171,10 @@ object SonidoSintonia {
         cortarEspera()
         modo = Modo.QUIETO
         if (conCruce) {
-            mandar(null, 0f, 600)
+            mandar(null, reposo, 600)
             rampaVolumen(1f, 600)
         } else {
-            mandar(null, 0f, 150)
+            mandar(null, reposo, 150)
             rampaVolumen(1f, 300)
         }
     }
@@ -257,8 +280,8 @@ object SonidoSintonia {
                     if (rafagaMuestras > 0) {
                         rafagaMuestras -= bloque.size
                         if (rafagaMuestras <= 0) {
-                            objetivo = 0f
-                            paso = (g / (rafagaSalidaMs * tasa / 1000)).coerceAtLeast(1e-6f)
+                            objetivo = reposo
+                            paso = (abs(g - reposo) / (rafagaSalidaMs * tasa / 1000)).coerceAtLeast(1e-6f)
                         }
                     }
                     obj = objetivo

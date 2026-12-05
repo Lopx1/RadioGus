@@ -23,6 +23,18 @@ object Reproductor {
             player?.stop()
             return
         }
+        val item = armarItem(context, e) ?: return
+        player?.run {
+            setMediaItem(item)
+            prepare()
+            play()
+        }
+        e.rbUuid?.let { Repositorio.registrarClic(it) }
+    }
+
+    /** El MediaItem de una radio (con sus transmisiones de repuesto), y la marca como la actual. */
+    fun armarItem(context: Context, e: Emisora): MediaItem? {
+        if (!e.tieneSenal) return null
         val streams = Repositorio.ordenarStreams(e, Red.esMedida(context))
         val principal = streams.first()
         Repositorio.marcarActual(e, principal)
@@ -44,26 +56,21 @@ object Reproductor {
             .setMediaUri(Uri.parse(principal.url))
             .setExtras(Bundle().apply { putBoolean(PlaybackService.EXTRA_HLS, principal.hls) })
             .build()
-        val item = MediaItem.Builder()
+        return MediaItem.Builder()
             .setMediaId(e.id)
             .setUri(principal.url)
             .apply { if (principal.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .setMediaMetadata(metadata)
             .setRequestMetadata(pedido)
             .build()
-
-        player?.run {
-            setMediaItem(item)
-            prepare()
-            play()
-        }
-        e.rbUuid?.let { Repositorio.registrarClic(it) }
     }
 
     fun playPausa(context: Context, player: Player?) {
         val p = player ?: return
         val actual = Repositorio.actual.value
         when {
+            // Si se está reconectando solo (estática de fondo), el botón es pausa: corta todo
+            Repositorio.reconectando.value && p.playWhenReady -> p.pause()
             // Si falló la conexión, volver a probar desde cero (con todas las transmisiones)
             p.playerError != null || p.mediaItemCount == 0 || p.currentMediaItem?.mediaId != actual?.id ->
                 actual?.let { tocar(context, p, it) }

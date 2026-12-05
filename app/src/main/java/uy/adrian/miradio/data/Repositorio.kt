@@ -29,6 +29,13 @@ object Repositorio {
     val calidad = MutableStateFlow(Calidad.AUTO)
     val paises = MutableStateFlow<List<Pais>>(emptyList())
 
+    /** Calidad de la señal online, de 0 (sin señal) a 4 (perfecta). La escribe el servicio de audio. */
+    val senal = MutableStateFlow(0)
+    /** Lo que está sonando según la radio (tema o programa), o null si no manda nada útil. */
+    val sonandoAhora = MutableStateFlow<String?>(null)
+    /** true mientras el servicio está reintentando por un corte (estática suave de fondo). */
+    val reconectando = MutableStateFlow(false)
+
     fun iniciar(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext

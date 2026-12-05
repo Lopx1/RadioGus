@@ -28,6 +28,18 @@ object Prefs {
     const val SINTONIA_SONIDO = "sintonia_sonido"
     /** Vibración cortita al pasar por una radio arrastrando el dial (de entrada, sí). */
     const val SINTONIA_VIBRAR = "sintonia_vibrar"
+    /** Volumen parejo entre radios (de entrada, sí). */
+    const val VOLUMEN_PAREJO = "volumen_parejo"
+    /** Si se corta la señal: estática suave y reintento solo (de entrada, sí). */
+    const val NO_QUEDAR_MUDA = "no_quedar_muda"
+    /** Modo voz: realza las voces (de entrada, no). */
+    const val MODO_VOZ = "modo_voz"
+    /** Arrancar sola al conectar el Bluetooth del auto o el cargador (de entrada, no). */
+    const val ARRANQUE_SOLO = "arranque_solo"
+    /** Pantalla siempre prendida mientras suena (de entrada, no). */
+    const val PANTALLA_PRENDIDA = "pantalla_prendida"
+    /** Modo noche: pantalla más oscura de noche (de entrada, no). */
+    const val MODO_NOCHE = "modo_noche"
 
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)

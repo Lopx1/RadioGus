@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -40,6 +39,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import uy.adrian.miradio.audio.Reproductor
 import uy.adrian.miradio.audio.SonidoSintonia
 import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.ui.EfectosDeAuto
 import uy.adrian.miradio.ui.EstadoAudio
 import uy.adrian.miradio.ui.PantallaAjustes
 import uy.adrian.miradio.ui.PantallaEcualizador
@@ -55,17 +55,12 @@ class MainActivity : ComponentActivity() {
 
     private val escucha = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = actualizar(player)
-        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-            controller?.let { actualizar(it) }
-        }
     }
 
     private fun actualizar(p: Player) {
         audio = EstadoAudio(
             quiereSonar = p.playWhenReady && p.playbackState != Player.STATE_IDLE,
             cargando = p.playbackState == Player.STATE_BUFFERING,
-            // El título que mandan algunas radios con la canción o el programa del momento
-            sonando = p.mediaMetadata.title?.toString(),
             error = p.playerError != null,
         )
     }
@@ -97,6 +92,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 BackHandler(enabled = pantalla != "radio") { pantalla = "radio" }
+                Box(Modifier.fillMaxSize()) {
                 // Android 15 dibuja detrás de las barras: dejamos el espacio
                 Box(Modifier.fillMaxSize().background(Retro.barra).safeDrawingPadding()) {
                 when (pantalla) {
@@ -128,6 +124,9 @@ class MainActivity : ComponentActivity() {
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
+                }
+                // Pantalla prendida y modo noche (según Ajustes); la capa no toma toques
+                EfectosDeAuto(audio.quiereSonar)
                 }
             }
         }
