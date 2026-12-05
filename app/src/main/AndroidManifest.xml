@@ -18,6 +18,11 @@
     <!-- Radio flotante: recuadro con la hora y lo que suena sobre Waze, Maps y otras apps -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Velocímetro del visor y volumen según la velocidad: GPS del teléfono (la ubicación no se guarda) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
     <!-- Apps de radio FM de fábrica que podemos abrir (Android 11+ pide declararlas) -->
     <queries>
         <package android:name="com.sec.android.app.fm" />
@@ -107,6 +112,12 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- Medir la velocidad con la app en el fondo (volumen según la velocidad) -->
+        <service
+            android:name=".audio.ServicioUbicacion"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- Arrancar sola al conectar el Bluetooth de audio (avisos que Android deja recibir con la app cerrada) -->
         <receiver

@@ -36,6 +36,8 @@ import uy.adrian.miradio.audio.FuenteYT
 import uy.adrian.miradio.audio.ModoVoz
 import uy.adrian.miradio.audio.Nivelador
 import uy.adrian.miradio.audio.Reproductor
+import uy.adrian.miradio.audio.ServicioUbicacion
+import uy.adrian.miradio.audio.VolumenPorVelocidad
 import uy.adrian.miradio.audio.Transmision
 import uy.adrian.miradio.data.Consumo
 import uy.adrian.miradio.data.Prefs
@@ -73,6 +75,9 @@ class PlaybackService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private var flotante: Flotante? = null
     private val scopeServicio = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var volumenPorVelocidad: VolumenPorVelocidad? = null
+    /** El servicio de ubicación (GPS con la app en el fondo) tendría que estar andando y todavía no arrancó. */
+    private var faltaUbicacion = false
 
     /** Cargador conectado: solo se registra con el servicio vivo (Android no lo avisa con la app cerrada). */
     private val receptorCargador = object : BroadcastReceiver() {
@@ -107,6 +112,7 @@ class PlaybackService : MediaSessionService() {
             Prefs.VOLUMEN_PAREJO -> nivelador.parejo = prefs.getBoolean(Prefs.VOLUMEN_PAREJO, true)
             Prefs.MODO_VOZ -> modoVoz?.aplicar()
             Prefs.FLOTANTE -> actualizarFlotante()
+            Prefs.VOLUMEN_VELOCIDAD -> volumenPorVelocidad?.actualizar(sonando)
         }
     }
 
@@ -209,6 +215,28 @@ class PlaybackService : MediaSessionService() {
         // Radio flotante sobre Waze/Maps: se muestra con la radio sonando y la app fuera de la vista
         flotante = Flotante(this, abrirApp)
         scopeServicio.launch { EstadoApp.aLaVista.collect { actualizarFlotante() } }
+
+        // Volumen según la velocidad: con la app en el fondo el GPS necesita el servicio de ubicación
+        volumenPorVelocidad = VolumenPorVelocidad(this, prefs).also { v ->
+            v.alCambiarActiva = { activa ->
+                if (activa) {
+                    faltaUbicacion = !ServicioUbicacion.arrancar(this)
+                } else {
+                    faltaUbicacion = false
+                    ServicioUbicacion.parar(this)
+                }
+            }
+        }
+        scopeServicio.launch {
+            EstadoApp.aLaVista.collect { vista ->
+                if (!vista) return@collect
+                // Al volver a la app: el permiso pudo haberse dado recién, y si el servicio no pudo arrancar se reintenta
+                volumenPorVelocidad?.actualizar(sonando)
+                if (faltaUbicacion && volumenPorVelocidad?.activa == true) {
+                    faltaUbicacion = !ServicioUbicacion.arrancar(this@PlaybackService)
+                }
+            }
+        }
         // El permiso "Mostrar sobre otras apps" se puede dar con la app ya en el fondo: avisar al instante
         runCatching {
             getSystemService(android.app.AppOpsManager::class.java).startWatchingMode(
@@ -263,6 +291,7 @@ class PlaybackService : MediaSessionService() {
     private fun alCambiarSonando() {
         if (sonando) VigiaVivos.arrancar("servicio") else VigiaVivos.detener("servicio")
         actualizarFlotante()
+        volumenPorVelocidad?.actualizar(sonando)
     }
 
     /** Muestra la flotante solo si suena, la app no está a la vista, está prendida en Ajustes y hay permiso. */
@@ -294,6 +323,8 @@ class PlaybackService : MediaSessionService() {
         runCatching { getSystemService(android.app.AppOpsManager::class.java).stopWatchingMode(escuchaPermiso) }
         flotante?.liberar()
         flotante = null
+        volumenPorVelocidad?.liberar()
+        volumenPorVelocidad = null
         VigiaVivos.detener("servicio")
         prefs.unregisterOnSharedPreferenceChangeListener(escuchaPrefs)
         runCatching { unregisterReceiver(receptorCargador) }

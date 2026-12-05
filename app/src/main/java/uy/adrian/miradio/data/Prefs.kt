@@ -67,6 +67,11 @@ object Prefs {
     const val FLOTANTE_X = "flotante_x"
     const val FLOTANTE_Y = "flotante_y"
 
+    /** El visor muestra la velocidad del auto (km/h, por GPS) en lugar de la frecuencia (de entrada, no). */
+    const val VISOR_VELOCIDAD = "visor_velocidad"
+    /** Volumen según la velocidad: sube un poco en ruta y baja al frenar (de entrada, no). */
+    const val VOLUMEN_VELOCIDAD = "volumen_velocidad"
+
     /** Canales de YouTube guardados (banda YT), en orden, mismo formato JSON que favoritos. */
     const val CANALES = "canales"
     /** Radios propias agregadas por enlace (banda WEB), mismo formato JSON que favoritos. */

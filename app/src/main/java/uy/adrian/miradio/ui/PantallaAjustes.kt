@@ -82,7 +82,7 @@ import java.util.Date
 private enum class Seccion(val titulo: String, val subtitulo: String) {
     DISENO("Diseño", "Pantalla, dial y colores"),
     SONIDO("Sonido", "Volumen, voces y dial"),
-    AUTO("En el auto", "Inicio, flotante y reconexión"),
+    AUTO("En el auto", "Inicio, flotante y velocidad"),
     DATOS("Datos", "Calidad y consumo"),
     RADIOS("Radios", "Lista, estado y radio FM"),
     OTROS("Otros", "Temporizador y compartir"),
@@ -125,6 +125,19 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
         val o = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) permisoFlotante = puedeFlotar(context) }
         ciclo.addObserver(o)
         onDispose { ciclo.removeObserver(o) }
+    }
+    // Volumen según la velocidad: necesita permiso de ubicación (se prende recién cuando lo dan)
+    var volumenVelocidad by remember {
+        mutableStateOf(prefs.getBoolean(Prefs.VOLUMEN_VELOCIDAD, false) && uy.adrian.miradio.audio.Velocidad.tienePermiso(context))
+    }
+    var explicarVelocidad by remember { mutableStateOf(false) }
+    val prenderVolumenVelocidad = {
+        volumenVelocidad = true
+        prefs.edit().putBoolean(Prefs.VOLUMEN_VELOCIDAD, true).apply()
+    }
+    val pedirUbicacion = rememberPedirUbicacion(onPermitido = prenderVolumenVelocidad)
+    if (explicarVelocidad) {
+        DialogoPermisoVelocidad(TEXTO_PERMISO_VOLUMEN, onContinuar = pedirUbicacion, onCerrar = { explicarVelocidad = false })
     }
     var revisarRadios by remember { mutableStateOf(prefs.getBoolean(Prefs.REVISAR_RADIOS, true)) }
     // Permisos que necesita "Arrancar sola" (Bluetooth cercano, etc.). La opción queda prendida aunque los rechace.
@@ -314,6 +327,20 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             flotante = !flotante
                             prefs.edit().putBoolean(Prefs.FLOTANTE, flotante).apply()
                             if (flotante && !permisoFlotante) pedirPermisoFlotante(context)
+                        }
+                    }
+                    Opcion(
+                        "Volumen según la velocidad",
+                        "Sube un poco el volumen en ruta y lo vuelve a bajar al frenar",
+                        volumenVelocidad,
+                    ) {
+                        if (volumenVelocidad) {
+                            volumenVelocidad = false
+                            prefs.edit().putBoolean(Prefs.VOLUMEN_VELOCIDAD, false).apply()
+                        } else if (uy.adrian.miradio.audio.Velocidad.tienePermiso(context)) {
+                            prenderVolumenVelocidad()
+                        } else {
+                            explicarVelocidad = true
                         }
                     }
                 }

@@ -88,6 +88,8 @@ import androidx.media3.common.Player
 import uy.adrian.miradio.audio.Reproductor
 import uy.adrian.miradio.audio.SonidoSintonia
 import uy.adrian.miradio.audio.Vibracion
+import uy.adrian.miradio.audio.Velocidad
+import uy.adrian.miradio.EstadoApp
 import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Consumo
 import uy.adrian.miradio.data.Emisora
@@ -160,6 +162,29 @@ fun PantallaRadio(
     }
     // Atrás sale del modo acomodar en vez de cerrar la app
     BackHandler(enabled = editando) { salirDeEdicion() }
+
+    // Velocímetro: tocar el visor alterna entre la frecuencia y los km/h (GPS solo a la vista y en km/h)
+    var visorVelocidad by remember { mutableStateOf(prefs.getBoolean(Prefs.VISOR_VELOCIDAD, false)) }
+    val kmh by Velocidad.kmh.collectAsState()
+    val aLaVista by EstadoApp.aLaVista.collectAsState()
+    DisposableEffect(aLaVista, visorVelocidad) {
+        if (aLaVista && visorVelocidad) Velocidad.usar(context, "visor") else Velocidad.soltar("visor")
+        onDispose { Velocidad.soltar("visor") }
+    }
+    val ponerVisorVelocidad: (Boolean) -> Unit = { si ->
+        visorVelocidad = si
+        prefs.edit().putBoolean(Prefs.VISOR_VELOCIDAD, si).apply()
+    }
+    var explicarVelocimetro by remember { mutableStateOf(false) }
+    val pedirUbicacion = rememberPedirUbicacion(onPermitido = { ponerVisorVelocidad(true) })
+    if (explicarVelocimetro) {
+        DialogoPermisoVelocidad(TEXTO_PERMISO_VISOR, onContinuar = pedirUbicacion, onCerrar = { explicarVelocimetro = false })
+    }
+    val tocarVisor: () -> Unit = {
+        if (visorVelocidad) ponerVisorVelocidad(false)
+        else if (Velocidad.tienePermiso(context)) ponerVisorVelocidad(true)
+        else explicarVelocimetro = true
+    }
 
     val deLaBanda = remember(todas, banda) { Repositorio.deBanda(banda, todas) }
 
@@ -264,6 +289,10 @@ fun PantallaRadio(
                 error = arrastrando == null && audio.error,
                 escalaNumero = diseno.letra(Letra.VISOR_NUMERO, acostado),
                 escalaTexto = diseno.letra(Letra.VISOR_TEXTO, acostado),
+                velocidad = visorVelocidad,
+                kmh = kmh,
+                // Acomodando el diseño el toque es para mover el bloque, no para alternar
+                onTocar = if (editando) null else tocarVisor,
             )
             Bloque.DIAL -> BoxWithConstraints(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(4.dp),
@@ -869,15 +898,31 @@ private fun Visor(
     error: Boolean,
     escalaNumero: Float,
     escalaTexto: Float,
+    /** El número grande muestra la velocidad en km/h en lugar de la frecuencia. */
+    velocidad: Boolean = false,
+    /** Velocidad del GPS, o null si no hay dato. */
+    kmh: Int? = null,
+    /** Tocar el visor (alterna frecuencia y velocidad); null = no se puede tocar (acomodando el diseño). */
+    onTocar: (() -> Unit)? = null,
 ) {
     val hora by horaActual()
     val gastoMucho by Consumo.pasoElTope.collectAsState()
+    val tocable = if (onTocar != null) {
+        Modifier.clickable(
+            onClickLabel = if (velocidad) "Tocar para ver la frecuencia" else "Tocar para ver la velocidad",
+            onClick = onTocar,
+        )
+    } else Modifier
     BoxWithConstraints(
-        Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).then(tocable).background(Retro.visor)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         // Todo se calcula según el lugar que tenga el visor
-        val (fantasma, valor, unidad) = when (banda) {
+        val (fantasma, valor, unidad) = if (velocidad) {
+            // Velocímetro: mismos segmentos, alineado a la derecha; sin dato del GPS, "--"
+            Triple("888", if (kmh != null) String.format(Locale.US, "%3d", kmh.coerceIn(0, 999)) else " --", "km/h")
+        } else when (banda) {
             Banda.FM -> Triple("888.8", String.format(Locale.US, "%5.1f", posicion), "MHz")
             Banda.AM -> Triple("8888", String.format(Locale.US, "%4d", posicion.toInt()), "kHz")
             Banda.WEB -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
@@ -885,7 +930,7 @@ private fun Visor(
             Banda.YT -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0),
                 if (vivoYT == false && emisora != null) "Fuera del aire" else "EN VIVO")
         }
-        val anchoDigitos = if (banda == Banda.WEB) 3.2f else 4.3f
+        val anchoDigitos = if (banda == Banda.WEB && !velocidad) 3.2f else 4.3f
         val alto = maxHeight.value * 0.96f   // un poco de margen: las líneas de texto no miden exacto
         val anchoV = maxWidth.value
         // Con la línea de "qué suena" hay una fila más: el número se achica un poco
@@ -955,8 +1000,8 @@ private fun Visor(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         unidad, fontSize = tam(t * 0.22f), modifier = Modifier.padding(bottom = (d * 0.1f).dp),
-                        color = when (vivoYT) { null -> Retro.digito; true -> Retro.vivo; false -> Retro.textoSuave },
-                        fontWeight = if (vivoYT == true) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false,
+                        color = when (if (velocidad) null else vivoYT) { null -> Retro.digito; true -> Retro.vivo; false -> Retro.textoSuave },
+                        fontWeight = if (vivoYT == true && !velocidad) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false,
                     )
                 }
                 // Lo que suena ahora, si la radio lo manda, va en lugar de "frecuencia · ciudad"
