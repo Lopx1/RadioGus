@@ -3,6 +3,8 @@ package uy.adrian.miradio.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -144,15 +146,20 @@ fun OpcionRetro(
             .clip(RoundedCornerShape(5.dp))
             .background(if (elegida) Retro.boton else Retro.botonOscuro)
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
-            .clickable(onClick = onClick)
+            // Con luz es una opción que se elige: TalkBack dice si está elegida
+            .then(
+                if (conLuz) Modifier.selectable(selected = elegida, role = Role.RadioButton, onClick = onClick)
+                else Modifier.clickable(role = Role.Button, onClick = onClick),
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (conLuz) Arrangement.spacedBy(10.dp) else Arrangement.Center,
+        // Centrado solo el botón de una línea; con detalle, el texto arranca siempre del mismo borde
+        horizontalArrangement = if (conLuz || detalle != null) Arrangement.spacedBy(10.dp) else Arrangement.Center,
     ) {
         if (conLuz) Luz(elegida)
         if (icono != null) {
             Icon(icono, null, tint = colorTexto, modifier = Modifier.size(26.dp))
-            Spacer(Modifier.width(10.dp))
+            if (!conLuz && detalle == null) Spacer(Modifier.width(10.dp))
         }
         Column {
             Text(
@@ -177,7 +184,7 @@ fun InterruptorRetro(prendido: Boolean, onCambio: (Boolean) -> Unit) {
             Box(
                 Modifier.fillMaxHeight().clip(RoundedCornerShape(4.dp))
                     .background(if (elegido) Retro.boton else Color.Transparent)
-                    .clickable { onCambio(valor) }.padding(horizontal = 12.dp),
+                    .selectable(selected = elegido, role = Role.RadioButton) { onCambio(valor) }.padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -200,7 +207,14 @@ fun CampoRetro(valor: String, onCambio: (String) -> Unit, pista: String, modifie
         Icon(Icons.Filled.Search, null, tint = Retro.textoSuave)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (valor.isEmpty()) Text(pista, color = Retro.textoSuave, fontSize = 16.sp, maxLines = 1)
+            // La pista puede ir en dos líneas: así no se corta a la mitad de una palabra
+            if (valor.isEmpty()) {
+                Text(
+                    pista, color = Retro.textoSuave, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
             BasicTextField(
                 value = valor, onValueChange = onCambio, singleLine = true,
                 textStyle = TextStyle(color = Retro.texto, fontSize = 17.sp),

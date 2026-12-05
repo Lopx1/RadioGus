@@ -220,8 +220,9 @@ private fun DrawScope.dibujarPerillaVolumen(
 
     if (tipo == TipoPerilla.METAL) {
         perillaMetal(giro)
-        // Ícono chico, oscuro y grabado en el metal (con un filo claro abajo, como hundido)
-        val t = r * CARA * 0.20f
+        // Ícono oscuro y grabado en el metal (con un filo claro abajo, como hundido). Del tamaño justo para
+        // leer play o pausa de reojo sin tocar la marca, que arranca en 0,30 de la cara.
+        val t = r * CARA * 0.27f
         val oscuro = if (error) Retro.aguja else Color(0xFF2B2E31)
         iconoCentro(c + Offset(0f, 1.dp.toPx()), t, Color.White.copy(alpha = 0.35f), quiereSonar, error)
         iconoCentro(c, t, oscuro.copy(alpha = 0.85f), quiereSonar, error)

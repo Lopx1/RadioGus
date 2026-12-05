@@ -4,7 +4,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -19,7 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -183,19 +185,16 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
         ) {
             when (seccion) {
                 Seccion.DISENO -> {
-                    FlowRow(
-                        Modifier.fillMaxWidth(), maxItemsInEachRow = columnas,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    Opciones(columnas) {
                         OpcionRetro(
-                            "Acomodar la pantalla", llena().heightIn(min = 56.dp), conLuz = false,
+                            "Acomodar la pantalla", Modifier.heightIn(min = 56.dp), conLuz = false,
                             detalle = "Mové y agrandá cada parte. Tocá Listo al terminar.", icono = Icons.Filled.Edit,
                         ) {
                             DisenoStore.editando.value = true
                             onVolver()
                         }
                         OpcionRetro(
-                            "Volver a como venía", llena().heightIn(min = 56.dp), conLuz = false,
+                            "Volver a como venía", Modifier.heightIn(min = 56.dp), conLuz = false,
                             detalle = "Deshace lo que acomodaste, parado y acostado.", icono = Icons.Filled.RestartAlt,
                         ) { confirmarReinicio = true }
                     }
@@ -223,9 +222,10 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     NotaChica("Vale para sintonía y volumen.")
                     Spacer(Modifier.height(18.dp))
                     Text("Colores del visor", color = Retro.texto, fontSize = 16.sp)
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // En filas (no deslizable): parado se ven todos los colores, también el elegido
+                    FlowRow(
+                        Modifier.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SkinColor.entries.forEach { s ->
                             OpcionRetro(s.titulo, elegida = diseno.colores == s, colorTexto = s.digito) {
@@ -309,7 +309,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     Spacer(Modifier.height(8.dp))
                     Opciones(columnas) {
                         Calidad.entries.forEach { c ->
-                            OpcionRetro(c.titulo, llena(), elegida = c == calidad, detalle = c.detalle) {
+                            OpcionRetro(c.titulo, elegida = c == calidad, detalle = c.detalle) {
                                 Repositorio.cambiarCalidad(c)
                                 // Si está sonando, la vuelve a conectar con la calidad nueva
                                 val actual = Repositorio.actual.value
@@ -382,12 +382,9 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                 }
 
                 Seccion.COMPARTIR -> {
-                    FlowRow(
-                        Modifier.fillMaxWidth(), maxItemsInEachRow = columnas,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    Opciones(columnas) {
                         OpcionRetro(
-                            "Mandar mi radio", llena().heightIn(min = 56.dp), conLuz = false,
+                            "Mandar mi radio", Modifier.heightIn(min = 56.dp), conLuz = false,
                             detalle = "Diseño, memorias, canales y ajustes en un archivo para WhatsApp.",
                         ) {
                             runCatching { context.startActivity(Compartir.intentMandar(context)) }.onFailure {
@@ -395,7 +392,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             }
                         }
                         OpcionRetro(
-                            "Abrir un archivo de radio", llena().heightIn(min = 56.dp), conLuz = false,
+                            "Abrir un archivo de radio", Modifier.heightIn(min = 56.dp), conLuz = false,
                             detalle = "Usa el diseño y las memorias de otro teléfono.",
                         ) {
                             runCatching { abrirArchivo.launch(arrayOf("*/*")) }
@@ -498,10 +495,11 @@ private fun GrillaSecciones(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Seccion.entries.chunked(columnas).forEach { fila ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Todos los botones de una fila con el mismo alto, aunque un subtítulo ocupe dos líneas
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fila.forEach { s ->
                     Column(
-                        Modifier.weight(1f).heightIn(min = 84.dp).clip(RoundedCornerShape(6.dp))
+                        Modifier.weight(1f).fillMaxHeight().heightIn(min = 84.dp).clip(RoundedCornerShape(6.dp))
                             .background(Retro.botonOscuro)
                             .border(1.5.dp, if (destacada(s)) Retro.acento else Retro.boton, RoundedCornerShape(6.dp))
                             .clickable { onElegir(s) }
@@ -526,26 +524,37 @@ private fun GrillaSecciones(
     }
 }
 
-/** Opciones en una columna (parado) o en dos (acostado). */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Opciones en una columna (parado) o en dos (acostado). Cada una ocupa su parte del ancho y las de una
+ * misma fila miden lo mismo de alto: lo justo para el texto, sin aire de más.
+ */
 @Composable
-private fun Opciones(columnas: Int, contenido: @Composable FlowRowScope.() -> Unit) {
-    FlowRow(
-        Modifier.fillMaxWidth(), maxItemsInEachRow = columnas,
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-        content = contenido,
-    )
+private fun Opciones(columnas: Int, contenido: @Composable () -> Unit) {
+    Layout(contenido, Modifier.fillMaxWidth()) { medibles, limites ->
+        val separacion = 8.dp.roundToPx()
+        val ancho = ((limites.maxWidth - separacion * (columnas - 1)) / columnas).coerceAtLeast(0)
+        val filas = medibles.chunked(columnas)
+        // El alto de la fila sale de la más alta; si alguna igual necesita más, la fila crece con ella
+        val medidas = filas.map { fila ->
+            val alto = fila.maxOf { it.maxIntrinsicHeight(ancho) }
+            fila.map { it.measure(Constraints(minWidth = ancho, maxWidth = ancho, minHeight = alto)) }
+        }
+        val altos = medidas.map { fila -> fila.maxOf { it.height } }
+        val total = altos.sum() + separacion * (filas.size - 1).coerceAtLeast(0)
+        layout(limites.maxWidth, total) {
+            var y = 0
+            medidas.forEachIndexed { i, fila ->
+                fila.forEachIndexed { j, p -> p.placeRelative(j * (ancho + separacion), y) }
+                y += altos[i] + separacion
+            }
+        }
+    }
 }
 
-/** Que cada opción ocupe su parte del ancho y todas las de una fila midan lo mismo de alto. */
-@OptIn(ExperimentalLayoutApi::class)
-private fun FlowRowScope.llena(): Modifier = Modifier.weight(1f).fillMaxRowHeight()
-
 /** Opción que se prende y se apaga, con su luz y una línea que dice qué hace. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FlowRowScope.Opcion(titulo: String, detalle: String, prendida: Boolean, onClick: () -> Unit) {
-    OpcionRetro(titulo, llena(), elegida = prendida, detalle = detalle, onClick = onClick)
+private fun Opcion(titulo: String, detalle: String, prendida: Boolean, onClick: () -> Unit) {
+    OpcionRetro(titulo, elegida = prendida, detalle = detalle, onClick = onClick)
 }
 
 /** En qué anda la búsqueda e instalación de una versión nueva. */

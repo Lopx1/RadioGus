@@ -9,6 +9,24 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -100,7 +118,7 @@ object PresetsEq {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun PantallaEcualizador(onVolver: () -> Unit) {
     val context = LocalContext.current
@@ -174,20 +192,57 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
             presetsPropios.map { (nombre, db) -> nombre to repartir(db, bandas.size) } +
             presets.filter { it.first != "Plano" && it.first != "Normal" }
         val nombresFabrica = deFabrica.map { it.first }
+        val traerElegido = remember { BringIntoViewRequester() }
         val preajustes: @Composable (Boolean) -> Unit = { enFilas ->
             TituloSeccion("PREAJUSTES")
+            // En la fila deslizable, el elegido se trae a la vista al abrir (si no, podía quedar fuera de pantalla)
+            fun marca(elegida: Boolean) =
+                if (elegida && !enFilas) Modifier.bringIntoViewRequester(traerElegido) else Modifier
             val chips: @Composable () -> Unit = {
                 deFabrica.forEach { (nombre, valores) ->
-                    OpcionRetro(nombre, Modifier.heightIn(min = 56.dp), elegida = presetElegido == nombre) { elegirPreset(nombre, valores) }
+                    val elegida = presetElegido == nombre
+                    OpcionRetro(nombre, Modifier.heightIn(min = 56.dp).then(marca(elegida)), elegida = elegida) { elegirPreset(nombre, valores) }
                 }
                 guardados.toList().forEach { (nombre, valores) ->
-                    ChipPropio(nombre, elegida = presetElegido == nombre, onClick = { elegirPreset(nombre, valores) }, onLarga = { porBorrar = nombre })
+                    val elegida = presetElegido == nombre
+                    ChipPropio(nombre, elegida = elegida, onClick = { elegirPreset(nombre, valores) }, onLarga = { porBorrar = nombre }, modifier = marca(elegida))
                 }
             }
             if (enFilas) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
             } else {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+                val desliza = rememberScrollState()
+                LaunchedEffect(Unit) {
+                    withFrameNanos { }
+                    traerElegido.bringIntoView()
+                }
+                // Los bordes se esfuman y una flechita avisa que hay más preajustes para el costado
+                Box(
+                    Modifier.fillMaxWidth().drawWithContent {
+                        drawContent()
+                        val f = 44.dp.toPx()
+                        if (desliza.canScrollForward) {
+                            drawRect(
+                                Brush.horizontalGradient(listOf(Color.Transparent, Retro.fondo), startX = size.width - f, endX = size.width),
+                                topLeft = Offset(size.width - f, 0f), size = Size(f, size.height),
+                            )
+                        }
+                        if (desliza.canScrollBackward) {
+                            drawRect(
+                                Brush.horizontalGradient(listOf(Retro.fondo, Color.Transparent), startX = 0f, endX = f),
+                                size = Size(f, size.height),
+                            )
+                        }
+                    },
+                ) {
+                    Row(Modifier.horizontalScroll(desliza), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+                    if (desliza.canScrollForward) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Retro.texto,
+                            modifier = Modifier.align(Alignment.CenterEnd).size(28.dp),
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(8.dp))
             OpcionRetro("Guardar como…", Modifier.fillMaxWidth().heightIn(min = 56.dp), conLuz = false) { guardando = true }
@@ -218,7 +273,7 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                             )
                             Spacer(Modifier.height(4.dp))
                             Fader(
-                                valor = niveles[i], min = min, max = max, encendido = activo,
+                                nombre = "${textoHz(hz)} Hz", valor = niveles[i], min = min, max = max, encendido = activo,
                                 modifier = Modifier.weight(1f),
                                 onCambio = {
                                     niveles[i] = it
@@ -321,13 +376,14 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
 /** Igual que OpcionRetro pero además responde a mantener apretado. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChipPropio(texto: String, elegida: Boolean, onClick: () -> Unit, onLarga: () -> Unit) {
+private fun ChipPropio(texto: String, elegida: Boolean, onClick: () -> Unit, onLarga: () -> Unit, modifier: Modifier = Modifier) {
     val forma = RoundedCornerShape(5.dp)
     Row(
-        Modifier.heightIn(min = 56.dp).clip(forma)
+        modifier.heightIn(min = 56.dp).clip(forma)
             .background(if (elegida) Retro.boton else Retro.botonOscuro)
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, forma)
-            .combinedClickable(onClick = onClick, onLongClick = onLarga)
+            .combinedClickable(onClick = onClick, onLongClick = onLarga, role = Role.RadioButton, onLongClickLabel = "Borrar")
+            .semantics { selected = elegida }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -354,10 +410,17 @@ private fun textoHz(hz: Int): String =
 
 /** Fader vertical tipo consola vieja. */
 @Composable
-private fun Fader(valor: Int, min: Int, max: Int, encendido: Boolean, modifier: Modifier = Modifier, onCambio: (Int) -> Unit) {
+private fun Fader(nombre: String, valor: Int, min: Int, max: Int, encendido: Boolean, modifier: Modifier = Modifier, onCambio: (Int) -> Unit) {
     val cambiar by rememberUpdatedState(onCambio)
     Canvas(
         modifier.width(56.dp).heightIn(min = 120.dp)
+            // TalkBack: se lee la zona y los dB, y se puede subir o bajar con los gestos de deslizar
+            .semantics {
+                contentDescription = nombre
+                stateDescription = String.format(Locale.US, "%+.0f dB", valor / 100f)
+                progressBarRangeInfo = ProgressBarRangeInfo(valor.toFloat(), min.toFloat()..max.toFloat(), ((max - min) / 100 - 1).coerceAtLeast(0))
+                setProgress { v -> cambiar(v.roundToInt().coerceIn(min, max)); true }
+            }
             .pointerInput(min, max) {
                 fun desdeY(y: Float): Int {
                     val t = 1f - (y / size.height).coerceIn(0f, 1f)

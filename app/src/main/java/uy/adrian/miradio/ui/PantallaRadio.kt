@@ -69,7 +69,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -106,7 +109,7 @@ data class EstadoAudio(
 
 /** Pasa un tamaño "en dp" a sp sin que lo agrande la letra grande del sistema (si no, se desborda). */
 @Composable
-private fun tam(dp: Float): TextUnit = (dp / LocalDensity.current.fontScale).sp
+private fun tam(dp: Float): TextUnit = with(LocalDensity.current) { dp.dp.toSp() }
 
 @Composable
 fun PantallaRadio(
@@ -368,7 +371,7 @@ fun PantallaRadio(
                     Repositorio.cambiarBanda(siguiente)
                 },
                 Accion(if (esFav) Icons.Filled.Star else Icons.Filled.StarBorder, "Favorita",
-                    color = if (esFav) Retro.acento else Retro.texto) { actual?.let { Repositorio.alternarFavorita(it) } },
+                    color = if (esFav) Retro.acento else Retro.texto, estado = if (esFav) "Es favorita" else "No es favorita") { actual?.let { Repositorio.alternarFavorita(it) } },
                 Accion(Icons.Filled.Equalizer, "Ecualizar", onClick = onEcualizador),
                 Accion(Icons.Filled.Settings, "Ajustes", punto = hayVersionNueva, onClick = onAjustes),
                 Accion(Icons.Filled.PowerSettingsNew, "Apagar") { player?.stop() },
@@ -467,6 +470,8 @@ private class Accion(
     val color: Color = Retro.texto,
     val punto: Boolean = false,
     val habilitada: Boolean = true,
+    /** Lo que TalkBack agrega después del nombre (por ejemplo, si la radio ya es favorita). */
+    val estado: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -475,14 +480,17 @@ private class Accion(
 private fun Riel(acciones: List<Accion>, vertical: Boolean, modifier: Modifier) {
     val item: @Composable (Accion, Modifier) -> Unit = { a, mod ->
         Column(
-            mod.clip(RoundedCornerShape(8.dp)).clickable(enabled = a.habilitada, onClick = a.onClick).padding(2.dp)
+            mod.clip(RoundedCornerShape(8.dp)).clickable(enabled = a.habilitada, role = Role.Button, onClick = a.onClick)
+                .semantics { a.estado?.let { stateDescription = it } }
+                .padding(2.dp)
                 .graphicsLayer { alpha = if (a.habilitada) 1f else 0.35f },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             if (a.icono != null) {
                 Box {
-                    Icon(a.icono, a.nombre, tint = a.color, modifier = Modifier.size(28.dp))
+                    // El nombre ya está escrito abajo: el ícono no se lee dos veces
+                    Icon(a.icono, null, tint = a.color, modifier = Modifier.size(28.dp))
                     if (a.punto) {
                         Box(
                             Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(Retro.acento)
@@ -751,8 +759,8 @@ private fun BoxScope.MarcoEdicion(
                     letras.forEach { l ->
                         val v = diseno.letra(l, horizontal)
                         Text(l.titulo, color = Retro.texto, fontSize = tam(12f))
-                        BotonMini("−") { onLetra(l, v - 0.1f) }
-                        BotonMini("+") { onLetra(l, v + 0.1f) }
+                        BotonMini("−", descripcion = "Achicar ${l.titulo}") { onLetra(l, v - 0.1f) }
+                        BotonMini("+", descripcion = "Agrandar ${l.titulo}") { onLetra(l, v + 0.1f) }
                     }
                 }
             } else {
@@ -763,12 +771,12 @@ private fun BoxScope.MarcoEdicion(
                     letras.forEach { l ->
                         val v = diseno.letra(l, horizontal)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            BotonMini("−", boton) { onLetra(l, v - 0.1f) }
+                            BotonMini("−", boton, "Achicar ${l.titulo}") { onLetra(l, v - 0.1f) }
                             if (conNombre) {
                                 Text(l.titulo, color = Retro.texto, fontSize = tam(12f), maxLines = 1,
                                     modifier = Modifier.widthIn(max = anchoNombre), textAlign = TextAlign.Center)
                             }
-                            BotonMini("+", boton) { onLetra(l, v + 0.1f) }
+                            BotonMini("+", boton, "Agrandar ${l.titulo}") { onLetra(l, v + 0.1f) }
                         }
                     }
                 }
@@ -794,9 +802,10 @@ private fun BoxScope.MarcoEdicion(
 }
 
 @Composable
-private fun BotonMini(texto: String, lado: Dp = 48.dp, onClick: () -> Unit) {
+private fun BotonMini(texto: String, lado: Dp = 48.dp, descripcion: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(lado).clickable(onClick = onClick),
+        Modifier.size(lado).clickable(role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics { contentDescription = descripcion },
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(lado * 0.75f).clip(RoundedCornerShape(8.dp)).background(Retro.boton), contentAlignment = Alignment.Center) {
