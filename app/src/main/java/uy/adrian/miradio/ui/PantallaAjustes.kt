@@ -81,7 +81,7 @@ private enum class Seccion(val titulo: String, val subtitulo: String) {
     APAGAR("Apagar sola", "Temporizador"),
     DATOS("Datos", "Calidad y consumo"),
     RADIOS("Radios", "Lista, caídas y FM"),
-    COMPARTIR("Compartir", "Pasar tu radio a otro teléfono"),
+    COMPARTIR("Compartir", "A otro teléfono"),
     VERSION("Versión", "Actualizaciones"),
 }
 
@@ -200,7 +200,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     }
 
                     Espacio()
-                    Text("Dial", color = Retro.texto, fontSize = 16.sp)
+                    Text("Cómo se sintoniza", color = Retro.texto, fontSize = 16.sp)
                     FlowRow(
                         Modifier.padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
