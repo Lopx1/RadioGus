@@ -1,5 +1,9 @@
 package uy.adrian.miradio.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -23,24 +27,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.activity.compose.BackHandler
@@ -49,6 +48,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -72,8 +75,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import uy.adrian.miradio.audio.Reproductor
 import uy.adrian.miradio.data.Banda
@@ -82,6 +85,7 @@ import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Red
 import uy.adrian.miradio.data.Repositorio
 import java.util.Locale
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 data class EstadoAudio(
@@ -121,11 +125,14 @@ fun PantallaRadio(
     val acostado = config.screenWidthDp > config.screenHeightDp
     var editando by DisenoStore.editando
     var confirmarReinicio by remember { mutableStateOf(false) }
-    // Atrás sale del modo acomodar en vez de cerrar la app
-    BackHandler(enabled = editando) {
+    var elegirDiseno by remember { mutableStateOf(false) }
+    val salirDeEdicion = {
         editando = false
         DisenoStore.guardar(prefs)
+        DisenoStore.olvidarDeshacer()
     }
+    // Atrás sale del modo acomodar en vez de cerrar la app
+    BackHandler(enabled = editando) { salirDeEdicion() }
 
     val deLaBanda = remember(todas, banda) { Repositorio.deBanda(banda, todas) }
 
@@ -145,7 +152,7 @@ fun PantallaRadio(
         arrastrando != null -> if (bajoAguja != null) "Soltá para escuchar" else "Sintonizando…"
         actual == null -> aviso ?: "Mové el dial o elegí una radio"
         actual?.tieneSenal == false -> "Esta radio no transmite por internet"
-        audio.error -> "No conecta · tocá ▶ para reintentar"
+        audio.error -> "No conecta · tocá la perilla para reintentar"
         audio.cargando && audio.quiereSonar -> "Conectando…"
         audio.quiereSonar -> buildString {
             append("● EN VIVO")
@@ -171,27 +178,41 @@ fun PantallaRadio(
                 escalaTexto = diseno.letra(Letra.VISOR_TEXTO, acostado),
             )
             Bloque.DIAL -> BoxWithConstraints(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor)
-                    .semantics { contentDescription = "Dial. Arrastrá para cambiar de radio" },
-                contentAlignment = Alignment.Center,
+                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(4.dp),
             ) {
                 val soltar: (Float) -> Unit = { v ->
                     arrastrando = null
                     masCercana(v, deLaBanda)?.let { Reproductor.tocar(context, player, it) }
                 }
-                when {
-                    deLaBanda.isEmpty() -> Text(
-                        if (cargandoLista) "Buscando radios…" else "No hay radios en esta banda",
-                        color = Retro.textoSuave, fontSize = 15.sp,
-                    )
-                    diseno.dial == TipoDial.RUEDA ->
-                        Rueda(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.size(min(maxWidth, maxHeight)),
-                            diseno.letra(Letra.DIAL_NUMEROS, acostado))
-                    else -> Dial(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.fillMaxSize(),
-                        diseno.letra(Letra.DIAL_NUMEROS, acostado))
+                // Flechas ‹ › a los costados, a todo el alto; si el bloque es muy angosto, el dial no se queda sin lugar
+                val anchoFlecha = minOf((maxWidth * 0.12f).coerceIn(44.dp, 72.dp), maxWidth * 0.25f)
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlechaSalto(-1, { Reproductor.saltar(context, player, -1) }, Modifier.width(anchoFlecha).fillMaxHeight())
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .semantics { contentDescription = "Dial. Arrastrá para cambiar de radio" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            deLaBanda.isEmpty() -> Text(
+                                if (cargandoLista) "Buscando radios…" else "No hay radios en esta banda",
+                                color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
+                            )
+                            diseno.dial == TipoDial.KNOB ->
+                                DialVentana(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.fillMaxSize(),
+                                    diseno.letra(Letra.DIAL_NUMEROS, acostado))
+                            else -> Dial(banda, deLaBanda, aguja, { arrastrando = it }, soltar, Modifier.fillMaxSize(),
+                                diseno.letra(Letra.DIAL_NUMEROS, acostado))
+                        }
+                    }
+                    FlechaSalto(1, { Reproductor.saltar(context, player, 1) }, Modifier.width(anchoFlecha).fillMaxHeight())
                 }
             }
-            Bloque.BOTONES -> Botones(player, audio.quiereSonar, audio.error, diseno.letra(Letra.BOTONES_ICONOS, acostado))
+            Bloque.BOTONES -> PerillaVolumen(
+                player, audio.quiereSonar, audio.error,
+                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.panel).padding(6.dp),
+                escala = diseno.letra(Letra.BOTONES_ICONOS, acostado),
+            )
             Bloque.MEMORIAS -> Memorias(
                 favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO, acostado), diseno.letra(Letra.MEMORIAS_NOMBRE, acostado),
             ) { Reproductor.tocar(context, player, it) }
@@ -201,26 +222,33 @@ fun PantallaRadio(
     Box(Modifier.fillMaxSize().background(Retro.fondo)) {
         val horizontal = acostado
         val cajas = if (horizontal) diseno.horizontal else diseno.vertical
-        val cambiarCaja: (Bloque, Caja) -> Unit = { b, c ->
-            val nuevas = cajas + (b to c)
-            DisenoStore.mostrar(if (horizontal) diseno.copy(horizontal = nuevas) else diseno.copy(vertical = nuevas))
+        // Todo cambio del modo edición queda anotado para poder deshacerlo
+        val aplicarCajas: (Map<Bloque, Caja>) -> Unit = { nuevas ->
+            DisenoStore.anotar(horizontal)
+            DisenoStore.guardar(prefs, diseno.con(horizontal, nuevas, diseno.letras(horizontal)))
         }
-        val guardar = { DisenoStore.guardar(prefs) }
         val cambiarLetra: (Letra, Float) -> Unit = { l, v ->
+            DisenoStore.anotarLetra(l, horizontal)
             DisenoStore.guardar(prefs, diseno.conLetra(l, v.coerceIn(0.5f, 2.5f), horizontal))
         }
         val restablecer = {
+            DisenoStore.anotar(horizontal)
             DisenoStore.guardar(prefs, diseno.reiniciado(horizontal))
+        }
+        val aplicarDiseno: (DisenoListo) -> Unit = { d ->
+            DisenoStore.anotar(horizontal)
+            DisenoStore.guardar(prefs, diseno.con(horizontal, d.cajas(horizontal), d.letras))
         }
 
         val esFav = favoritos.any { it.id == actual?.id }
         val acciones = if (editando) {
-            // Acomodando: solo terminar o volver a como venía
+            // Acomodando: terminar, deshacer, elegir un diseño armado o volver a como venía
             listOf(
-                Accion(Icons.Filled.Check, "Listo", color = Retro.acento) {
-                    editando = false
-                    guardar()
+                Accion(Icons.Filled.Check, "Listo", color = Retro.acento) { salirDeEdicion() },
+                Accion(Icons.AutoMirrored.Filled.Undo, "Deshacer", habilitada = DisenoStore.puedeDeshacer(horizontal)) {
+                    DisenoStore.deshacer(prefs, horizontal)
                 },
+                Accion(Icons.Filled.Dashboard, "Diseños") { elegirDiseno = true },
                 Accion(Icons.Filled.Refresh, "Reiniciar") { confirmarReinicio = true },
             )
         } else {
@@ -253,14 +281,39 @@ fun PantallaRadio(
             )
         }
 
+        if (elegirDiseno) {
+            AlertDialog(
+                onDismissRequest = { elegirDiseno = false },
+                title = { Text("Diseños listos") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Cambia la pantalla ${if (horizontal) "acostada" else "parada"}. Si no te gusta, tocá Deshacer.",
+                            color = Retro.textoSuave, fontSize = 14.sp,
+                        )
+                        DisenoListo.entries.forEach { d ->
+                            OpcionRetro(
+                                d.titulo, Modifier.fillMaxWidth(), detalle = d.detalle,
+                                elegida = cajas == d.cajas(horizontal) && diseno.letras(horizontal) == d.letras,
+                            ) {
+                                elegirDiseno = false
+                                aplicarDiseno(d)
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { elegirDiseno = false }) { Text("Cerrar") } },
+            )
+        }
+
         if (horizontal) {
             Row(Modifier.fillMaxSize()) {
-                AreaBloques(Modifier.weight(1f).fillMaxHeight(), cajas, editando, cambiarCaja, guardar, diseno, horizontal, cambiarLetra) { contenido(it) }
+                AreaBloques(Modifier.weight(1f).fillMaxHeight(), cajas, editando, aplicarCajas, diseno, horizontal, cambiarLetra) { contenido(it) }
                 Riel(acciones, vertical = true, Modifier.width(76.dp).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                AreaBloques(Modifier.weight(1f).fillMaxWidth(), cajas, editando, cambiarCaja, guardar, diseno, horizontal, cambiarLetra) { contenido(it) }
+                AreaBloques(Modifier.weight(1f).fillMaxWidth(), cajas, editando, aplicarCajas, diseno, horizontal, cambiarLetra) { contenido(it) }
                 Riel(acciones, vertical = false, Modifier.fillMaxWidth().height(64.dp))
             }
         }
@@ -273,6 +326,7 @@ private class Accion(
     val texto: String? = null,
     val color: Color = Retro.texto,
     val punto: Boolean = false,
+    val habilitada: Boolean = true,
     val onClick: () -> Unit,
 )
 
@@ -281,7 +335,8 @@ private class Accion(
 private fun Riel(acciones: List<Accion>, vertical: Boolean, modifier: Modifier) {
     val item: @Composable (Accion, Modifier) -> Unit = { a, mod ->
         Column(
-            mod.clip(RoundedCornerShape(8.dp)).clickable(onClick = a.onClick).padding(2.dp),
+            mod.clip(RoundedCornerShape(8.dp)).clickable(enabled = a.habilitada, onClick = a.onClick).padding(2.dp)
+                .graphicsLayer { alpha = if (a.habilitada) 1f else 0.35f },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -314,65 +369,163 @@ private fun Riel(acciones: List<Accion>, vertical: Boolean, modifier: Modifier) 
     }
 }
 
-/** Área donde van los bloques, cada uno en su caja. En modo edición se mueven y estiran. */
+/** Lo que se ve mientras se arrastra o estira un bloque: dónde va y cómo quedarían los demás. */
+private class Arrastre(
+    val bloque: Bloque,
+    /** Cómo estaba todo al empezar. */
+    val base: Map<Bloque, Caja>,
+    /** Dónde está el bloque agarrado (ya pegado por el imán). */
+    val mostrado: Caja,
+    /** Cómo queda todo si se suelta ahora, sin nada encimado. */
+    val propuesta: Map<Bloque, Caja>,
+    val guiasX: List<Float>,
+    val guiasY: List<Float>,
+)
+
+/**
+ * Área donde van los bloques, cada uno en su caja. En modo edición se mueven y estiran:
+ * el agarrado se ve semitransparente arriba de todo y los demás se corren en vivo a donde van a quedar.
+ */
 @Composable
 private fun AreaBloques(
     modifier: Modifier,
     cajas: Map<Bloque, Caja>,
     editando: Boolean,
-    onCambio: (Bloque, Caja) -> Unit,
-    onFin: () -> Unit,
+    onAplicar: (Map<Bloque, Caja>) -> Unit,
     diseno: Diseno,
     horizontal: Boolean,
     onLetra: (Letra, Float) -> Unit,
     contenido: @Composable (Bloque) -> Unit,
 ) {
+    var arrastre by remember { mutableStateOf<Arrastre?>(null) }
+    // Si se sale del modo edición o se gira el teléfono a mitad de un arrastre, no queda colgado
+    LaunchedEffect(editando, horizontal) { arrastre = null }
+    val cajasActuales by rememberUpdatedState(cajas)
+    val aplicar by rememberUpdatedState(onAplicar)
+
+    fun mover(b: Bloque, cruda: Caja, esquina: Esquina?) {
+        val base = arrastre?.takeIf { it.bloque == b }?.base ?: cajasActuales
+        val otras = base.filterKeys { it != b }.values
+        val im = if (esquina == null) imantarMover(cruda, otras)
+        else imantarEstirar(cruda, esquina.izquierda, esquina.arriba, otras)
+        arrastre = Arrastre(b, base, im.caja, acomodar(base + (b to im.caja), b), im.guiasX, im.guiasY)
+    }
+
+    fun terminar() {
+        val a = arrastre ?: return
+        arrastre = null
+        if (a.propuesta != a.base) aplicar(a.propuesta)
+    }
+
     BoxWithConstraints(modifier.padding(8.dp)) {
         val anchoTotal = maxWidth
         val altoTotal = maxHeight
         val hueco = 6.dp
+        val densidad = LocalDensity.current
+        val anchoPx = with(densidad) { anchoTotal.toPx() }
+        val altoPx = with(densidad) { altoTotal.toPx() }
+        val a = arrastre
+
         Bloque.entries.forEach { b ->
-            val c = cajas[b] ?: return@forEach
-            Box(
-                Modifier
-                    .offset(x = anchoTotal * c.x, y = altoTotal * c.y)
-                    .size(
-                        width = (anchoTotal * c.w - hueco).coerceAtLeast(20.dp),
-                        height = (altoTotal * c.h - hueco).coerceAtLeast(20.dp),
-                    ),
-            ) {
-                contenido(b)
-                if (editando) MarcoEdicion(b, c, anchoTotal, altoTotal, { onCambio(b, it) }, onFin, diseno, horizontal, onLetra)
+            val fija = cajas[b] ?: return@forEach
+            key(b) {
+                val agarrado = a?.bloque == b
+                val objetivo = when {
+                    a == null -> fija
+                    agarrado -> a.mostrado
+                    else -> a.propuesta[b] ?: fija
+                }
+                // El agarrado sigue al dedo; los demás van y vienen con un resorte suave
+                val c = animarCaja(objetivo, inmediato = agarrado || !editando)
+                Box(
+                    Modifier
+                        .zIndex(if (agarrado) 1f else 0f)
+                        .offset(x = anchoTotal * c.x, y = altoTotal * c.y)
+                        .size(
+                            width = (anchoTotal * c.w - hueco).coerceAtLeast(20.dp),
+                            height = (altoTotal * c.h - hueco).coerceAtLeast(20.dp),
+                        )
+                        .graphicsLayer { alpha = if (agarrado) 0.6f else 1f },
+                ) {
+                    contenido(b)
+                    if (editando) {
+                        MarcoEdicion(
+                            b, fija, anchoPx, altoPx,
+                            onMover = { cruda, esquina -> mover(b, cruda, esquina) },
+                            onFin = { terminar() },
+                            diseno, horizontal, onLetra,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Líneas guía del imán, mientras dure el arrastre
+        if (a != null && (a.guiasX.isNotEmpty() || a.guiasY.isNotEmpty())) {
+            Canvas(Modifier.matchParentSize().zIndex(2f)) {
+                val grosor = 1.5.dp.toPx()
+                val medio = hueco.toPx() / 2f
+                // Entre dos bloques la guía va en el medio del hueco; en los bordes del área, pegada al borde
+                fun lugar(v: Float, total: Float) = when {
+                    v <= 0.001f -> grosor / 2f
+                    v >= 0.999f -> total - medio * 2f + grosor / 2f
+                    else -> v * total - medio
+                }
+                a.guiasX.forEach { v ->
+                    val x = lugar(v, size.width)
+                    drawLine(Retro.acento, Offset(x, 0f), Offset(x, size.height), grosor)
+                }
+                a.guiasY.forEach { v ->
+                    val y = lugar(v, size.height)
+                    drawLine(Retro.acento, Offset(0f, y), Offset(size.width, y), grosor)
+                }
             }
         }
     }
 }
 
-private enum class Esquina(val alineacion: Alignment) {
-    ARRIBA_IZQ(Alignment.TopStart),
-    ARRIBA_DER(Alignment.TopEnd),
-    ABAJO_IZQ(Alignment.BottomStart),
-    ABAJO_DER(Alignment.BottomEnd),
+/** Caja que va hacia [objetivo] con un resorte suave (o salta directo si [inmediato]). */
+@Composable
+private fun animarCaja(objetivo: Caja, inmediato: Boolean): Caja {
+    val ax = remember { Animatable(objetivo.x) }
+    val ay = remember { Animatable(objetivo.y) }
+    val aw = remember { Animatable(objetivo.w) }
+    val ah = remember { Animatable(objetivo.h) }
+    LaunchedEffect(objetivo, inmediato) {
+        if (inmediato) {
+            ax.snapTo(objetivo.x); ay.snapTo(objetivo.y); aw.snapTo(objetivo.w); ah.snapTo(objetivo.h)
+        } else {
+            val resorte = spring<Float>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+            launch { ax.animateTo(objetivo.x, resorte) }
+            launch { ay.animateTo(objetivo.y, resorte) }
+            launch { aw.animateTo(objetivo.w, resorte) }
+            launch { ah.animateTo(objetivo.h, resorte) }
+        }
+    }
+    return if (inmediato) objetivo else Caja(ax.value, ay.value, aw.value, ah.value)
 }
 
-private const val MIN_W = 0.14f
-private const val MIN_H = 0.10f
+private enum class Esquina(val alineacion: Alignment, val izquierda: Boolean, val arriba: Boolean) {
+    ARRIBA_IZQ(Alignment.TopStart, true, true),
+    ARRIBA_DER(Alignment.TopEnd, false, true),
+    ABAJO_IZQ(Alignment.BottomStart, true, false),
+    ABAJO_DER(Alignment.BottomEnd, false, false),
+}
 
 private fun estirar(c: Caja, e: Esquina, dx: Float, dy: Float): Caja {
     var x = c.x; var y = c.y; var w = c.w; var h = c.h
-    val izquierda = e == Esquina.ARRIBA_IZQ || e == Esquina.ABAJO_IZQ
-    val arriba = e == Esquina.ARRIBA_IZQ || e == Esquina.ARRIBA_DER
-    if (izquierda) {
-        val nx = (c.x + dx).coerceIn(0f, c.x + c.w - MIN_W)
+    // "entre" en vez de coerceIn: si la caja vino más chica que el mínimo, no explota
+    if (e.izquierda) {
+        val nx = (c.x + dx).entre(0f, c.x + c.w - MIN_W)
         w = c.x + c.w - nx; x = nx
     } else {
-        w = (c.w + dx).coerceIn(MIN_W, 1f - c.x)
+        w = (c.w + dx).entre(minOf(MIN_W, 1f - c.x), 1f - c.x)
     }
-    if (arriba) {
-        val ny = (c.y + dy).coerceIn(0f, c.y + c.h - MIN_H)
+    if (e.arriba) {
+        val ny = (c.y + dy).entre(0f, c.y + c.h - MIN_H)
         h = c.y + c.h - ny; y = ny
     } else {
-        h = (c.h + dy).coerceIn(MIN_H, 1f - c.y)
+        h = (c.h + dy).entre(minOf(MIN_H, 1f - c.y), 1f - c.y)
     }
     return Caja(x, y, w, h)
 }
@@ -382,26 +535,25 @@ private fun estirar(c: Caja, e: Esquina, dx: Float, dy: Float): Caja {
 private fun BoxScope.MarcoEdicion(
     bloque: Bloque,
     caja: Caja,
-    anchoTotal: Dp,
-    altoTotal: Dp,
-    onCambio: (Caja) -> Unit,
+    anchoPx: Float,
+    altoPx: Float,
+    onMover: (Caja, Esquina?) -> Unit,
     onFin: () -> Unit,
     diseno: Diseno,
     horizontal: Boolean,
     onLetra: (Letra, Float) -> Unit,
 ) {
-    val densidad = LocalDensity.current
-    val anchoPx = with(densidad) { anchoTotal.toPx() }
-    val altoPx = with(densidad) { altoTotal.toPx() }
     val cajaActual by rememberUpdatedState(caja)
-    val cambiar by rememberUpdatedState(onCambio)
+    val mover by rememberUpdatedState(onMover)
     val fin by rememberUpdatedState(onFin)
+    val letras = Letra.entries.filter { it.bloque == bloque }
 
-    Box(
+    BoxWithConstraints(
         Modifier.matchParentSize()
             .border(2.dp, Retro.acento, RoundedCornerShape(6.dp))
             .background(Retro.acento.copy(alpha = 0.10f))
             .pointerInput(bloque, anchoPx, altoPx) {
+                // La caja "cruda" sigue al dedo; el imán y el acomodo se aplican afuera
                 var c = cajaActual
                 detectDragGestures(onDragStart = { c = cajaActual }, onDragEnd = { fin() }, onDragCancel = { fin() }) { cambio, d ->
                     cambio.consume()
@@ -409,23 +561,41 @@ private fun BoxScope.MarcoEdicion(
                         x = (c.x + d.x / anchoPx).coerceIn(0f, 1f - c.w),
                         y = (c.y + d.y / altoPx).coerceIn(0f, 1f - c.h),
                     )
-                    cambiar(c)
+                    mover(c, null)
                 }
             },
     ) {
-        // En el medio: nombre del bloque y − + para el tamaño de lo de adentro
-        Row(
-            Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(Color(0xF0141414))
-                .border(1.dp, Retro.acento, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(bloque.titulo, color = Retro.acento, fontSize = tam(13f), fontWeight = FontWeight.Bold)
-            Letra.entries.filter { it.bloque == bloque }.forEach { l ->
-                val v = diseno.letra(l, horizontal)
-                Text(l.titulo, color = Retro.texto, fontSize = tam(12f))
-                BotonMini("−") { onLetra(l, v - 0.1f) }
-                BotonMini("+") { onLetra(l, v + 0.1f) }
+        // En el medio: nombre del bloque y − + para el tamaño de lo de adentro.
+        // Si el bloque es angosto, va apilado para que entre.
+        val formaChip = Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(Color(0xF0141414))
+            .border(1.dp, Retro.acento, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 3.dp)
+        val enFila = maxWidth >= (if (letras.size > 1) 440.dp else 290.dp)
+        if (enFila) {
+            Row(
+                formaChip,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(bloque.titulo, color = Retro.acento, fontSize = tam(13f), fontWeight = FontWeight.Bold)
+                letras.forEach { l ->
+                    val v = diseno.letra(l, horizontal)
+                    Text(l.titulo, color = Retro.texto, fontSize = tam(12f))
+                    BotonMini("−") { onLetra(l, v - 0.1f) }
+                    BotonMini("+") { onLetra(l, v + 0.1f) }
+                }
+            }
+        } else {
+            val conNombre = letras.size > 1 || maxWidth >= 170.dp
+            Column(formaChip, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(bloque.titulo, color = Retro.acento, fontSize = tam(13f), fontWeight = FontWeight.Bold, maxLines = 1)
+                letras.forEach { l ->
+                    val v = diseno.letra(l, horizontal)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BotonMini("−") { onLetra(l, v - 0.1f) }
+                        if (conNombre) Text(l.titulo, color = Retro.texto, fontSize = tam(12f), maxLines = 1)
+                        BotonMini("+") { onLetra(l, v + 0.1f) }
+                    }
+                }
             }
         }
         Esquina.entries.forEach { e ->
@@ -436,7 +606,7 @@ private fun BoxScope.MarcoEdicion(
                         detectDragGestures(onDragStart = { c = cajaActual }, onDragEnd = { fin() }, onDragCancel = { fin() }) { cambio, d ->
                             cambio.consume()
                             c = estirar(c, e, d.x / anchoPx, d.y / altoPx)
-                            cambiar(c)
+                            mover(c, e)
                         }
                     },
                 contentAlignment = Alignment.Center,
@@ -518,41 +688,6 @@ private fun Visor(
                 fontSize = tam(t * 0.24f), fontWeight = if (error) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.29f),
             )
-        }
-    }
-}
-
-@Composable
-private fun Botones(player: Player?, quiereSonar: Boolean, error: Boolean, escala: Float) {
-    val context = LocalContext.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // 5 botones: entran grandes aunque el bloque sea angosto
-        val icono = (minOf(maxHeight.value * 0.5f, maxWidth.value / 5.6f * 0.55f) * escala).dp
-        val boton: @Composable (Modifier, ImageVector, String, Boolean, () -> Unit) -> Unit = { mod, ic, desc, favorita, accion ->
-            Box(
-                mod.fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(Retro.boton).clickable(onClick = accion),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(ic, desc, tint = Color.White, modifier = Modifier.size(icono))
-                // Los de las puntas saltan entre favoritas: llevan una estrellita para no confundirlos con ‹ ›
-                if (favorita) {
-                    Icon(
-                        Icons.Filled.Star, null, tint = Retro.acento,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(icono * 0.42f),
-                    )
-                }
-            }
-        }
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            boton(Modifier.weight(1f), Icons.Filled.SkipPrevious, "Favorita anterior", true) { Reproductor.saltarFavorita(context, player, -1) }
-            boton(Modifier.weight(1f), Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Radio anterior", false) { Reproductor.saltar(context, player, -1) }
-            boton(
-                Modifier.weight(1.4f),
-                when { error -> Icons.Filled.Refresh; quiereSonar -> Icons.Filled.Pause; else -> Icons.Filled.PlayArrow },
-                when { error -> "Reintentar"; quiereSonar -> "Pausa"; else -> "Escuchar" }, false,
-            ) { Reproductor.playPausa(context, player) }
-            boton(Modifier.weight(1f), Icons.AutoMirrored.Filled.KeyboardArrowRight, "Radio siguiente", false) { Reproductor.saltar(context, player, 1) }
-            boton(Modifier.weight(1f), Icons.Filled.SkipNext, "Favorita siguiente", true) { Reproductor.saltarFavorita(context, player, 1) }
         }
     }
 }

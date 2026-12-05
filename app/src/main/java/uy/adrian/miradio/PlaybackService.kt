@@ -24,6 +24,7 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import uy.adrian.miradio.audio.Ecualizador
+import uy.adrian.miradio.audio.VigiaVolumen
 import uy.adrian.miradio.data.Prefs
 
 /**
@@ -42,6 +43,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var prefs: SharedPreferences
     private var ecualizador: Ecualizador? = null
+    private var vigiaVolumen: VigiaVolumen? = null
     private val handler = Handler(Looper.getMainLooper())
     private var reintentos = 0
 
@@ -142,6 +144,8 @@ class PlaybackService : MediaSessionService() {
 
         prefs.registerOnSharedPreferenceChangeListener(escuchaPrefs)
         programarApagado()
+        // Volumen bajado a 0 mientras suena = pausa
+        vigiaVolumen = VigiaVolumen(this, player).also { it.arrancar() }
     }
 
     /** Si una transmisión falla, prueba la siguiente de la misma radio; si no hay, reintenta. */
@@ -188,6 +192,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         prefs.unregisterOnSharedPreferenceChangeListener(escuchaPrefs)
+        vigiaVolumen?.parar()
+        vigiaVolumen = null
         handler.removeCallbacksAndMessages(null)
         ecualizador?.liberar()
         session?.run {
