@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -32,7 +33,12 @@ object Actualizador {
     /** Qué pasó al tocar "instalar". */
     enum class Instalacion { INSTALANDO, PIDIO_PERMISO }
 
-    suspend fun buscar(): Resultado = withContext(Dispatchers.IO) {
+    /** Busca y deja en el log el motivo si falla (la UI solo muestra "sin red"). */
+    suspend fun buscar(): Resultado = buscarSinLog().also { r ->
+        if (r is Resultado.Falla) runCatching { Log.w("Actualizador", "No se pudo buscar versión: ${r.motivo}") }
+    }
+
+    private suspend fun buscarSinLog(): Resultado = withContext(Dispatchers.IO) {
         try {
             val texto = Http.get(
                 URL_ULTIMA, TIMEOUT_MS,

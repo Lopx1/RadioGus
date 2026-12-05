@@ -20,6 +20,8 @@ android {
 
     // Firma fija (guardada como secreto en GitHub) para que las actualizaciones instalen encima
     val clave = System.getenv("FIRMA_ARCHIVO")
+    // En GitHub nunca publicar con la clave debug: no instalaría encima de la app de papá
+    if (System.getenv("CI") != null && clave == null) error("Falta el secreto FIRMA_B64: no se publica sin la firma propia")
     signingConfigs {
         if (clave != null) {
             create("propia") {

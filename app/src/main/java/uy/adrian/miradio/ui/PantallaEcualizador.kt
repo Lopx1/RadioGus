@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -171,11 +170,11 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
 
         // "A mano" es el nombre que se guardaba antes para los niveles sueltos
         var presetElegido by remember {
-            mutableStateOf((prefs.getString("eq_preset_nombre", "Plano") ?: "Plano").let { if (it == "A mano") "Personalizado" else it })
+            mutableStateOf((prefs.getString(Prefs.EQ_PRESET_NOMBRE, "Plano") ?: "Plano").let { if (it == "A mano") "Personalizado" else it })
         }
         fun elegirPreset(nombre: String, valores: List<Int>) {
             presetElegido = nombre
-            prefs.edit().putString("eq_preset_nombre", nombre).apply()
+            prefs.edit().putString(Prefs.EQ_PRESET_NOMBRE, nombre).apply()
             usar(valores)
         }
 
@@ -281,7 +280,7 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                                 onCambio = {
                                     niveles[i] = it
                                     presetElegido = "Personalizado"
-                                    prefs.edit().putString("eq_preset_nombre", "Personalizado").apply()
+                                    prefs.edit().putString(Prefs.EQ_PRESET_NOMBRE, "Personalizado").apply()
                                     guardar(); encender()
                                 },
                             )
@@ -310,7 +309,7 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                 if (existente >= 0) guardados[existente] = nuevo else guardados.add(nuevo)
                 PresetsEq.guardar(prefs, guardados.toList())
                 presetElegido = limpio
-                prefs.edit().putString("eq_preset_nombre", limpio).apply()
+                prefs.edit().putString(Prefs.EQ_PRESET_NOMBRE, limpio).apply()
                 guardando = false
             }
             AlertDialog(
@@ -339,7 +338,7 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                         PresetsEq.guardar(prefs, guardados.toList())
                         if (presetElegido == nombreBorrar) {
                             presetElegido = "Personalizado"
-                            prefs.edit().putString("eq_preset_nombre", "Personalizado").apply()
+                            prefs.edit().putString(Prefs.EQ_PRESET_NOMBRE, "Personalizado").apply()
                         }
                         porBorrar = null
                     }, Modifier.heightIn(min = 56.dp)) { Text("Borrar", fontSize = 18.sp) }
@@ -411,6 +410,13 @@ private fun repartir(db: List<Float>, cantidad: Int): List<Int> = List(cantidad)
 private fun textoHz(hz: Int): String =
     if (hz >= 1000) String.format(Locale.US, if (hz % 1000 == 0) "%.0fk" else "%.1fk", hz / 1000f) else "$hz"
 
+/** Valor del fader según dónde se toca (de arriba a abajo); engancha en 0 cerca del centro. */
+private fun valorDesdeY(y: Float, alto: Int, min: Int, max: Int): Int {
+    val t = 1f - (y / alto).coerceIn(0f, 1f)
+    val v = (min + t * (max - min)).roundToInt()
+    return if (abs(v) < (max - min) * 0.04f) 0 else v
+}
+
 /** Fader vertical tipo consola vieja. */
 @Composable
 private fun Fader(nombre: String, valor: Int, min: Int, max: Int, encendido: Boolean, modifier: Modifier = Modifier, onCambio: (Int) -> Unit) {
@@ -425,22 +431,12 @@ private fun Fader(nombre: String, valor: Int, min: Int, max: Int, encendido: Boo
                 setProgress { v -> cambiar(v.roundToInt().coerceIn(min, max)); true }
             }
             .pointerInput(min, max) {
-                fun desdeY(y: Float): Int {
-                    val t = 1f - (y / size.height).coerceIn(0f, 1f)
-                    val v = (min + t * (max - min)).roundToInt()
-                    return if (abs(v) < (max - min) * 0.04f) 0 else v // engancha en 0
-                }
-                detectTapGestures { cambiar(desdeY(it.y)) }
+                detectTapGestures { cambiar(valorDesdeY(it.y, size.height, min, max)) }
             }
             .pointerInput(min, max) {
-                fun desdeY(y: Float): Int {
-                    val t = 1f - (y / size.height).coerceIn(0f, 1f)
-                    val v = (min + t * (max - min)).roundToInt()
-                    return if (abs(v) < (max - min) * 0.04f) 0 else v
-                }
                 detectVerticalDragGestures { cambio, _ ->
                     cambio.consume()
-                    cambiar(desdeY(cambio.position.y))
+                    cambiar(valorDesdeY(cambio.position.y, size.height, min, max))
                 }
             },
     ) {
@@ -448,7 +444,7 @@ private fun Fader(nombre: String, valor: Int, min: Int, max: Int, encendido: Boo
         val margen = 10.dp.toPx()
         val alto = size.height - 2 * margen
         // Riel
-        drawRoundRect(Color(0xFF151515), Offset(cx - 3.dp.toPx(), margen), Size(6.dp.toPx(), alto), CornerRadius(3.dp.toPx()))
+        drawRoundRect(Retro.ranura, Offset(cx - 3.dp.toPx(), margen), Size(6.dp.toPx(), alto), CornerRadius(3.dp.toPx()))
         // Rayitas
         for (k in 0..8) {
             val y = margen + alto * k / 8f

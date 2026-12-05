@@ -18,6 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import uy.adrian.miradio.data.Prefs
 import java.time.LocalTime
@@ -36,13 +39,18 @@ private fun Context.actividad(): Activity? {
     return null
 }
 
-/** Hora del teléfono, que se vuelve a leer justo al empezar cada minuto. */
+/** Hora del teléfono, que se vuelve a leer justo al empezar cada minuto (solo con la pantalla a la vista). */
 @Composable
-fun horaActual(): State<LocalTime> = produceState(LocalTime.now()) {
-    while (true) {
-        value = LocalTime.now()
-        val resto = 60_000L - (System.currentTimeMillis() % 60_000L)
-        delay(resto + 50L)
+fun horaActual(): State<LocalTime> {
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    return produceState(LocalTime.now(), ciclo) {
+        ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = LocalTime.now()
+                val resto = 60_000L - (System.currentTimeMillis() % 60_000L)
+                delay(resto + 50L)
+            }
+        }
     }
 }
 

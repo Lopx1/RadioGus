@@ -74,14 +74,27 @@ object Agregar {
 
     /** Guarda lo encontrado y avisa "Agregado". Un canal nuevo se revisa enseguida (si está en vivo). */
     fun guardar(context: Context, r: ResultadoAgregar): Emisora? {
-        val e = when (r) {
-            is ResultadoAgregar.Canal -> r.e.also { Repositorio.agregarCanal(it) }
-            is ResultadoAgregar.Radio -> r.e.also { Repositorio.agregarPropia(it) }
-            is ResultadoAgregar.Error -> return null
-        }
+        val e = emisoraDe(r) ?: return null
+        if (r is ResultadoAgregar.Canal) Repositorio.agregarCanal(e) else Repositorio.agregarPropia(e)
         Toast.makeText(context.applicationContext, "Agregado", Toast.LENGTH_SHORT).show()
         if (r is ResultadoAgregar.Canal) scope.launch { runCatching { VigiaVivos.revisar() } }
         return e
+    }
+
+    private const val ERROR_VERIFICAR = "No se pudo verificar el enlace. Revisá la conexión a internet."
+
+    /** Texto del cartel cuando la búsqueda de canales falla (sin red): distinto de "no hay resultados". */
+    const val ERROR_BUSCAR = "No se pudo buscar. Revisá la conexión a internet."
+
+    /** Mira un enlace (pegado o compartido); si la consulta falla, devuelve un error para mostrar. */
+    suspend fun analizar(context: Context, texto: String): ResultadoAgregar =
+        runCatching { Repositorio.agregarPorEnlace(context, texto) }
+            .getOrElse { ResultadoAgregar.Error(ERROR_VERIFICAR) }
+
+    fun emisoraDe(r: ResultadoAgregar): Emisora? = when (r) {
+        is ResultadoAgregar.Canal -> r.e
+        is ResultadoAgregar.Radio -> r.e
+        is ResultadoAgregar.Error -> null
     }
 
     fun yaLoTenes(context: Context) {
@@ -172,9 +185,36 @@ private fun DialogoError(mensaje: String, onCerrar: () -> Unit) {
     )
 }
 
+/** "¿Revisar este enlace?": lo compartido se muestra primero; recién al confirmar se consulta en internet. */
+@Composable
+private fun DialogoRevisarEnlace(enlace: String, onRevisar: () -> Unit, onCancelar: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancelar,
+        title = { Text("¿Revisar este enlace?", fontSize = 22.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text(Agregar.acortar(enlace), color = Retro.texto, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.size(8.dp))
+                Text("Se consulta en internet para ver si se puede agregar.", color = Retro.textoSuave, fontSize = 16.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onRevisar, modifier = Modifier.heightIn(min = 56.dp)) {
+                Text("Revisar enlace", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Retro.acento)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancelar, modifier = Modifier.heightIn(min = 56.dp)) {
+                Text("Cancelar", fontSize = 20.sp)
+            }
+        },
+    )
+}
+
 /**
- * Texto que llegó por Compartir (por ejemplo desde YouTube): lo busca, pregunta "¿Agregar el canal X?"
- * y al confirmar lo guarda y llama a [onAgregado] (la app abre la banda que corresponde).
+ * Texto que llegó por Compartir (por ejemplo desde YouTube): muestra el enlace y pregunta si revisarlo;
+ * al confirmar lo busca, pregunta "¿Agregar el canal X?" y al confirmar lo guarda y llama a [onAgregado]
+ * (la app abre la banda que corresponde).
  */
 @Composable
 fun DialogoCompartido(onAgregado: (Emisora) -> Unit) {
@@ -183,34 +223,46 @@ fun DialogoCompartido(onAgregado: (Emisora) -> Unit) {
     var buscando by remember { mutableStateOf(false) }
     var confirmar by remember { mutableStateOf<ResultadoAgregar?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(texto) {
-        val t = texto ?: return@LaunchedEffect
-        confirmar = null
-        error = null
+    // Enlace que espera el "Revisar enlace" del usuario (null = nada pendiente)
+    var porRevisar by remember { mutableStateOf<String?>(null) }
+    // Enlace que se está consultando; al cambiar o borrarse, la consulta en curso se cancela sola
+    var aRevisar by remember { mutableStateOf<String?>(null) }
+
+    suspend fun revisar(t: String) {
         buscando = true
-        val r = runCatching { Repositorio.agregarPorEnlace(context, t) }
-            .getOrElse { ResultadoAgregar.Error("No se pudo verificar el enlace. Revisá la conexión a internet.") }
+        val r = Agregar.analizar(context, t)
         buscando = false
         when {
             r is ResultadoAgregar.Error -> error = r.mensaje
             Agregar.yaGuardado(r) -> {
                 Agregar.yaLoTenes(context)
                 Agregar.compartido.value = null
-                when (r) {
-                    is ResultadoAgregar.Canal -> onAgregado(r.e)
-                    is ResultadoAgregar.Radio -> onAgregado(r.e)
-                    else -> {}
-                }
+                Agregar.emisoraDe(r)?.let(onAgregado)
             }
             else -> confirmar = r
         }
     }
+
+    LaunchedEffect(texto) {
+        val t = texto
+        confirmar = null
+        error = null
+        buscando = false
+        porRevisar = null
+        aRevisar = null
+        if (t == null) return@LaunchedEffect
+        // Sin enlace en el texto no hay nada que consultar: el error sale enseguida, sin red
+        if (YouTube.extraerEnlace(t) == null) aRevisar = t else porRevisar = t
+    }
+    LaunchedEffect(aRevisar) { aRevisar?.let { revisar(it) } }
     if (texto == null) return
     val cerrar = {
         Agregar.compartido.value = null
         buscando = false
         confirmar = null
         error = null
+        porRevisar = null
+        aRevisar = null
     }
     when {
         buscando -> DialogoBuscando(cerrar)
@@ -221,6 +273,14 @@ fun DialogoCompartido(onAgregado: (Emisora) -> Unit) {
                 val e = Agregar.guardar(context, confirmar!!)
                 cerrar()
                 e?.let(onAgregado)
+            },
+            onCancelar = cerrar,
+        )
+        porRevisar != null -> DialogoRevisarEnlace(
+            YouTube.extraerEnlace(porRevisar!!) ?: porRevisar!!,
+            onRevisar = {
+                aRevisar = porRevisar
+                porRevisar = null
             },
             onCancelar = cerrar,
         )
@@ -247,6 +307,7 @@ fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
     var consulta by remember { mutableStateOf("") }
     var buscandoCanales by remember { mutableStateOf(false) }
     var canales by remember { mutableStateOf<List<CanalYT>?>(null) }
+    var errorBusqueda by remember { mutableStateOf<String?>(null) }
 
     // Si al abrir hay un enlace copiado, se ofrece arriba
     LaunchedEffect(Unit) {
@@ -259,8 +320,7 @@ fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
             scope.launch {
                 error = null
                 buscandoEnlace = true
-                val r = runCatching { Repositorio.agregarPorEnlace(context, t) }
-                    .getOrElse { ResultadoAgregar.Error("No se pudo verificar el enlace. Revisá la conexión a internet.") }
+                val r = Agregar.analizar(context, t)
                 buscandoEnlace = false
                 when {
                     r is ResultadoAgregar.Error -> error = r.mensaje
@@ -275,7 +335,11 @@ fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
         if (q.isNotEmpty() && !buscandoCanales) {
             scope.launch {
                 buscandoCanales = true
-                canales = runCatching { YouTube.buscarCanales(q, 5) }.getOrDefault(emptyList()).take(5)
+                errorBusqueda = null
+                // Fallar (sin red) no es lo mismo que no encontrar nada
+                runCatching { YouTube.buscarCanales(q, 5) }
+                    .onSuccess { canales = it.take(5) }
+                    .onFailure { canales = null; errorBusqueda = Agregar.ERROR_BUSCAR }
                 buscandoCanales = false
             }
         }
@@ -322,6 +386,8 @@ fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
             buscandoCanales -> Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) {
                 CircularProgressIndicator(color = Retro.linea)
             }
+            errorBusqueda != null ->
+                Text(errorBusqueda!!, color = Retro.acento, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             lista != null && lista.isEmpty() ->
                 Text("No se encontraron canales para \"${consulta.trim()}\".", color = Retro.textoSuave, fontSize = 16.sp)
             lista != null -> lista.forEach { c ->

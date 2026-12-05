@@ -8,6 +8,25 @@ import java.util.Locale
 /** YT = canales de YouTube en vivo (se portan como WEB: sin frecuencia). */
 enum class Banda { FM, AM, WEB, YT }
 
+/** Rótulo de la tecla de banda: YT se muestra como "EN VIVO", el resto por su nombre. */
+val Banda.etiqueta: String get() = if (this == Banda.YT) "EN VIVO" else name
+
+/**
+ * Texto para la fuente de 7 segmentos: [fantasma] son los segmentos apagados de atrás y
+ * [valor] el número, con los espacios como '!' (en DSEG es "segmento apagado").
+ */
+data class Segmentos7(val fantasma: String, val valor: String)
+
+/** Dígitos para [fantasma] ("888", "888.8"…) con [valor] ya formateado (con espacios a la izquierda). */
+fun segmentos7(fantasma: String, valor: String) = Segmentos7(fantasma, valor.replace(' ', '!'))
+
+/** Frecuencia en segmentos: "888.8" para FM (MHz), "8888" para AM (kHz); null para WEB y YT. */
+fun segmentosFrecuencia(banda: Banda, frecuencia: Double): Segmentos7? = when (banda) {
+    Banda.FM -> segmentos7("888.8", String.format(Locale.US, "%5.1f", frecuencia))
+    Banda.AM -> segmentos7("8888", String.format(Locale.US, "%4d", frecuencia.toInt()))
+    Banda.WEB, Banda.YT -> null
+}
+
 enum class Calidad(val titulo: String, val detalle: String) {
     AUTO("Automática", "Máxima con Wi‑Fi; ahorro con datos móviles."),
     AHORRO("Ahorro", "Hasta 64 kbps · unos 29 MB por hora"),

@@ -62,6 +62,10 @@ object Retro {
     val boton = Color(0xFF4A4A4A)
     val botonOscuro = Color(0xFF3A3A3A)
     val acento = Color(0xFFFFB300)
+    /** Avisos y la burbuja flotante al arrastrarla sobre el botón de cerrar. */
+    val rojo = Color(0xFFE53935)
+    /** Hueco oscuro de las llaves y de la ranura de los controles deslizantes. */
+    val ranura = Color(0xFF151515)
     val vivo = Color(0xFF66BB6A)
 
     // Derivados del skin de colores, para que toda la pantalla principal siga al tema elegido
@@ -175,7 +179,7 @@ fun OpcionRetro(
 @Composable
 fun InterruptorRetro(prendido: Boolean, onCambio: (Boolean) -> Unit) {
     Row(
-        Modifier.height(48.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF151515))
+        Modifier.height(48.dp).clip(RoundedCornerShape(6.dp)).background(Retro.ranura)
             .border(1.dp, Retro.boton, RoundedCornerShape(6.dp)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

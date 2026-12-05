@@ -1,18 +1,19 @@
 package uy.adrian.miradio.ui
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import uy.adrian.miradio.data.etiqueta
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -21,9 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -31,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Emisora
 import kotlin.math.exp
@@ -57,10 +57,12 @@ fun DialVentana(
     /** Ids que se dibujan apagados (en gris): canales de YouTube que no están en vivo. */
     apagadas: Set<String> = emptySet(),
 ) {
+    // El valor va como estado: al arrastrar solo se redibuja la aguja, sin rearmar el resto de la ventana
+    val valorS = rememberUpdatedState(valor)
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         // Todo el ancho del bloque; de alto hasta la mitad del ancho, así no queda una ventana cuadrada
         val altoVentana = minOf(maxHeight, maxWidth / 2.0f)
-        VentanaEscala(banda, emisoras, valor, onMover, onSoltar, escalaNumeros, margenLados, apagadas, Modifier.fillMaxWidth().height(altoVentana))
+        VentanaEscala(banda, emisoras, valorS, onMover, onSoltar, escalaNumeros, margenLados, apagadas, Modifier.fillMaxWidth().height(altoVentana))
     }
 }
 
@@ -83,7 +85,7 @@ private fun valorDeFraccion(banda: Banda, t: Float, rango: ClosedFloatingPointRa
 }
 
 /** Rótulo de la fila en el vidrio. */
-private fun nombreFila(b: Banda): String = if (b == Banda.YT) "EN VIVO" else b.name
+private fun nombreFila(b: Banda): String = b.etiqueta
 
 private data class Marca(val valor: Float, val texto: String?)
 
@@ -108,11 +110,17 @@ private fun escalaWeb(total: Int, pasoNumeros: Int): Pair<List<Float>, List<Marc
     return rayas to numeros
 }
 
+private val ESCALA_FM = escalaFm()
+private val ESCALA_AM = escalaAm()
+
+// OJO: el paso de la numeración WEB/YT acá se elige por el ancho que ocupa cada radio (ver pasoNumeros
+// más abajo); DialDibujo lo decide por el total de radios (cada 1, 5 o 10). Son dos diseños: no se unifican.
+
 @Composable
 private fun VentanaEscala(
     banda: Banda,
     emisoras: List<Emisora>,
-    valor: Float,
+    valor: State<Float>,
     onMover: (Float) -> Unit,
     onSoltar: (Float) -> Unit,
     escalaNumeros: Float,
@@ -122,69 +130,103 @@ private fun VentanaEscala(
 ) {
     val medidor = rememberTextMeasurer()
     val rango = rangoDial(banda, emisoras.size)
-    val valorActual by rememberUpdatedState(valor)
-    val mover by rememberUpdatedState(onMover)
-    val soltar by rememberUpdatedState(onSoltar)
+    // Lo que usa el dibujo fijo, como estados: si no cambia de verdad, el dibujo no se rearma
+    val bandaS = rememberUpdatedState(banda)
+    val emisorasS = rememberUpdatedState(emisoras)
+    val apagadasS = rememberUpdatedState(apagadas)
+    val escalaS = rememberUpdatedState(escalaNumeros)
+    val margenS = rememberUpdatedState(margenLados)
     // Dónde quedó la escala al dibujar (x inicial y final), para que el dedo coincida
-    val limites = remember { FloatArray(2) }
+    val limites = remember { LimitesEscala() }
 
-    fun aValor(x: Float): Float {
-        val ancho = (limites[1] - limites[0]).coerceAtLeast(1f)
-        val t = ((x - limites[0]) / ancho).coerceIn(0f, 1f)
-        return valorDeFraccion(banda, t, rango)
-    }
-
-    Canvas(
+    Spacer(
         modifier
             .semantics { contentDescription = "Dial de sintonía" }
-            .pointerInput(banda, emisoras.size) {
-                detectTapGestures { soltar(aValor(it.x)) }
-            }
-            .pointerInput(banda, emisoras.size) {
-                var v = valorActual
-                detectHorizontalDragGestures(
-                    onDragStart = { v = valorActual },
-                    onDragEnd = { soltar(v) },
-                    onDragCancel = { soltar(v) },
-                ) { cambio, dx ->
-                    cambio.consume()
-                    val ancho = (limites[1] - limites[0]).coerceAtLeast(1f)
-                    v = valorDeFraccion(banda, fraccion(banda, v, rango) + dx / ancho, rango)
-                    mover(v)
-                }
+            .gestosDial(
+                banda, emisoras.size, valor,
+                aValor = { x -> valorDeFraccion(banda, limites.fraccionDe(x), rango) },
+                arrastrar = { v, dx -> valorDeFraccion(banda, fraccion(banda, v, rango) + dx / limites.ancho, rango) },
+                onMover = onMover,
+                onSoltar = onSoltar,
+            )
+            .drawWithCache {
+                dibujoVentana(
+                    medidor, bandaS.value, emisorasS.value, apagadasS.value, escalaS.value,
+                    margenS.value.toPx(), limites,
+                ) { valor.value }
             },
-    ) {
-        dibujarVentana(medidor, banda, emisoras, valor, rango, escalaNumeros, limites, margenLados.toPx(), apagadas)
-    }
+    )
 }
 
-private fun DrawScope.dibujarVentana(
+/** Todo lo fijo de una fila de la escala (FM, AM o la lista), ya medido y calculado. */
+private class FilaVentana(
+    val ry: Float,
+    val altoFila: Float,
+    val luz: Brush?,
+    val yBase: Float,
+    val largo: Float,
+    val colorFuerte: Color,
+    val colorSuave: Color,
+    val rayasX: FloatArray,
+    val rayasGrande: BooleanArray,
+    /** Marcas con número que no tienen raya propia: llevan una raya grande aparte. */
+    val extrasX: FloatArray,
+    /** Números que entran sin pisarse, con su lugar. */
+    val numeros: List<Pair<TextLayoutResult, Offset>>,
+    val nombre: TextLayoutResult,
+    val nombrePos: Offset,
+    val unidad: TextLayoutResult?,
+    val unidadPos: Offset,
+    val puntosX: FloatArray,
+    val puntosOn: BooleanArray,
+    val yPuntos: Float,
+)
+
+/**
+ * La ventana entera. Todo lo que depende solo del tamaño, la banda, la lista y el tema (medir los textos,
+ * las escalas, los pinceles, los puntitos) se arma una sola vez acá; en cada cuadro solo se lee [valor]
+ * para mover la aguja.
+ */
+private fun CacheDrawScope.dibujoVentana(
     medidor: TextMeasurer,
     banda: Banda,
     emisoras: List<Emisora>,
-    valor: Float,
-    rango: ClosedFloatingPointRange<Float>,
-    escalaNumeros: Float,
-    limites: FloatArray,
-    reservaLados: Float,
     apagadas: Set<String>,
-) {
+    escalaNumeros: Float,
+    reservaLados: Float,
+    limites: LimitesEscala,
+    valor: () -> Float,
+): DrawResult {
     val w = size.width
     val h = size.height
-    val lado = size.minDimension
+    val lado = minOf(w, h)
+    val rango = rangoDial(banda, emisoras.size)
+    val lista = esDeLista(banda)
+
+    // Colores del tema: al leerlos acá, si cambia el tema se rearma el dibujo
+    val marcoClaro = Retro.marcoClaro
+    val marcoOscuro = Retro.marcoOscuro
+    val visor = Retro.visor
+    val digito = Retro.digito
+    val aguja = Retro.aguja
+    val linea = Retro.linea
+    val acento = Retro.acento
+    val sinSenal = Retro.sinSenal
 
     // Marco: del color del tema (más claro arriba, más oscuro abajo), con un bisel claro arriba
     val marco = (lado * 0.07f).coerceIn(5.dp.toPx(), 14.dp.toPx())
     val radioMarco = (lado * 0.12f).coerceIn(8.dp.toPx(), 18.dp.toPx())
-    drawRoundRect(
-        Brush.verticalGradient(listOf(Retro.marcoClaro, Retro.marcoOscuro)),
-        cornerRadius = CornerRadius(radioMarco),
-    )
-    drawRoundRect(
-        Color.White.copy(alpha = 0.10f), topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
-        size = Size(w - 2.dp.toPx(), h - 2.dp.toPx()), cornerRadius = CornerRadius(radioMarco),
-        style = Stroke(1.dp.toPx()),
-    )
+    val esquinaMarco = CornerRadius(radioMarco)
+    val pincelMarco = Brush.verticalGradient(listOf(marcoClaro, marcoOscuro))
+    val colorBisel = Color.White.copy(alpha = 0.10f)
+    val origenBisel = Offset(1.dp.toPx(), 1.dp.toPx())
+    val tamBisel = Size(w - 2.dp.toPx(), h - 2.dp.toPx())
+    val trazoBisel = Stroke(1.dp.toPx())
+
+    fun DrawScope.pintarMarco() {
+        drawRoundRect(pincelMarco, cornerRadius = esquinaMarco)
+        drawRoundRect(colorBisel, topLeft = origenBisel, size = tamBisel, cornerRadius = esquinaMarco, style = trazoBisel)
+    }
 
     // Vidrio
     val radioVidrio = (radioMarco - marco * 0.5f).coerceAtLeast(4.dp.toPx())
@@ -192,14 +234,18 @@ private fun DrawScope.dibujarVentana(
     val vy0 = marco
     val vAncho = w - 2 * marco
     val vAlto = h - 2 * marco
-    if (vAncho <= 0f || vAlto <= 0f) return
-    drawRoundRect(Color.Black, Offset(vx0 - 1.5.dp.toPx(), vy0 - 1.5.dp.toPx()), Size(vAncho + 3.dp.toPx(), vAlto + 3.dp.toPx()), CornerRadius(radioVidrio + 1.5.dp.toPx()))
-    drawRoundRect(Retro.visor, Offset(vx0, vy0), Size(vAncho, vAlto), CornerRadius(radioVidrio))
+    if (vAncho <= 0f || vAlto <= 0f) return onDrawBehind { pintarMarco() }
+    val origenVidrio = Offset(vx0, vy0)
+    val tamVidrio = Size(vAncho, vAlto)
+    val esquinaVidrio = CornerRadius(radioVidrio)
+    val origenContorno = Offset(vx0 - 1.5.dp.toPx(), vy0 - 1.5.dp.toPx())
+    val tamContorno = Size(vAncho + 3.dp.toPx(), vAlto + 3.dp.toPx())
+    val esquinaContorno = CornerRadius(radioVidrio + 1.5.dp.toPx())
     // Sombra interior de arriba (el vidrio está hundido en el marco)
-    drawRoundRect(
-        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), startY = vy0, endY = vy0 + vAlto * 0.25f),
-        Offset(vx0, vy0), Size(vAncho, vAlto * 0.25f), CornerRadius(radioVidrio),
+    val sombraInterior = Brush.verticalGradient(
+        listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), startY = vy0, endY = vy0 + vAlto * 0.25f,
     )
+    val tamSombraInterior = Size(vAncho, vAlto * 0.25f)
 
     // Contenido: filas de escala
     val pad = (lado * 0.05f).coerceIn(4.dp.toPx(), 12.dp.toPx())
@@ -208,13 +254,13 @@ private fun DrawScope.dibujarVentana(
     val ix1 = minOf(vx0 + vAncho - pad, w - reservaLados).coerceAtLeast(ix0 + 1f)
     val iy0 = vy0 + pad * 0.6f
     val iy1 = vy0 + vAlto - pad * 0.6f
-    val filas = if (esDeLista(banda)) listOf(banda) else listOf(Banda.FM, Banda.AM)
+    val filas = if (lista) listOf(banda) else listOf(Banda.FM, Banda.AM)
     val altoFila = (iy1 - iy0) / filas.size
 
     // Rótulos chicos pegados a los bordes, para que la escala use casi todo el vidrio
     val nombres = filas.map { nombreFila(it) }
-    val unidades = if (esDeLista(banda)) emptyList() else listOf("MHz", "kHz")
-    val textoMasAncho = if (esDeLista(banda)) emisoras.size.coerceAtLeast(1).toString() else "108"
+    val unidades = if (lista) emptyList() else listOf("MHz", "kHz")
+    val textoMasAncho = if (lista) emisoras.size.coerceAtLeast(1).toString() else "108"
 
     // Letra: la que entre en el alto de la fila; si los números no caben a lo ancho, se achica
     // (saltear números queda como último recurso, más abajo)
@@ -236,9 +282,9 @@ private fun DrawScope.dibujarVentana(
         val margenInterno = letra * 0.3f
         x0 = ix0 + anchoIzq + mitadNumero + margenInterno
         x1 = (ix1 - anchoDer - mitadNumero - margenInterno).coerceAtLeast(x0 + 1f)
-        if (esDeLista(banda)) break
+        if (lista) break
         var factor = 1f
-        listOf(escalaFm(), escalaAm()).zip(listOf(Banda.FM, Banda.AM)).forEach { (escala, fila) ->
+        listOf(ESCALA_FM, ESCALA_AM).zip(listOf(Banda.FM, Banda.AM)).forEach { (escala, fila) ->
             val r = rangoDial(fila, 0)
             val marcas = escala.second
             for (k in 1 until marcas.size) {
@@ -252,31 +298,41 @@ private fun DrawScope.dibujarVentana(
         if (factor >= 0.99f || letra <= 8.dp.toPx()) break
         letra = (letra * factor * 0.97f).coerceAtLeast(8.dp.toPx())
     }
-    limites[0] = x0
-    limites[1] = x1
+    limites.x0 = x0
+    limites.x1 = x1
 
     val altoNumero = medidor.measure("88", estiloNumero).size.height.toFloat()
 
     // Aguja DETRÁS de la escala (como en las radios de verdad, la escala está impresa en el vidrio)
-    val ax = x0 + fraccion(banda, valor, rango) * (x1 - x0)
     val anchoAguja = (letra * 0.16f).coerceIn(2.5.dp.toPx(), 4.dp.toPx())
     val arriba = vy0 + pad * 0.5f
     val abajo = vy0 + vAlto - pad * 0.5f
-    drawLine(Color.Black.copy(alpha = 0.45f), Offset(ax + 1.5.dp.toPx(), arriba + 1.5.dp.toPx()), Offset(ax + 1.5.dp.toPx(), abajo + 1.5.dp.toPx()), anchoAguja)
-    drawLine(Retro.aguja.copy(alpha = 0.22f), Offset(ax, arriba), Offset(ax, abajo), anchoAguja * 3f, cap = StrokeCap.Round)
-    drawLine(Retro.aguja, Offset(ax, arriba), Offset(ax, abajo), anchoAguja, cap = StrokeCap.Round)
+    val corrSombra = 1.5.dp.toPx()
+    val sombraAguja = Color.Black.copy(alpha = 0.45f)
+    val haloAguja = aguja.copy(alpha = 0.22f)
 
-    filas.forEachIndexed { i, fila ->
+    // Las filas
+    val gap = 3.dp.toPx()
+    val grosorBase = 1.dp.toPx()
+    val grosorGrande = 2.dp.toPx()
+    val grosorChico = 1.2.dp.toPx()
+    val minGap = letra * 0.2f
+    // Los puntitos de las radios: solo en la fila encendida (y en una lista, si no son demasiadas)
+    val mostrarPuntos = !lista || emisoras.size <= MAX_PUNTITOS_LISTA
+    val indices = if (mostrarPuntos) indicesPorId(emisoras) else emptyMap()
+    val radioPunto = 1.4.dp.toPx()
+    val trazoApagado = Stroke(0.8.dp.toPx())
+
+    val datosFilas = filas.mapIndexed { i, fila ->
         val activa = fila == banda
         val ry = iy0 + i * altoFila
         val rangoFila = rangoDial(fila, emisoras.size)
         fun x(v: Float) = x0 + fraccion(fila, v, rangoFila) * (x1 - x0)
 
-        val colorFuerte = if (activa) Retro.digito else Retro.digito.copy(alpha = 0.28f)
-        val colorSuave = if (activa) Retro.digito.copy(alpha = 0.65f) else Retro.digito.copy(alpha = 0.20f)
+        val colorFuerte = if (activa) digito else digito.copy(alpha = 0.28f)
+        val colorSuave = if (activa) digito.copy(alpha = 0.65f) else digito.copy(alpha = 0.20f)
 
         // Bloque de la fila: números, rayitas, línea base y puntitos, centrado en su alto
-        val gap = 3.dp.toPx()
         val sobra = altoFila - altoNumero - gap - 8.dp.toPx()
         val largo = (sobra * 0.6f).coerceIn(4.dp.toPx(), 18.dp.toPx())
         val bloque = altoNumero + gap + largo + 8.dp.toPx()
@@ -286,19 +342,16 @@ private fun DrawScope.dibujarVentana(
         val yPuntos = yBase + 4.5.dp.toPx()
 
         // Luz de atrás en la fila encendida
-        if (activa) {
-            drawRect(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, Retro.acento.copy(alpha = 0.10f), Color.Transparent),
-                    startY = ry, endY = ry + altoFila,
-                ),
-                Offset(ix0, ry), Size(ix1 - ix0, altoFila),
+        val luz = if (activa) {
+            Brush.verticalGradient(
+                listOf(Color.Transparent, acento.copy(alpha = 0.10f), Color.Transparent),
+                startY = ry, endY = ry + altoFila,
             )
-        }
+        } else null
 
         val (rayas, marcas) = when (fila) {
-            Banda.FM -> escalaFm()
-            Banda.AM -> escalaAm()
+            Banda.FM -> ESCALA_FM
+            Banda.AM -> ESCALA_AM
             Banda.WEB, Banda.YT -> {
                 val n = emisoras.size.coerceAtLeast(1)
                 val porRadio = (x1 - x0) / maxOf(1, n - 1)
@@ -310,74 +363,116 @@ private fun DrawScope.dibujarVentana(
         }
         val valoresConNumero = marcas.map { it.valor }.toSet()
 
-        // Línea base y rayitas
-        drawLine(colorSuave, Offset(x0, yBase), Offset(x1, yBase), 1.dp.toPx())
-        rayas.forEach { v ->
-            if (v < rangoFila.start || v > rangoFila.endInclusive) return@forEach
-            val grande = v in valoresConNumero
-            val l = if (grande) largo else largo * 0.5f
-            drawLine(
-                if (grande) colorFuerte else colorSuave,
-                Offset(x(v), yBase - l), Offset(x(v), yBase),
-                (if (grande) 2.dp else 1.2.dp).toPx(),
-            )
-        }
-        marcas.forEach { m ->
-            if (m.valor in valoresConNumero && rayas.none { it == m.valor }) {
-                drawLine(colorFuerte, Offset(x(m.valor), yBase - largo), Offset(x(m.valor), yBase), 2.dp.toPx())
-            }
-        }
+        // Rayitas dentro del rango de la fila (las con número, más grandes)
+        val visibles = rayas.filter { it >= rangoFila.start && it <= rangoFila.endInclusive }
+        val rayasX = FloatArray(visibles.size) { x(visibles[it]) }
+        val rayasGrande = BooleanArray(visibles.size) { visibles[it] in valoresConNumero }
+        val extrasX = marcas.filter { it.valor in valoresConNumero && rayas.none { r -> r == it.valor } }
+            .map { x(it.valor) }.toFloatArray()
 
         // Números sin pisarse: se quedan siempre el primero y el último
         val estiloFila = estiloNumero.copy(color = colorFuerte)
         val medidos = marcas.map { it to medidor.measure(it.texto ?: "", estiloFila) }
-        val minGap = letra * 0.2f
         val ultimo = medidos.lastOrNull()
         val izqUltimo = ultimo?.let { x(it.first.valor) - it.second.size.width / 2f } ?: Float.MAX_VALUE
         var derechaPrevia = -Float.MAX_VALUE
+        val numeros = ArrayList<Pair<TextLayoutResult, Offset>>()
         medidos.forEachIndexed { k, (m, t) ->
             val izq = x(m.valor) - t.size.width / 2f
             val der = izq + t.size.width
             val esExtremo = k == 0 || k == medidos.lastIndex
             if (!esExtremo && (izq < derechaPrevia + minGap || der > izqUltimo - minGap)) return@forEachIndexed
-            drawText(t, topLeft = Offset(izq, by))
+            numeros += t to Offset(izq, by)
             derechaPrevia = der
         }
 
         // Nombre de la banda a la izquierda y unidad a la derecha
-        val nombre = medidor.measure(nombreFila(fila), estiloBanda.copy(color = if (activa) Retro.acento else Retro.digito.copy(alpha = 0.28f)))
+        val nombre = medidor.measure(nombreFila(fila), estiloBanda.copy(color = if (activa) acento else digito.copy(alpha = 0.28f)))
         val centroFila = (by + yBase) / 2f
-        drawText(nombre, topLeft = Offset(ix0, centroFila - nombre.size.height / 2f))
-        val unidad = when (fila) {
+        val nombrePos = Offset(ix0, centroFila - nombre.size.height / 2f)
+        val textoUnidad = when (fila) {
             Banda.FM -> "MHz"
             Banda.AM -> "kHz"
             Banda.WEB, Banda.YT -> null
         }
-        if (unidad != null) {
-            val u = medidor.measure(unidad, estiloUnidad.copy(color = colorSuave))
-            drawText(u, topLeft = Offset(ix1 - u.size.width, centroFila - u.size.height / 2f))
-        }
+        val unidad = textoUnidad?.let { medidor.measure(it, estiloUnidad.copy(color = colorSuave)) }
+        val unidadPos = if (unidad != null) Offset(ix1 - unidad.size.width, centroFila - unidad.size.height / 2f) else Offset.Zero
 
         // Puntitos de las radios, solo en la fila encendida
-        if (activa && (!esDeLista(fila) || emisoras.size <= 150)) {
-            val radio = 1.4.dp.toPx()
+        val puntosX: FloatArray
+        val puntosOn: BooleanArray
+        if (activa && mostrarPuntos) {
+            val xs = ArrayList<Float>()
+            val ons = ArrayList<Boolean>()
             emisoras.forEach { e ->
-                val px = x(posicionEnDial(e, emisoras))
+                val px = x(posicionEnDial(e, indices))
                 if (px < x0 - 1f || px > x1 + 1f) return@forEach
-                val centro = Offset(px, yPuntos)
-                if (e.tieneSenal && e.id !in apagadas) drawCircle(Retro.linea, radio, centro)
-                else drawCircle(Retro.sinSenal, radio, centro, style = Stroke(0.8.dp.toPx()))
+                xs += px
+                ons += (e.tieneSenal && e.id !in apagadas)
             }
+            puntosX = xs.toFloatArray()
+            puntosOn = ons.toBooleanArray()
+        } else {
+            puntosX = FloatArray(0)
+            puntosOn = BooleanArray(0)
         }
 
+        FilaVentana(
+            ry, altoFila, luz, yBase, largo, colorFuerte, colorSuave, rayasX, rayasGrande, extrasX,
+            numeros, nombre, nombrePos, unidad, unidadPos, puntosX, puntosOn, yPuntos,
+        )
     }
 
     // Reflejo del vidrio: una franja suave en diagonal
-    drawRoundRect(
-        Brush.linearGradient(
-            listOf(Color.Transparent, Color.White.copy(alpha = 0.05f), Color.Transparent),
-            start = Offset(vx0, vy0), end = Offset(vx0 + vAncho * 0.6f, vy0 + vAlto),
-        ),
-        Offset(vx0, vy0), Size(vAncho, vAlto), CornerRadius(radioVidrio),
+    val reflejo = Brush.linearGradient(
+        listOf(Color.Transparent, Color.White.copy(alpha = 0.05f), Color.Transparent),
+        start = Offset(vx0, vy0), end = Offset(vx0 + vAncho * 0.6f, vy0 + vAlto),
     )
+
+    return onDrawBehind {
+        pintarMarco()
+
+        // Vidrio
+        drawRoundRect(Color.Black, origenContorno, tamContorno, esquinaContorno)
+        drawRoundRect(visor, origenVidrio, tamVidrio, esquinaVidrio)
+        drawRoundRect(sombraInterior, origenVidrio, tamSombraInterior, esquinaVidrio)
+
+        // Aguja (lo único que cambia al arrastrar)
+        val ax = x0 + fraccion(banda, valor(), rango) * (x1 - x0)
+        drawLine(sombraAguja, Offset(ax + corrSombra, arriba + corrSombra), Offset(ax + corrSombra, abajo + corrSombra), anchoAguja)
+        drawLine(haloAguja, Offset(ax, arriba), Offset(ax, abajo), anchoAguja * 3f, cap = StrokeCap.Round)
+        drawLine(aguja, Offset(ax, arriba), Offset(ax, abajo), anchoAguja, cap = StrokeCap.Round)
+
+        for (f in datosFilas) {
+            // Luz de atrás en la fila encendida
+            if (f.luz != null) drawRect(f.luz, Offset(ix0, f.ry), Size(ix1 - ix0, f.altoFila))
+
+            // Línea base y rayitas
+            drawLine(f.colorSuave, Offset(x0, f.yBase), Offset(x1, f.yBase), grosorBase)
+            for (i in f.rayasX.indices) {
+                val grande = f.rayasGrande[i]
+                val l = if (grande) f.largo else f.largo * 0.5f
+                drawLine(
+                    if (grande) f.colorFuerte else f.colorSuave,
+                    Offset(f.rayasX[i], f.yBase - l), Offset(f.rayasX[i], f.yBase),
+                    if (grande) grosorGrande else grosorChico,
+                )
+            }
+            for (xe in f.extrasX) {
+                drawLine(f.colorFuerte, Offset(xe, f.yBase - f.largo), Offset(xe, f.yBase), grosorGrande)
+            }
+
+            for ((t, pos) in f.numeros) drawText(t, topLeft = pos)
+            drawText(f.nombre, topLeft = f.nombrePos)
+            if (f.unidad != null) drawText(f.unidad, topLeft = f.unidadPos)
+
+            for (i in f.puntosX.indices) {
+                val centro = Offset(f.puntosX[i], f.yPuntos)
+                if (f.puntosOn[i]) drawCircle(linea, radioPunto, centro)
+                else drawCircle(sinSenal, radioPunto, centro, style = trazoApagado)
+            }
+        }
+
+        drawRoundRect(reflejo, origenVidrio, tamVidrio, esquinaVidrio)
+    }
 }

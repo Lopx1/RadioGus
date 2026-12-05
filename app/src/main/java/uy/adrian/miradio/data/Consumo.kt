@@ -2,6 +2,9 @@ package uy.adrian.miradio.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.TrafficStats
 import android.os.Process
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,9 +30,14 @@ object Consumo {
     /** true si los datos móviles del mes pasaron el tope elegido (iconito rojo en el visor). */
     val pasoElTope = MutableStateFlow(false)
 
-    /** Suma una lectura nueva a la cuenta. Puro, para poder probarlo. */
+    /**
+     * Suma una lectura nueva a la cuenta. Puro, para poder probarlo. Al cambiar de mes la lectura
+     * se corta: lo que creció desde la última (pudo ser días del mes pasado, con la app cerrada)
+     * no se le carga al mes nuevo; la lectura solo sirve de punto de partida.
+     */
     fun sumar(e: Estado, lectura: Long, medida: Boolean, mes: String): Estado {
-        val base = if (e.mes != mes) e.copy(mes = mes, total = 0L, medidos = 0L) else e
+        if (e.mes != mes) return Estado(mes = mes, ultima = if (lectura < 0) -1L else lectura, total = 0L, medidos = 0L)
+        val base = e
         if (lectura < 0) return base
         val delta = when {
             e.ultima < 0 -> 0L                // primera lectura: solo sirve de punto de partida
@@ -57,7 +65,12 @@ object Consumo {
         val rx = TrafficStats.getUidRxBytes(uid)
         val tx = TrafficStats.getUidTxBytes(uid)
         val lectura = if (rx < 0 || tx < 0) -1L else rx + tx
-        val nuevo = sumar(leer(p), lectura, runCatching { Red.esMedida(app) }.getOrDefault(true), mesDe(System.currentTimeMillis()))
+        // Lo gastado desde la lectura anterior se gastó en la red que había entonces (por eso
+        // conviene leer también al cambiar de red, ver vigilarRed)
+        val medidaAhora = runCatching { Red.esMedida(app) }.getOrDefault(true)
+        val medida = medidaAnterior ?: medidaAhora
+        medidaAnterior = medidaAhora
+        val nuevo = sumar(leer(p), lectura, medida, mesDe(System.currentTimeMillis()))
         p.edit()
             .putString(Prefs.CONSUMO_MES, nuevo.mes)
             .putLong(Prefs.CONSUMO_ULTIMA, nuevo.ultima)
@@ -65,6 +78,44 @@ object Consumo {
             .putLong(Prefs.CONSUMO_MEDIDOS, nuevo.medidos)
             .apply()
         publicar(p, nuevo)
+    }
+
+    /** Si la red de la lectura anterior era medida (null = todavía no se leyó en esta sesión). */
+    @Volatile private var medidaAnterior: Boolean? = null
+    private var escuchaRed: ConnectivityManager.NetworkCallback? = null
+
+    /**
+     * Lee también cada vez que cambia la red (Wi‑Fi ↔ datos), así lo gastado queda en la cuenta
+     * que corresponde. Llamar al crear el servicio de audio y [dejarDeVigilarRed] al destruirlo.
+     */
+    @Synchronized
+    fun vigilarRed(context: Context) {
+        if (escuchaRed != null) return
+        val app = context.applicationContext
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
+        val escucha = object : ConnectivityManager.NetworkCallback() {
+            private var medidaVista: Boolean? = null
+            override fun onAvailable(network: Network) {
+                runCatching { muestrear(app) }
+            }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val medida = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                if (medidaVista != null && medidaVista != medida) runCatching { muestrear(app) }
+                medidaVista = medida
+            }
+            override fun onLost(network: Network) {
+                runCatching { muestrear(app) }
+            }
+        }
+        if (runCatching { cm.registerDefaultNetworkCallback(escucha) }.isSuccess) escuchaRed = escucha
+    }
+
+    @Synchronized
+    fun dejarDeVigilarRed(context: Context) {
+        val escucha = escuchaRed ?: return
+        escuchaRed = null
+        val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching { cm.unregisterNetworkCallback(escucha) }
     }
 
     /** Vuelve a mirar el tope (al cambiar "Avisar a partir de" o al usar un archivo de radio). */

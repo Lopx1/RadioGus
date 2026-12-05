@@ -98,6 +98,8 @@ class Transmision(
     private var baseRotacion = 0
     private var esperandoReintento = false
     private var reintentosViejos = 0
+    /** Ya se llamó a [liberar]: lo que llegue tarde (medición de red, avisos de red) no hace nada. */
+    private var liberado = false
 
     // ---------------------------------------------------------------------------------------------
     // Ciclo de vida
@@ -105,7 +107,8 @@ class Transmision(
     private val escuchaRed = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             handler.post {
-                if (esperandoReintento) {
+                // En una llamada no se reconecta: se retoma cuando termina (ver onPlaybackSuppressionReasonChanged)
+                if (!liberado && esperandoReintento && !suprimido()) {
                     handler.removeCallbacks(reintento)
                     handler.postDelayed(reintento, 1_000)
                 }
@@ -116,10 +119,11 @@ class Transmision(
     fun arrancar() {
         player.addListener(this)
         runCatching { red?.registerDefaultNetworkCallback(escuchaRed) }
-        handler.post(tickSenal)
+        if (player.playWhenReady) handler.post(tickSenal)
     }
 
     fun liberar() {
+        liberado = true
         player.removeListener(this)
         runCatching { red?.unregisterNetworkCallback(escuchaRed) }
         terminarReconexion()
@@ -143,6 +147,7 @@ class Transmision(
         if (nueva != emisoraId) {
             Repositorio.sonandoAhora.value = null
             subidaDesde = null
+            purgarRecuerdos(nueva)
         }
         emisoraId = nueva
         intento = 0
@@ -198,7 +203,11 @@ class Transmision(
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        if (playWhenReady) limpiarAvisoDePrueba()
+        handler.removeCallbacks(tickSenal)
+        if (playWhenReady) {
+            limpiarAvisoDePrueba()
+            handler.post(tickSenal) // la señal se recalcula cada segundo solo mientras suena
+        }
         if (!playWhenReady) {
             // Pausa o apagado: se corta todo (reintentos, estática, sondeos)
             terminarReconexion()
@@ -207,6 +216,43 @@ class Transmision(
             handler.removeCallbacks(subir)
         }
         actualizarSenal()
+    }
+
+    /**
+     * Llamada (o algo que se queda con el audio un rato): la radio queda en pausa "suprimida".
+     * Mientras dura, nada de estática de fondo ni reintentos; al terminar, se retoma.
+     */
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+        if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+            if (Repositorio.reconectando.value) SonidoSintonia.fondo(context, false)
+            if (esperandoReintento) handler.removeCallbacks(reintento) // queda esperando la vuelta
+            handler.removeCallbacks(trabado)
+            handler.removeCallbacks(chequeoArranque)
+        } else if (player.playWhenReady) {
+            if (Repositorio.reconectando.value) {
+                SonidoSintonia.fondo(context, true)
+                if (esperandoReintento) {
+                    handler.removeCallbacks(reintento)
+                    handler.postDelayed(reintento, 1_000)
+                }
+            } else if (player.playbackState == Player.STATE_BUFFERING) {
+                // Se trabó durante la llamada: se le da el plazo de siempre desde ahora
+                handler.removeCallbacks(trabado)
+                handler.postDelayed(trabado, TRABADO_MS)
+            }
+        }
+        actualizarSenal()
+    }
+
+    private fun suprimido() = player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
+    /** Olvida lo vencido de otras radios (bloqueos de subir calidad, transmisiones de prueba). */
+    private fun purgarRecuerdos(actual: String?) {
+        val ahora = SystemClock.elapsedRealtime()
+        bloqueoSubir.entries.removeAll { (id, b) -> id != actual && b.first <= ahora }
+        if (bloqueoSubir.size > 10) bloqueoSubir.keys.retainAll { it == actual }
+        deParaPrueba.entries.removeAll { it.value <= ahora }
+        if (deParaPrueba.size > 20) deParaPrueba.clear()
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -313,7 +359,8 @@ class Transmision(
 
     /** Lleva mucho trabada (o conectando): se da por caída. */
     private val trabado = Runnable {
-        if (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
+        // En una llamada no se da por caída: al terminar se vuelve a contar (onPlaybackSuppressionReasonChanged)
+        if (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING && !suprimido()) {
             if (!listo && hayRed()) Salud.marcar(context, emisoraId, anda = false)
             falla()
         }
@@ -441,7 +488,7 @@ class Transmision(
                     c.disconnect()
                 }
             }.getOrDefault(false)
-            handler.post { fin(ok) }
+            handler.post { if (!liberado) fin(ok) }
         }.apply { isDaemon = true }.start()
     }
 
@@ -482,7 +529,8 @@ class Transmision(
     private fun empezarReconexion() {
         if (!Repositorio.reconectando.value) {
             Repositorio.reconectando.value = true
-            SonidoSintonia.fondo(context, true)
+            // En una llamada, sin estática: entra cuando la llamada termina
+            if (!suprimido()) SonidoSintonia.fondo(context, true)
             // La rotación arranca por la misma transmisión (casi siempre es un corte de red)
             val lista = streamsDeEmisora()
             baseRotacion = lista.indexOfFirst { it.url == urlActual() }.coerceAtLeast(0)
@@ -499,6 +547,11 @@ class Transmision(
         esperandoReintento = false
         if (!player.playWhenReady || player.mediaItemCount == 0) {
             terminarReconexion()
+            return@Runnable
+        }
+        if (suprimido()) {
+            // En una llamada no se reconecta: se retoma cuando termina
+            esperandoReintento = true
             return@Runnable
         }
         if (!hayRed()) {

@@ -110,15 +110,6 @@ object Reproductor {
         }
     }
 
-    /** Siguiente/anterior favorita. */
-    fun saltarFavorita(context: Context, player: Player?, paso: Int) {
-        val lista = Repositorio.favoritos.value
-        if (lista.isEmpty()) return
-        val i = lista.indexOfFirst { it.id == Repositorio.actual.value?.id }
-        val sig = if (i < 0) 0 else (i + paso + lista.size) % lista.size
-        tocar(context, player, lista[sig])
-    }
-
     fun volumen(context: Context, subir: Boolean) {
         val am = context.getSystemService(AudioManager::class.java) ?: return
         am.adjustStreamVolume(
@@ -146,9 +137,6 @@ object RadioFmTelefono {
         "com.lge.fmradio",
         "com.sonyericsson.fmradio",
     )
-
-    fun estaDisponible(context: Context): Boolean =
-        paquetes.any { context.packageManager.getLaunchIntentForPackage(it) != null }
 
     fun abrir(context: Context): Boolean {
         for (p in paquetes) {

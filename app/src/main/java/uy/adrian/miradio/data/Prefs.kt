@@ -15,10 +15,13 @@ object Prefs {
     const val PAIS_NOMBRE = "pais_nombre"
     const val EQ_ACTIVO = "eq_activo"
     const val EQ_NIVELES = "eq_niveles"
-    const val EQ_PRESET = "eq_preset"
+    /** Nombre del preset del ecualizador elegido ("Plano", "Personalizado" o uno propio). */
+    const val EQ_PRESET_NOMBRE = "eq_preset_nombre"
     const val EQ_INFO = "eq_info"
     const val BASS = "bass"
     const val APAGAR_EN = "apagar_en"
+    /** Minutos elegidos para el apagado automático (0 = no). */
+    const val APAGAR_MIN = "apagar_min"
     const val ULTIMA_ACTUALIZACION = "ultima_actualizacion"
     /** Hora de la última consulta de versión nueva de la app (para no preguntar más de una vez cada 12 h). */
     const val VERSION_CONSULTADA = "version_consultada"
@@ -80,10 +83,18 @@ object Prefs {
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)
 
-    fun leerFavoritos(p: SharedPreferences): List<Emisora> = runCatching {
-        val arr = JSONArray(p.getString(FAVORITOS, "[]"))
-        (0 until arr.length()).map { Emisora.fromJson(arr.getJSONObject(it)) }
-    }.getOrDefault(emptyList())
+    /**
+     * Lista de emisoras en JSON. Una entrada rota se salta sola (no se pierden las demás); si el
+     * texto entero no es una lista, vacía.
+     */
+    fun parsearEmisoras(texto: String?): List<Emisora> {
+        val arr = runCatching { JSONArray(texto ?: "[]") }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            runCatching { Emisora.fromJson(arr.getJSONObject(i)) }.getOrNull()
+        }
+    }
+
+    fun leerFavoritos(p: SharedPreferences): List<Emisora> = parsearEmisoras(p.getString(FAVORITOS, "[]"))
 
     fun guardarFavoritos(p: SharedPreferences, lista: List<Emisora>) {
         val arr = JSONArray().apply { lista.forEach { put(it.toJson()) } }
@@ -91,20 +102,14 @@ object Prefs {
     }
 
     /** Lee una lista de emisoras guardada como JSON en [clave] (vacía si no hay o está rota). */
-    fun leerLista(p: SharedPreferences, clave: String): List<Emisora> = runCatching {
-        val arr = JSONArray(p.getString(clave, "[]"))
-        (0 until arr.length()).map { Emisora.fromJson(arr.getJSONObject(it)) }
-    }.getOrDefault(emptyList())
+    fun leerLista(p: SharedPreferences, clave: String): List<Emisora> = parsearEmisoras(p.getString(clave, "[]"))
 
     fun guardarLista(p: SharedPreferences, clave: String, lista: List<Emisora>) {
         val arr = JSONArray().apply { lista.forEach { put(it.toJson()) } }
         p.edit().putString(clave, arr.toString()).apply()
     }
 
-    fun leerHistorial(p: SharedPreferences): List<Emisora> = runCatching {
-        val arr = JSONArray(p.getString(HISTORIAL, "[]"))
-        (0 until arr.length()).map { Emisora.fromJson(arr.getJSONObject(it)) }
-    }.getOrDefault(emptyList())
+    fun leerHistorial(p: SharedPreferences): List<Emisora> = parsearEmisoras(p.getString(HISTORIAL, "[]"))
 
     fun guardarHistorial(p: SharedPreferences, lista: List<Emisora>) {
         val arr = JSONArray().apply { lista.forEach { put(it.toJson()) } }

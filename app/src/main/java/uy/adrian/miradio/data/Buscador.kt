@@ -1,5 +1,8 @@
 package uy.adrian.miradio.data
 
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+
 /**
  * Buscador de radios por nombre, ciudad o frecuencia, que perdona errores de tipeo.
  * Funciones puras (sin Android), probadas en BuscadorTest.
@@ -25,30 +28,79 @@ object Buscador {
     /** La frecuencia en dígitos: 97.1 FM → "971", 690 AM → "690", online → "". */
     fun digitosFrecuencia(e: Emisora): String = e.frecuenciaTexto().filter { it.isDigit() }
 
+    /**
+     * Lo que de una radio hace falta para buscarla, ya normalizado (normalizar con Normalizer + Regex
+     * es lo caro: se hace una vez por radio y no en cada tecla). Se guarda con los datos de origen
+     * para saber si la radio cambió.
+     */
+    private class Ficha(e: Emisora) {
+        val nombreOrigen = e.nombre
+        val ciudadOrigen = e.ciudad
+        val banda = e.banda
+        val frecuenciaOrigen = e.frecuencia
+        val nombre = normalizar(e.nombre)
+        val frec = digitosFrecuencia(e)
+        val todo: String
+        val palabrasTodo: List<String>
+        val palabrasNombre: List<String>
+
+        init {
+            val ciudad = normalizar(e.ciudad)
+            todo = listOf(nombre, ciudad, frec, e.banda.name.lowercase()).filter { it.isNotEmpty() }.joinToString(" ")
+            palabrasTodo = todo.split(' ').filter { it.isNotEmpty() }
+            palabrasNombre = nombre.split(' ').filter { it.isNotEmpty() }
+        }
+
+        fun esDe(e: Emisora) =
+            e.nombre == nombreOrigen && e.ciudad == ciudadOrigen && e.banda == banda && e.frecuencia == frecuenciaOrigen
+    }
+
+    /** Fichas ya armadas por id (se usa desde varios hilos: la búsqueda corre en segundo plano). */
+    private val fichas = ConcurrentHashMap<String, Ficha>()
+    private const val MAX_FICHAS = 8000
+
+    private fun ficha(e: Emisora): Ficha {
+        val f = fichas[e.id]
+        if (f != null && f.esDe(e)) return f
+        val nueva = Ficha(e)
+        if (fichas.size >= MAX_FICHAS) fichas.clear()
+        fichas[e.id] = nueva
+        return nueva
+    }
+
+    /** La búsqueda ya normalizada y partida: se arma una sola vez para todas las radios. */
+    private class Consulta(val q: String) {
+        val esNumero = reNumero.matches(q)
+        val palabras = q.split(' ').filter { it.isNotEmpty() }
+    }
+
     /** Qué tan bien encaja [e] con la búsqueda ya normalizada [q] (ver EXACTO…NADA). */
     fun puntaje(e: Emisora, q: String): Int {
         if (q.isBlank()) return NADA
-        val nombre = normalizar(e.nombre)
-        val ciudad = normalizar(e.ciudad)
-        val frec = digitosFrecuencia(e)
+        return puntaje(ficha(e), Consulta(q))
+    }
 
-        if (reNumero.matches(q) && frec.isNotEmpty()) {
+    private fun puntaje(f: Ficha, c: Consulta): Int {
+        val q = c.q
+        val nombre = f.nombre
+        val frec = f.frec
+
+        if (c.esNumero && frec.isNotEmpty()) {
             if (frec == q) return EXACTO
             if (frec.startsWith(q)) return EMPIEZA
         }
         if (nombre == q) return EXACTO
         if (nombre.startsWith(q)) return EMPIEZA
 
-        val todo = listOf(nombre, ciudad, frec, e.banda.name.lowercase()).filter { it.isNotEmpty() }.joinToString(" ")
-        if (todo.contains(q)) return CONTIENE
+        if (f.todo.contains(q)) return CONTIENE
 
-        val palabrasQ = q.split(' ').filter { it.isNotEmpty() }
-        val palabrasTodo = todo.split(' ').filter { it.isNotEmpty() }
+        val palabrasQ = c.palabras
+        val palabrasTodo = f.palabrasTodo
         // Todas las palabras de la búsqueda aparecen (en cualquier orden): "sarandi 690"
         if (palabrasQ.all { p -> palabrasTodo.any { it.contains(p) } }) return CONTIENE
 
         // Con errores de tipeo: cada palabra aparece o se parece a una palabra del nombre
-        val palabrasNombre = nombre.split(' ').filter { it.isNotEmpty() }
+        val palabrasNombre = f.palabrasNombre
         val parecido = palabrasQ.all { p ->
             palabrasTodo.any { it.contains(p) } || palabrasNombre.any { seParece(p, it) }
         }
@@ -59,8 +111,9 @@ object Buscador {
     fun buscar(lista: List<Emisora>, consulta: String): List<Emisora> {
         val q = normalizar(consulta)
         if (q.isBlank()) return lista
+        val c = Consulta(q)
         return lista.asSequence()
-            .map { it to puntaje(it, q) }
+            .map { it to puntaje(ficha(it), c) }
             .filter { it.second > NADA }
             .sortedByDescending { it.second } // sortedBy es estable: respeta el orden de la lista
             .map { it.first }
@@ -80,7 +133,8 @@ object Buscador {
         if (p.any { it.isDigit() }) return false
         val k = tolerancia(p.length)
         if (k == 0) return false
-        if (distancia(p, palabra) <= k) return true
+        // La distancia nunca baja de la diferencia de largos: ni se calcula si ya no llega
+        if (abs(p.length - palabra.length) <= k && distancia(p, palabra) <= k) return true
         return palabra.length > p.length && distancia(p, palabra.take(p.length)) <= k
     }
 

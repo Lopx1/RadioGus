@@ -1,6 +1,7 @@
 package uy.adrian.miradio
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -8,7 +9,8 @@ import uy.adrian.miradio.data.Compartir
 
 /**
  * Recibe un archivo de radio tocado en WhatsApp (u otra app), lo lee mientras tiene el permiso
- * y se lo pasa a MainActivity, que pregunta si usarlo. No se ve: se cierra enseguida.
+ * (en otro hilo) y se lo pasa a MainActivity, que pregunta si usarlo. Es transparente y se cierra
+ * apenas termina de leer.
  * También recibe "Compartir" con un enlace (por ejemplo un canal desde YouTube).
  */
 class AbrirArchivoActivity : Activity() {
@@ -34,16 +36,34 @@ class AbrirArchivoActivity : Activity() {
             finish()
             return
         }
-        val texto = intent?.data?.let { Compartir.leerTexto(this, it) }
-        if (texto == null || Compartir.leer(texto) == null) {
-            Toast.makeText(applicationContext, "El archivo no es una configuración de Mi Radio.", Toast.LENGTH_LONG).show()
-        } else {
-            startActivity(
-                Intent(this, MainActivity::class.java)
-                    .putExtra(Compartir.EXTRA_TEXTO, texto)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            )
+        val uri = intent?.data
+        // Solo content:// de otra app: nada de file:// ni de los archivos propios de la app
+        if (uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT || esDeLaApp(uri.authority)) {
+            Toast.makeText(applicationContext, Compartir.TEXTO_INVALIDO, Toast.LENGTH_LONG).show()
+            finish()
+            return
         }
-        finish()
+        // Leer el archivo puede tardar (WhatsApp, nube): fuera del hilo principal. La actividad es
+        // transparente y sigue viva mientras tanto, así no se pierde el permiso de lectura.
+        Thread {
+            val texto = Compartir.leerTexto(applicationContext, uri)
+            val error = Compartir.mensajeError(texto)
+            runOnUiThread {
+                if (error != null || texto == null) {
+                    Toast.makeText(applicationContext, error ?: Compartir.TEXTO_INVALIDO, Toast.LENGTH_LONG).show()
+                } else if (!isFinishing && !isDestroyed) {
+                    startActivity(
+                        Intent(this, MainActivity::class.java)
+                            .putExtra(Compartir.EXTRA_TEXTO, texto)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    )
+                }
+                finish()
+            }
+        }.start()
     }
+
+    /** Autoridades de esta app (por ejemplo "uy.adrian.miradio.archivos" del FileProvider). */
+    private fun esDeLaApp(autoridad: String?): Boolean =
+        autoridad == null || autoridad == packageName || autoridad.startsWith("$packageName.")
 }

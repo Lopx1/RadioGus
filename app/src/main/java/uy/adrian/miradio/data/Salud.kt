@@ -7,7 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -59,7 +59,7 @@ object Salud {
     /** Como [marcar] pero sin contexto: se guarda solo si Salud ya se inició (lo hace Repositorio). */
     internal fun marcar(id: String, anda: Boolean) {
         val ahora = System.currentTimeMillis()
-        estado.update { viejo ->
+        val guardado = estado.updateAndGet { viejo ->
             val nuevo = LinkedHashMap(viejo)
             nuevo.remove(id)
             nuevo[id] = EstadoRadio(anda, ahora)
@@ -70,7 +70,7 @@ object Salud {
             }
             nuevo
         }
-        prefs?.let { guardar(it, estado.value) }
+        prefs?.let { guardar(it, guardado) }
     }
 
     /**
@@ -92,9 +92,11 @@ object Salud {
                             // Canal de YouTube: anda = está en vivo. Si no hay red no se anota nada.
                             YouTube.estaEnVivo(canal)?.let { marcar(context, e.id, it) }
                         } else {
-                            // Prueba hasta dos transmisiones de la radio: alcanza con que una ande
-                            val anda = e.streams.take(2).any { probar(it.url) }
-                            marcar(context, e.id, anda)
+                            // Prueba hasta dos transmisiones de la radio: alcanza con que una ande.
+                            // Las que apuntan al teléfono o a la red de la casa no se piden.
+                            val publicas = e.streams.filter { Red.esUrlPublica(it.url) }.take(2)
+                            if (publicas.isNotEmpty()) marcar(context, e.id, publicas.any { probar(it.url) })
+                            Unit
                         }
                     }
                 }
@@ -112,6 +114,8 @@ object Salud {
     fun sondear(url: String): Sondeo = runCatching {
         var direccion = url
         repeat(4) {
+            // Ni la primera ni las redirecciones pueden ir al teléfono o a la red de la casa
+            if (!Red.esUrlPublica(direccion)) return Sondeo(false)
             val c = URL(direccion).openConnection() as HttpURLConnection
             try {
                 c.connectTimeout = TIMEOUT_MS

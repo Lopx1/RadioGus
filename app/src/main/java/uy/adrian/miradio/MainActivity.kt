@@ -211,22 +211,34 @@ class MainActivity : ComponentActivity() {
      * arranca la última radio. Gemini no le pasa a la app qué radio se pidió (probado 2026-12-05).
      */
     private fun sonarSiLaAbrioElAsistente() {
-        val quien = runCatching { referrer?.host }.getOrNull() ?: return
-        val asistentes = setOf(
-            "com.google.android.googlequicksearchbox",
-            "com.google.android.apps.bard",
-            "com.google.android.apps.googleassistant",
-        )
-        if (quien !in asistentes || PlaybackService.sonando) return
+        if (!laAbrioElAsistente() || PlaybackService.sonando) return
         val ultima = uy.adrian.miradio.data.Prefs.leerUltima(uy.adrian.miradio.data.Prefs.of(this))
         if (ultima == null || !ultima.tieneSenal) return
         runCatching {
             ContextCompat.startForegroundService(
                 this,
-                Intent(this, PlaybackService::class.java).setAction(uy.adrian.miradio.audio.ArranqueSolo.ACCION),
+                PlaybackService.intentArrancarSola(this, PlaybackService.MOTIVO_ASISTENTE),
             )
         }
     }
+
+    /**
+     * true si la abrió el asistente. El referrer se puede falsear con los extras EXTRA_REFERRER o
+     * EXTRA_REFERRER_NAME (getReferrer() los prefiere), así que si vienen no se le cree. Sin ellos,
+     * el referrer lo pone el sistema con el paquete que la abrió. Además tiene que ser una apertura
+     * común (como desde el ícono), sin datos. No es perfecto, pero ya no alcanza con un extra.
+     */
+    private fun laAbrioElAsistente(): Boolean = runCatching {
+        val i = intent ?: return@runCatching false
+        if (i.hasExtra(Intent.EXTRA_REFERRER) || i.hasExtra(Intent.EXTRA_REFERRER_NAME)) return@runCatching false
+        if (i.action != Intent.ACTION_MAIN || i.data != null) return@runCatching false
+        val r = referrer ?: return@runCatching false
+        r.scheme == "android-app" && r.host in setOf(
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.apps.bard",
+            "com.google.android.apps.googleassistant",
+        )
+    }.getOrDefault(false)
 
     override fun onStart() {
         super.onStart()
@@ -238,6 +250,8 @@ class MainActivity : ComponentActivity() {
         val f = MediaController.Builder(this, token).buildAsync()
         futuro = f
         f.addListener({
+            // Si ya pasó onStop, ese future se liberó: no se usa (y no se cuelga un listener de más)
+            if (futuro !== f) return@addListener
             runCatching { f.get() }.getOrNull()?.let { c ->
                 controller = c
                 c.volume = 1f // por si quedó agachada por la estática del dial

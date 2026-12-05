@@ -79,15 +79,15 @@ object Sonando {
     fun limpiar(texto: String?, nombreRadio: String?): String? {
         if (texto == null) return null
         var s = texto
-            .replace(Regex("(?i)^\\s*StreamTitle\\s*=\\s*"), "")
-            .replace(Regex("[\\u0000-\\u001F]"), " ")
+            .replace(reStreamTitle, "")
+            .replace(reControl, " ")
             .trim().trim('\'', '"', ';').trim()
-        s = s.replace(Regex("\\s+"), " ")
+        s = s.replace(reEspacios, " ")
         if (s.isEmpty()) return null
-        if (Regex("(?i)(https?://|www\\.|\\.(com|net|org|uy|ar|fm)(/|\\b))").containsMatchIn(s)) return null
+        if (reUrl.containsMatchIn(s)) return null
 
         // Partes separadas por " - ": se descartan las vacías o basura ("Artista - " → "Artista")
-        val partes = s.split(Regex("\\s+[-–—|]\\s+|^\\s*[-–—|]\\s*|\\s*[-–—|]\\s*$"))
+        val partes = s.split(reSeparador)
             .map { it.trim() }
             .filter { it.isNotEmpty() && !esBasura(it) }
         if (partes.isEmpty()) return null
@@ -108,19 +108,29 @@ object Sonando {
 
     /** "Radio Sarandí 690", "SARANDI", "Sarandí AM" cuentan como el nombre de la radio. */
     private fun esNombreDeRadio(s: String, nombre: String): Boolean {
-        val a = normal(s).replace(Regex("\\b(radio|fm|am|uy|uruguay|en vivo|online|\\d+([.,]\\d+)?)\\b"), " ")
-            .replace(Regex("\\s+"), " ").trim()
-        val b = normal(nombre).replace(Regex("\\b(radio|fm|am|uy|uruguay|en vivo|online|\\d+([.,]\\d+)?)\\b"), " ")
-            .replace(Regex("\\s+"), " ").trim()
+        val a = normal(s).replace(rePalabrasRadio, " ")
+            .replace(reEspacios, " ").trim()
+        val b = normal(nombre).replace(rePalabrasRadio, " ")
+            .replace(reEspacios, " ").trim()
         if (a.isEmpty()) return true
         return a == b || (b.isNotEmpty() && (a == "$b $b"))
     }
 
     private fun normal(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
+            .replace(reAcentos, "")
             .lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9/.,ñ ]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(reNoAlfanum, " ")
+            .replace(reEspacios, " ")
             .trim()
+
+    // Expresiones compiladas una sola vez (se usan con cada metadato que llega)
+    private val reStreamTitle = Regex("(?i)^\\s*StreamTitle\\s*=\\s*")
+    private val reControl = Regex("[\\u0000-\\u001F]")
+    private val reEspacios = Regex("\\s+")
+    private val reUrl = Regex("(?i)(https?://|www\\.|\\.(com|net|org|uy|ar|fm)(/|\\b))")
+    private val reSeparador = Regex("\\s+[-–—|]\\s+|^\\s*[-–—|]\\s*|\\s*[-–—|]\\s*$")
+    private val rePalabrasRadio = Regex("\\b(radio|fm|am|uy|uruguay|en vivo|online|\\d+([.,]\\d+)?)\\b")
+    private val reAcentos = Regex("\\p{Mn}+")
+    private val reNoAlfanum = Regex("[^a-z0-9/.,ñ ]")
 }

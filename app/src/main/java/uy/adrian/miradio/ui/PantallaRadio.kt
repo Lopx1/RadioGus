@@ -58,6 +58,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +82,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -90,12 +92,17 @@ import uy.adrian.miradio.audio.SonidoSintonia
 import uy.adrian.miradio.audio.Vibracion
 import uy.adrian.miradio.audio.Velocidad
 import uy.adrian.miradio.EstadoApp
+import uy.adrian.miradio.R
 import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Consumo
 import uy.adrian.miradio.data.Emisora
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Red
 import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.data.Segmentos7
+import uy.adrian.miradio.data.etiqueta
+import uy.adrian.miradio.data.segmentos7
+import uy.adrian.miradio.data.segmentosFrecuencia
 import uy.adrian.miradio.data.VigiaVivos
 import android.os.SystemClock
 import java.util.Locale
@@ -143,8 +150,8 @@ fun PantallaRadio(
     val config = LocalConfiguration.current
     val acostado = config.screenWidthDp > config.screenHeightDp
     var editando by DisenoStore.editando
-    var confirmarReinicio by remember { mutableStateOf(false) }
-    var elegirDiseno by remember { mutableStateOf(false) }
+    var confirmarReinicio by rememberSaveable { mutableStateOf(false) }
+    var elegirDiseno by rememberSaveable { mutableStateOf(false) }
     // Cartel grande que dura 2 segundos (memorias). Cada vez que se muestra, el plazo vuelve a empezar.
     var cartel by remember { mutableStateOf<String?>(null) }
     var cartelVez by remember { mutableStateOf(0) }
@@ -175,7 +182,7 @@ fun PantallaRadio(
         visorVelocidad = si
         prefs.edit().putBoolean(Prefs.VISOR_VELOCIDAD, si).apply()
     }
-    var explicarVelocimetro by remember { mutableStateOf(false) }
+    var explicarVelocimetro by rememberSaveable { mutableStateOf(false) }
     val pedirUbicacion = rememberPedirUbicacion(onPermitido = { ponerVisorVelocidad(true) })
     if (explicarVelocimetro) {
         DialogoPermisoVelocidad(TEXTO_PERMISO_VISOR, onContinuar = pedirUbicacion, onCerrar = { explicarVelocimetro = false })
@@ -392,7 +399,7 @@ fun PantallaRadio(
         } else {
             listOf(
                 Accion(Icons.AutoMirrored.Filled.List, "Emisoras", onClick = onEmisoras),
-                Accion(null, "Banda", texto = if (banda == Banda.YT) "EN VIVO" else banda.name) {
+                Accion(null, "Banda", texto = banda.etiqueta) {
                     // Pasa a la siguiente banda que tenga radios. EN VIVO (YouTube) está siempre: sin canales
                     // muestra cómo agregarlos.
                     val orden = Banda.entries
@@ -798,7 +805,7 @@ private fun BoxScope.MarcoEdicion(
         }
         val colorBorde = Color(0xFFE6E6E6)
         val formaChip = Modifier.wrapContentSize(unbounded = true).zIndex(20f)
-            .clip(RoundedCornerShape(10.dp)).background(Color(0xFF141414))
+            .clip(RoundedCornerShape(10.dp)).background(Retro.barra)
             .border(1.5.dp, colorBorde, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 3.dp)
         Box(Modifier.fillMaxSize().padding(vertical = if (enFila) margenEsquina else margenVertical), contentAlignment = Alignment.Center) {
             if (enFila) {
@@ -919,17 +926,18 @@ private fun Visor(
         contentAlignment = Alignment.Center,
     ) {
         // Todo se calcula según el lugar que tenga el visor
-        val (fantasma, valor, unidad) = if (velocidad) {
+        val (digitos, unidad) = if (velocidad) {
             // Velocímetro: mismos segmentos, alineado a la derecha; sin dato del GPS, "--"
-            Triple("888", if (kmh != null) String.format(Locale.US, "%3d", kmh.coerceIn(0, 999)) else " --", "km/h")
+            segmentos7("888", if (kmh != null) String.format(Locale.US, "%3d", kmh.coerceIn(0, 999)) else " --") to "km/h"
         } else when (banda) {
-            Banda.FM -> Triple("888.8", String.format(Locale.US, "%5.1f", posicion), "MHz")
-            Banda.AM -> Triple("8888", String.format(Locale.US, "%4d", posicion.toInt()), "kHz")
-            Banda.WEB -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
+            Banda.FM -> segmentosFrecuencia(banda, posicion.toDouble())!! to "MHz"
+            Banda.AM -> segmentosFrecuencia(banda, posicion.toDouble())!! to "kHz"
+            Banda.WEB -> segmentos7("888", String.format(Locale.US, "%3d", indiceWeb ?: 0)) to "Nº"
             // Como WEB (el número de la lista), con "EN VIVO" en lugar de la unidad
-            Banda.YT -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0),
-                if (vivoYT == false && emisora != null) "Fuera del aire" else "EN VIVO")
+            Banda.YT -> segmentos7("888", String.format(Locale.US, "%3d", indiceWeb ?: 0)) to
+                if (vivoYT == false && emisora != null) "Fuera del aire" else "EN VIVO"
         }
+        val (fantasma, valor) = digitos
         val anchoDigitos = if (banda == Banda.WEB && !velocidad) 3.2f else 4.3f
         val alto = maxHeight.value * 0.96f   // un poco de margen: las líneas de texto no miden exacto
         val anchoV = maxWidth.value
@@ -968,7 +976,7 @@ private fun Visor(
         }
         val nombreRadio: @Composable (Modifier, TextAlign) -> Unit = { mod, alinear ->
             Text(
-                emisora?.nombre ?: "Mi Radio",
+                emisora?.nombre ?: stringResource(R.string.app_name),
                 color = Retro.digito, fontSize = tam(t * 0.30f), fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.36f),
                 textAlign = alinear, modifier = mod,
@@ -993,7 +1001,7 @@ private fun Visor(
                     Box {
                         Text(fantasma, fontFamily = Segmentos, fontSize = tam(d), color = Retro.segmentoApagado, lineHeight = tam(d * 1.1f))
                         Text(
-                            valor.replace(' ', '!'), fontFamily = Segmentos, fontSize = tam(d), lineHeight = tam(d * 1.1f),
+                            valor, fontFamily = Segmentos, fontSize = tam(d), lineHeight = tam(d * 1.1f),
                             color = if (error) Retro.digito.copy(alpha = 0.45f) else Retro.digito,
                         )
                     }
@@ -1052,7 +1060,7 @@ private fun Visor(
 /** Flecha hacia abajo con un rayito, en rojo. Solo aviso: no se toca. */
 @Composable
 private fun DatosGastados(modifier: Modifier) {
-    val rojo = Color(0xFFE53935)
+    val rojo = Retro.rojo
     Canvas(modifier.semantics { contentDescription = "Se superó el límite de datos del mes" }) {
         val w = size.width
         val h = size.height
@@ -1194,14 +1202,10 @@ private fun MemoriaBoton(
                 lineHeight = tam(nombre * 1.6f))
         } else {
             // Mismo truco del visor: segmentos apagados atrás, así todos miden igual
-            val (fantasma, valor) = if (e.banda == Banda.FM) {
-                "888.8" to String.format(Locale.US, "%5.1f", e.frecuencia ?: 0.0)
-            } else {
-                "8888" to String.format(Locale.US, "%4d", (e.frecuencia ?: 0.0).toInt())
-            }
+            val (fantasma, valor) = segmentosFrecuencia(e.banda, e.frecuencia ?: 0.0) ?: Segmentos7("8888", "")
             Box {
                 Text(fantasma, fontFamily = Segmentos, fontSize = tam(numero), color = Retro.segmentoApagado, maxLines = 1)
-                Text(valor.replace(' ', '!'), fontFamily = Segmentos, fontSize = tam(numero), color = Retro.digito, maxLines = 1)
+                Text(valor, fontFamily = Segmentos, fontSize = tam(numero), color = Retro.digito, maxLines = 1)
             }
             if (hayNombre) {
                 Spacer(Modifier.height(2.dp))

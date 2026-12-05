@@ -58,6 +58,18 @@ class EstadoArrastre internal constructor(
     internal fun terminar() {
         val hasta = indiceArrastrado
         if (hasta != null && desde >= 0 && hasta != desde) onSoltar(desde, hasta)
+        reiniciar()
+    }
+
+    /** El gesto se cortó (por ejemplo otro dedo o el sistema): la fila vuelve a su lugar y no se guarda nada. */
+    internal fun cancelar() {
+        val hasta = indiceArrastrado
+        // Solo se movió la fila levantada, así que devolverla de [hasta] a [desde] deshace todo el reordenamiento
+        if (hasta != null && desde >= 0 && hasta != desde) onMover(hasta, desde)
+        reiniciar()
+    }
+
+    private fun reiniciar() {
         indiceArrastrado = null
         desde = -1
         movido = 0f
@@ -151,6 +163,6 @@ fun Modifier.arrastrable(estado: EstadoArrastre): Modifier = pointerInput(estado
         onDragStart = { estado.empezar(it) },
         onDrag = { cambio, delta -> cambio.consume(); estado.arrastrar(delta.y) },
         onDragEnd = { estado.terminar() },
-        onDragCancel = { estado.terminar() },
+        onDragCancel = { estado.cancelar() },
     )
 }

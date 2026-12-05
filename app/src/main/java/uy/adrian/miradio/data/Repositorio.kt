@@ -2,10 +2,10 @@ package uy.adrian.miradio.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -56,7 +56,6 @@ object Repositorio {
 
     /** Código especial: catálogo de Uruguay + Radio Browser de Uruguay y de Argentina juntos. */
     const val UY_AR = "UY+AR"
-    val PAIS_UY_AR = Pais(UY_AR, "Uruguay y Argentina", 0)
     private const val MAX_HISTORIAL = 10
 
     /** País donde está el teléfono: red celular, después el chip, después el idioma del sistema; si no, Uruguay. */
@@ -97,39 +96,76 @@ object Repositorio {
         cargarEmisoras(false)
     }
 
+    /** La carga de la lista que está en curso: si se pide otra (otro país), esta se cancela. */
+    private var cargaEmisoras: Job? = null
+
     fun cargarEmisoras(forzar: Boolean) {
-        scope.launch {
+        cargaEmisoras?.cancel()
+        val codigo = pais.value.codigo
+        cargaEmisoras = scope.launch {
             cargando.value = true
             aviso.value = null
-            val codigo = pais.value.codigo
+            var avisoSinRed: String? = null
             try {
-                val lista = withContext(Dispatchers.IO) {
+                val (lista, alias) = withContext(Dispatchers.IO) {
                     if (codigo == "UY" || codigo == UY_AR) {
                         val online = runCatching { rb.emisorasDePais("UY", forzar) }.getOrElse { emptyList() }
                         if (online.isEmpty()) {
-                            withContext(Dispatchers.Main) {
-                                aviso.value = "Sin conexión a internet: la lista está disponible, pero no se puede reproducir."
-                            }
+                            avisoSinRed = "Sin conexión a internet: la lista está disponible, pero no se puede reproducir."
                         }
                         val uruguay = Combinar.uruguay(Catalogo.cargar(app, forzar), online)
                         if (codigo == UY_AR) {
                             val ar = runCatching { rb.emisorasDePais("AR", forzar) }.getOrElse { emptyList() }
-                            (uruguay + Combinar.otroPais(ar, "AR")).distinctBy { it.id }
-                        } else uruguay
+                            (uruguay + Combinar.otroPais(ar, "AR")).distinctBy { it.id } to
+                                (Combinar.idsViejos(online) + Combinar.idsViejos(ar))
+                        } else uruguay to Combinar.idsViejos(online)
                     } else {
-                        Combinar.otroPais(rb.emisorasDePais(codigo, forzar), codigo)
+                        val rbPais = rb.emisorasDePais(codigo, forzar)
+                        Combinar.otroPais(rbPais, codigo) to Combinar.idsViejos(rbPais)
                     }
                 }
+                // Si mientras tanto se eligió otro país, esta lista ya no sirve
+                if (pais.value.codigo != codigo) return@launch
+                aviso.value = avisoSinRed
                 emisoras.value = lista
+                val ids = lista.mapTo(HashSet()) { it.id }
+                migrarIds(alias.filterValues { it in ids })
                 prefs.edit().putLong(Prefs.ULTIMA_ACTUALIZACION, System.currentTimeMillis()).apply()
                 // EN VIVO (YouTube) no depende del país: sin canales se queda y muestra cómo agregarlos
                 if (banda.value != Banda.YT && deBanda(banda.value, lista).isEmpty()) {
                     cambiarBanda(lista.firstOrNull()?.banda ?: Banda.WEB)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                aviso.value = "No se pudo descargar la lista de radios. Revisá la conexión a internet."
+                if (pais.value.codigo == codigo) {
+                    aviso.value = "No se pudo descargar la lista de radios. Revisá la conexión a internet."
+                }
             } finally {
-                cargando.value = false
+                // Solo la última carga pedida apaga el "cargando" (una cancelada no lo toca)
+                if (cargaEmisoras == coroutineContext[Job]) cargando.value = false
+            }
+        }
+    }
+
+    /**
+     * Las radios de Radio Browser antes tenían de id el uuid de la más escuchada del grupo, que
+     * cambiaba con los clics. Ahora es fijo (ver Combinar.idsViejos): las favoritas, el historial y
+     * la última guardados con un id viejo se pasan al nuevo para que se sigan reconociendo.
+     */
+    private fun migrarIds(alias: Map<String, String>) {
+        if (alias.isEmpty()) return
+        fun pasar(lista: List<Emisora>): List<Emisora>? {
+            if (lista.none { it.id in alias }) return null
+            return lista.map { e -> alias[e.id]?.let { e.copy(id = it) } ?: e }.distinctBy { it.id }
+        }
+        pasar(favoritos.value)?.let { favoritos.value = it; Prefs.guardarFavoritos(prefs, it) }
+        pasar(historial.value)?.let { historial.value = it; Prefs.guardarHistorial(prefs, it) }
+        actual.value?.let { e ->
+            alias[e.id]?.let { nuevo ->
+                val migrada = e.copy(id = nuevo)
+                actual.value = migrada
+                Prefs.guardarUltima(prefs, migrada)
             }
         }
     }
@@ -387,19 +423,4 @@ object Repositorio {
     }
 }
 
-object Red {
-    /** True si el teléfono está usando datos (no Wi‑Fi). */
-    fun esMedida(context: Context): Boolean =
-        context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
-
-    fun tipo(context: Context): String {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return ""
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "Sin conexión"
-        return when {
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi‑Fi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Datos"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Cable"
-            else -> "Conectado"
-        }
-    }
-}
+// Red (esMedida, tipo) pasó a Red.kt

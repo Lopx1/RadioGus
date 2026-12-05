@@ -39,6 +39,8 @@ class Ecualizador(sesionAudio: Int, private val prefs: SharedPreferences) {
                 .put("nivelesPresets", nivelesPresets)
             prefs.edit().putString(Prefs.EQ_INFO, info.toString()).apply()
         } catch (e: Exception) {
+            // Si se llegó a crear, se suelta: si no, el efecto queda tomado
+            eq?.let { runCatching { it.release() } }
             eq = null
             prefs.edit().putString(Prefs.EQ_INFO, "").apply()
         }

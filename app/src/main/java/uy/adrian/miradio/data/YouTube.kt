@@ -12,6 +12,7 @@ import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
@@ -118,31 +119,39 @@ object YouTube {
     }
 
     /**
-     * Bloqueante. null si el canal no está en vivo. Tira IOException solo si no se pudo ni pedir
-     * la página del canal (sin red): así se distingue "no está en vivo" de "no hay internet".
+     * Bloqueante. null si el canal no está en vivo. Tira excepción si no se pudo saber (sin red,
+     * captcha, error de YouTube): así se distingue "no está en vivo" de "no sé".
      */
     private fun buscarVivo(canalId: String): VivoYT? {
         val (info, videoId) = infoDelVivo(canalId) ?: return null
         return elegirStream(info, videoId)
     }
 
-    /** Lo del video en vivo del canal, o null si no hay vivo ahora. IOException si no hay red. */
+    /**
+     * Lo del video en vivo del canal, o null si seguro no hay vivo ahora. Si no se puede saber
+     * (sin red, captcha, YouTube con error de servidor, cambio en la página) tira excepción:
+     * IOException, ReCaptchaException u otra. Solo "contenido no disponible" (vivo programado que
+     * no empezó, privado, etc.) cuenta como "no está en vivo".
+     */
     private fun infoDelVivo(canalId: String): Pair<StreamInfo, String>? {
         iniciar()
         val pagina = DescargadorYT.get("https://www.youtube.com/channel/$canalId/live")
-        if (pagina.responseCode() != 200) return null
+        val codigo = pagina.responseCode()
+        // 5xx (o 429, aunque el descargador ya lo convierte en captcha): YouTube falló, no se sabe
+        if (codigo >= 500 || codigo == 429) throw IOException("YouTube respondió $codigo")
+        if (codigo != 200) return null
         val videoId = Regex("""<link rel="canonical" href="https://www\.youtube\.com/watch\?v=([\w-]{11})"""")
             .find(pagina.responseBody())?.groupValues?.get(1)
             ?: return null
         return try {
-            // Un vivo programado (que todavía no empezó) tira excepción acá: es "no está en vivo"
             val info = StreamInfo.getInfo(servicio, "https://www.youtube.com/watch?v=$videoId")
             if (info.streamType != StreamType.LIVE_STREAM && info.streamType != StreamType.AUDIO_LIVE_STREAM) {
                 null
             } else {
                 info to videoId
             }
-        } catch (e: Exception) {
+        } catch (e: ContentNotAvailableException) {
+            // Un vivo programado (que todavía no empezó) tira esto: es "no está en vivo"
             registrar("infoDelVivo($canalId)", e)
             null
         }
@@ -339,7 +348,10 @@ object YouTube {
     private fun resolver(base: String, uri: String): String =
         if (uri.startsWith("http")) uri else URI(base).resolve(uri).toString()
 
-    /** Busca solo canales (nada de videos). */
+    /**
+     * Busca solo canales (nada de videos). Lista vacía = YouTube no encontró nada; si no se pudo
+     * buscar (sin red, captcha, error de YouTube) tira la excepción para que la UI lo diga.
+     */
     suspend fun buscarCanales(texto: String, max: Int = 5): List<CanalYT> = withContext(Dispatchers.IO) {
         try {
             iniciar()
@@ -358,7 +370,7 @@ object YouTube {
                 .take(max)
         } catch (e: Exception) {
             registrar("buscarCanales($texto)", e)
-            emptyList()
+            throw e
         }
     }
 

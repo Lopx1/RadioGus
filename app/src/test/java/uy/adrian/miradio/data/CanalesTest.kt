@@ -87,8 +87,12 @@ class CanalesTest {
         )
         val p = Compartir.leer(texto)
         assertNotNull(p)
-        assertEquals(canales, p!!.valores["canales"])
-        assertEquals(propias, p.valores["propias"])
+        // Se vuelven a escribir al revisarlas: se compara lo que se lee, no el texto
+        assertEquals(
+            Prefs.parsearEmisoras(canales),
+            Prefs.parsearEmisoras(p!!.valores["canales"] as String),
+        )
+        assertEquals(Prefs.parsearEmisoras(propias), Prefs.parsearEmisoras(p.valores["propias"] as String))
         // JSON roto no viaja
         assertFalse("canales" in Compartir.filtrar(mapOf("canales" to "{roto")))
     }

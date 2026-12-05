@@ -75,6 +75,8 @@ class Nivelador : BaseAudioProcessor() {
     private var fundidoHacia = 1f
     private var limite = 1f
     private var limiteSuelta = 0.999f
+    /** Un cuadro de muestras (una por canal), reusado en cada buffer para no crear basura. */
+    private var muestra = FloatArray(2)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
@@ -149,7 +151,7 @@ class Nivelador : BaseAudioProcessor() {
         val n = canales
         val cuadros = restantes / (2 * n)
         val porBloque = tasa * BLOQUE_MS / 1000
-        val muestra = FloatArray(n)
+        if (muestra.size < n) muestra = FloatArray(n)
         // Cuánto puede moverse la ganancia por cuadro
         val cuadroSeg = 1f / tasa
         var lineal = dbALineal(gananciaDb)

@@ -9,7 +9,6 @@ import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
@@ -30,11 +29,6 @@ import uy.adrian.miradio.data.Prefs
 fun permisosArranqueSolo(): Array<String> =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(Manifest.permission.BLUETOOTH_CONNECT)
     else emptyArray()
-
-/** true si ya están dados los permisos de [permisosArranqueSolo]. */
-fun permisosArranqueSoloDados(context: Context): Boolean = permisosArranqueSolo().all {
-    ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-}
 
 /**
  * En Android 12 o más, para poder arrancar con la app cerrada hace falta que la app no tenga
@@ -97,7 +91,9 @@ object ArranqueSolo {
         }
         ultimoIntento = ahora
         return runCatching {
-            ContextCompat.startForegroundService(app, Intent(app, PlaybackService::class.java).setAction(ACCION))
+            ContextCompat.startForegroundService(
+                app, PlaybackService.intentArrancarSola(app, PlaybackService.MOTIVO_ARRANQUE_SOLO),
+            )
         }.isSuccess
     }
 }

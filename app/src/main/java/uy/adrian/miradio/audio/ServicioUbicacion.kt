@@ -33,28 +33,49 @@ class ServicioUbicacion : Service() {
         fun arrancar(ctx: Context): Boolean {
             if (!Velocidad.tienePermiso(ctx)) return false
             if (Build.VERSION.SDK_INT >= 34 && !EstadoApp.aLaVista.value) return false
+            pedidoParar = false
             return runCatching {
                 ContextCompat.startForegroundService(ctx, Intent(ctx, ServicioUbicacion::class.java))
+                pendiente = true
                 true
             }.getOrDefault(false)
         }
 
+        /**
+         * Lo para. Si se pidió arrancar y el servicio todavía no pasó a primer plano, no se lo
+         * puede parar de afuera (Android cierra la app): se le avisa y se para solo apenas pasa.
+         */
         fun parar(ctx: Context) {
+            if (pendiente) {
+                pedidoParar = true
+                return
+            }
             runCatching { ctx.stopService(Intent(ctx, ServicioUbicacion::class.java)) }
         }
+
+        /** Se pidió startForegroundService y todavía no se cumplió el primer plano. */
+        @Volatile private var pendiente = false
+        /** Llegó [parar] mientras estaba [pendiente]. */
+        @Volatile private var pedidoParar = false
     }
 
     private var usando = false
+    private var enPrimerPlano = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        // Lo primero, siempre: aunque después se pare enseguida, Android exige el primer plano
+        ponerEnPrimerPlano()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val ok = runCatching {
-            val tipo = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-            ServiceCompat.startForeground(this, ID_NOTIFICACION, armarNotificacion(), tipo)
-        }.isSuccess
-        if (!ok) {
-            stopSelf()
+        if (!enPrimerPlano) ponerEnPrimerPlano()
+        pendiente = false
+        if (!enPrimerPlano || pedidoParar) {
+            pedidoParar = false
+            pararYa()
             return START_NOT_STICKY
         }
         if (!usando) {
@@ -65,9 +86,26 @@ class ServicioUbicacion : Service() {
     }
 
     override fun onDestroy() {
+        pendiente = false
         if (usando) Velocidad.soltar("fondo")
         usando = false
         super.onDestroy()
+    }
+
+    /** Pasa a primer plano como servicio de ubicación; si Android lo niega, al menos como servicio común. */
+    private fun ponerEnPrimerPlano() {
+        val notificacion = runCatching { armarNotificacion() }.getOrNull() ?: return
+        enPrimerPlano = runCatching {
+            val tipo = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+            ServiceCompat.startForeground(this, ID_NOTIFICACION, notificacion, tipo)
+        }.isSuccess || runCatching {
+            startForeground(ID_NOTIFICACION, notificacion)
+        }.isSuccess
+    }
+
+    private fun pararYa() {
+        runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        stopSelf()
     }
 
     private fun armarNotificacion(): android.app.Notification {

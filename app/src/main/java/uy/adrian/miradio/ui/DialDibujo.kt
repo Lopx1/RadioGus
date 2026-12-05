@@ -53,7 +53,7 @@ internal fun CacheDrawScope.dibujoRegla(
     escalaNumeros: Float,
     margen: Float,
     /** Acá se anota dónde quedó la escala (x inicial y final), para que el dedo coincida. */
-    limites: FloatArray,
+    limites: LimitesEscala,
     valor: () -> Float,
 ): DrawResult {
     val w = size.width
@@ -99,6 +99,8 @@ internal fun CacheDrawScope.dibujoRegla(
         Banda.AM -> listOf(100, 200, 400)
         Banda.WEB, Banda.YT -> listOf(0)
     }
+    // OJO: el paso de la numeración WEB/YT (cada 1, 5 o 10 según el total) NO es el mismo que el de
+    // DialVentana (se elige por el ancho que ocupa cada radio). Son dos diseños: no se unifican.
     fun kDe(p: Int): Float = when (banda) {
         Banda.FM -> 2f * p / 20.5f
         Banda.AM -> 2f * p / 1180f
@@ -132,8 +134,8 @@ internal fun CacheDrawScope.dibujoRegla(
     // La escala queda adentro del vidrio, con lugar para medio número en cada punta
     val x0 = gx0 + padH + mitad
     val x1 = maxOf(gx1 - padH - mitad, x0 + 1f)
-    limites[0] = x0
-    limites[1] = x1
+    limites.x0 = x0
+    limites.x1 = x1
     val span = (rango.endInclusive - rango.start).let { if (it <= 0f) 1f else it }
     fun x(v: Float) = x0 + ((v - rango.start) / span).coerceIn(0f, 1f) * (x1 - x0)
 
@@ -226,9 +228,10 @@ internal fun CacheDrawScope.dibujoRegla(
     val anchoBase = 1.dp.toPx()
 
     // Puntitos de las radios: verdes/celestes (color del tema) si se pueden escuchar, aro gris si no
-    val mostrarPuntos = !lista || emisoras.size <= 150
+    val mostrarPuntos = !lista || emisoras.size <= MAX_PUNTITOS_LISTA
     val nPuntos = if (mostrarPuntos) emisoras.size else 0
-    val px = FloatArray(nPuntos) { x(posicionEnDial(emisoras[it], emisoras)) }
+    val indices = if (mostrarPuntos) indicesPorId(emisoras) else emptyMap()
+    val px = FloatArray(nPuntos) { x(posicionEnDial(emisoras[it], indices)) }
     val pOn = BooleanArray(nPuntos) { emisoras[it].tieneSenal && emisoras[it].id !in apagadas }
     // Chicos y nítidos; solo la radio que está bajo la aguja lleva un halito
     val radioPunto = (carril * 0.2f).coerceIn(1.6.dp.toPx(), 2.6.dp.toPx())
@@ -280,17 +283,9 @@ internal fun CacheDrawScope.dibujoRegla(
     )
     val trazoAroTecla = Stroke(1.4.dp.toPx())
     // La ranura de la flecha: misma forma y lugar que el chevron que pinta FlechaSalto encima
-    val altoFlecha = minOf(22.dp.toPx(), h * 0.30f)
-    val anchoFlecha = altoFlecha * 0.5f
-    fun chevron(cx: Float, sentido: Int) = Path().apply {
-        val punta = cx + sentido * anchoFlecha / 2f
-        val atras = cx - sentido * anchoFlecha / 2f
-        moveTo(atras, h / 2f - altoFlecha / 2f)
-        lineTo(punta, h / 2f)
-        lineTo(atras, h / 2f + altoFlecha / 2f)
-    }
-    val flechaIzq = chevron(margen / 2f, -1)
-    val flechaDer = chevron(w - margen / 2f, 1)
+    val altoFlecha = altoChevron(h)
+    val flechaIzq = chevronPath(margen / 2f, h / 2f, altoFlecha, -1)
+    val flechaDer = chevronPath(w - margen / 2f, h / 2f, altoFlecha, 1)
     val flechas = arrayOf(flechaIzq, flechaDer)
     val teclasX = floatArrayOf(teclaIzqX, teclaDerX)
     val trazoRanura = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)

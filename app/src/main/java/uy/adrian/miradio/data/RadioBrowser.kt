@@ -2,15 +2,28 @@ package uy.adrian.miradio.data
 
 import org.json.JSONArray
 import uy.adrian.miradio.Config
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPInputStream
 
 object Http {
-    /** GET simple con gzip (las listas llegan ~5 veces más chicas). */
-    fun get(url: String, timeoutMs: Int = 12_000, cabeceras: Map<String, String> = emptyMap()): String {
+    /** Tope de lo que se acepta de una respuesta, ya descomprimida (las listas pesan ~1 MB). */
+    const val MAX_BYTES = 8 * 1024 * 1024
+
+    /**
+     * GET simple con gzip (las listas llegan ~5 veces más chicas). Tira IOException si la
+     * respuesta (descomprimida) pasa de [maxBytes].
+     */
+    fun get(
+        url: String,
+        timeoutMs: Int = 12_000,
+        cabeceras: Map<String, String> = emptyMap(),
+        maxBytes: Int = MAX_BYTES,
+    ): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = timeoutMs
         c.readTimeout = timeoutMs
@@ -22,10 +35,23 @@ object Http {
             val entrada = if ("gzip".equals(c.contentEncoding, ignoreCase = true)) {
                 GZIPInputStream(c.inputStream)
             } else c.inputStream
-            return entrada.bufferedReader().use { it.readText() }
+            return entrada.use { leerConTope(it, maxBytes) }
         } finally {
             c.disconnect()
         }
+    }
+
+    /** Lee todo [entrada] como UTF-8; IOException si pasa de [maxBytes]. */
+    fun leerConTope(entrada: InputStream, maxBytes: Int): String {
+        val salida = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = entrada.read(buf)
+            if (n < 0) break
+            if (salida.size().toLong() + n > maxBytes) throw IOException("Respuesta demasiado grande")
+            salida.write(buf, 0, n)
+        }
+        return salida.toString("UTF-8")
     }
 }
 
@@ -77,13 +103,14 @@ class RadioBrowser(private val cacheDir: File) {
         throw ultimo ?: IOException("Sin servidores")
     }
 
+    /** Las respuestas de la API son listas JSON: si no lo son (portal cautivo, error), no se guardan. */
     private fun conCache(archivo: String, forzar: Boolean, cargar: () -> String): String {
         val f = File(cacheDir, archivo)
         val vigente = f.exists() &&
             System.currentTimeMillis() - f.lastModified() < Config.CACHE_HORAS * 3_600_000L
         if (vigente && !forzar) return f.readText()
         return try {
-            cargar().also { f.writeText(it) }
+            cargar().also { JSONArray(it); f.writeText(it) }
         } catch (e: Exception) {
             if (f.exists()) f.readText() else throw e
         }
@@ -95,11 +122,14 @@ class RadioBrowser(private val cacheDir: File) {
         }
         val arr = JSONArray(texto)
         return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.getJSONObject(i)
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val url = o.optString("url_resolved").ifBlank { o.optString("url") }
             if (url.isBlank()) return@mapNotNull null
+            // Radio Browser es comunitario: nada que apunte al teléfono o a la red de la casa
+            if (!Red.esUrlPublica(url)) return@mapNotNull null
+            val uuid = o.optString("stationuuid").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             RbStation(
-                uuid = o.optString("stationuuid"),
+                uuid = uuid,
                 nombre = o.optString("name").trim(),
                 url = url,
                 bitrate = o.optInt("bitrate", 0),
@@ -115,8 +145,8 @@ class RadioBrowser(private val cacheDir: File) {
     fun paises(forzar: Boolean = false): List<Pais> {
         val texto = conCache("rb_paises.json", forzar) { pedir("/json/countries?hidebroken=true") }
         val arr = JSONArray(texto)
-        return (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
             Pais(o.optString("iso_3166_1"), o.optString("name"), o.optInt("stationcount", 0))
         }.filter { it.codigo.length == 2 && it.cantidad > 0 }
             .sortedBy { Texto.normalizar(it.nombre) }

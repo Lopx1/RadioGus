@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import uy.adrian.miradio.R
 import uy.adrian.miradio.data.Prefs
 
 /** ¿Android deja mostrar la radio flotante sobre otras apps? */
@@ -66,7 +67,7 @@ fun DialogoRadioFlotante(sonando: Boolean) {
                     "y lo que está sonando. Se puede mover con el dedo, se esconde llevándolo abajo y se toca " +
                     "para volver a la radio.\n\n" +
                     "Para eso Android pide el permiso \"Mostrar sobre otras apps\". En la pantalla que se abre, " +
-                    "si aparece una lista, buscá Mi Radio; activalo y volvé con el botón Atrás.",
+                    "si aparece una lista, buscá ${context.getString(R.string.app_name)}; activalo y volvé con el botón Atrás.",
                 fontSize = 19.sp, lineHeight = 26.sp,
                 // Horizontal en pantalla baja: que se pueda leer todo
                 modifier = Modifier.verticalScroll(rememberScrollState()),

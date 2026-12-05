@@ -46,6 +46,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
+import uy.adrian.miradio.R
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -120,7 +125,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     // Radio flotante: prendida en Ajustes y permiso "Mostrar sobre otras apps" (se vuelve a leer al volver a la app)
     var flotante by remember { mutableStateOf(prefs.getBoolean(Prefs.FLOTANTE, true)) }
     var permisoFlotante by remember { mutableStateOf(puedeFlotar(context)) }
-    val ciclo = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val ciclo = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(ciclo) {
         val o = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) permisoFlotante = puedeFlotar(context) }
         ciclo.addObserver(o)
@@ -143,34 +148,46 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     // Permisos que necesita "Arrancar sola" (Bluetooth cercano, etc.). La opción queda prendida aunque los rechace.
     val pedirPermisos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
-    var apagarEn by remember { mutableLongStateOf(prefs.getLong(Prefs.APAGAR_EN, 0L)) }
-    var minutosElegidos by remember { mutableIntStateOf(prefs.getInt("apagar_min", 0)) }
-    var ahora by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            ahora = System.currentTimeMillis()
-            apagarEn = prefs.getLong(Prefs.APAGAR_EN, 0L)
-            delay(1_000)
+    var apagarEn by remember {
+        val guardado = prefs.getLong(Prefs.APAGAR_EN, 0L)
+        mutableLongStateOf(if (guardado > System.currentTimeMillis()) guardado else 0L)
+    }
+    var minutosElegidos by remember { mutableIntStateOf(prefs.getInt(Prefs.APAGAR_MIN, 0)) }
+    // Solo se relee lo guardado (y se descarta lo ya vencido): el reloj que corre cada segundo vive en
+    // RelojApagado, así la pantalla no se recompone entera.
+    LaunchedEffect(ciclo) {
+        ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val guardado = prefs.getLong(Prefs.APAGAR_EN, 0L)
+                val vigente = if (guardado > System.currentTimeMillis()) guardado else 0L
+                if (vigente != apagarEn) apagarEn = vigente
+                delay(1_000)
+            }
         }
     }
-    val temporizadorActivo = apagarEn > ahora
+    val temporizadorActivo = apagarEn > 0L
+    // Cambia una vez por minuto: solo lo lee la grilla, que es la única que se redibuja
+    val minutosFaltan = rememberMinutosParaApagar(apagarEn)
 
     // Datos del mes: se vuelven a contar mientras se mira
     val medidosMes by Consumo.medidosMes.collectAsState()
     val totalMes by Consumo.totalMes.collectAsState()
     var avisoMb by remember { mutableIntStateOf(Consumo.avisoMb(prefs)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            runCatching { Consumo.muestrear(context) }
-            delay(5_000)
+    LaunchedEffect(ciclo) {
+        ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                runCatching { Consumo.muestrear(context) }
+                delay(5_000)
+            }
         }
     }
 
     val scope = rememberCoroutineScope()
     val abrirArchivo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val paquete = withContext(Dispatchers.IO) { Compartir.leerTexto(context, uri)?.let { Compartir.leer(it) } }
-            if (paquete == null) Toast.makeText(context, "El archivo no es una configuración de Mi Radio.", Toast.LENGTH_LONG).show()
+            val texto = withContext(Dispatchers.IO) { Compartir.leerTexto(context, uri) }
+            val paquete = texto?.let { Compartir.leer(it) }
+            if (paquete == null) Toast.makeText(context, Compartir.mensajeError(texto) ?: "El archivo no es una configuración de ${context.getString(R.string.app_name)}.", Toast.LENGTH_LONG).show()
             else Compartir.pendiente.value = paquete
         }
     }
@@ -196,12 +213,11 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     Column(Modifier.fillMaxSize().background(Retro.fondo)) {
         BarraArriba(seccion?.titulo ?: "Ajustes") { if (seccion != null) onSeccion(null) else onVolver() }
         if (seccion == null) {
-            val faltan = ((apagarEn - ahora) / 1000).coerceAtLeast(0)
             GrillaSecciones(
                 acostado = acostado,
                 subtituloDe = { s ->
                     when {
-                        s == Seccion.OTROS && temporizadorActivo -> "Se apaga en ${(faltan + 59) / 60} min"
+                        s == Seccion.OTROS && temporizadorActivo -> "Se apaga en ${minutosFaltan.value} min"
                         s == Seccion.ACERCA && hayVersionNueva -> "Versión nueva disponible"
                         else -> s.subtitulo
                     }
@@ -267,11 +283,11 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
 
                     Espacio()
                     Opciones(columnas) {
-                        Opcion("Modo noche", "Oscurece la pantalla de 20 a 7 h.", modoNoche) {
+                        OpcionRetro("Modo noche", elegida = modoNoche, detalle = "Oscurece la pantalla de 20 a 7 h.") {
                             modoNoche = !modoNoche
                             prefs.edit().putBoolean(Prefs.MODO_NOCHE, modoNoche).apply()
                         }
-                        Opcion("Pantalla siempre encendida", "La pantalla no se apaga mientras suena la radio.", pantallaPrendida) {
+                        OpcionRetro("Pantalla siempre encendida", elegida = pantallaPrendida, detalle = "La pantalla no se apaga mientras suena la radio.") {
                             pantallaPrendida = !pantallaPrendida
                             prefs.edit().putBoolean(Prefs.PANTALLA_PRENDIDA, pantallaPrendida).apply()
                         }
@@ -279,26 +295,26 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                 }
 
                 Seccion.SONIDO -> Opciones(columnas) {
-                    Opcion("Nivelar volumen", "Ajusta el volumen para que todas las radios suenen al mismo nivel.", volumenParejo) {
+                    OpcionRetro("Nivelar volumen", elegida = volumenParejo, detalle = "Ajusta el volumen para que todas las radios suenen al mismo nivel.") {
                         volumenParejo = !volumenParejo
                         prefs.edit().putBoolean(Prefs.VOLUMEN_PAREJO, volumenParejo).apply()
                     }
-                    Opcion("Modo voz", "Realza las voces en programas hablados.", modoVoz) {
+                    OpcionRetro("Modo voz", elegida = modoVoz, detalle = "Realza las voces en programas hablados.") {
                         modoVoz = !modoVoz
                         prefs.edit().putBoolean(Prefs.MODO_VOZ, modoVoz).apply()
                     }
-                    Opcion("Sonido de sintonía", "Reproduce estática suave al girar el dial.", sonidoDial) {
+                    OpcionRetro("Sonido de sintonía", elegida = sonidoDial, detalle = "Reproduce estática suave al girar el dial.") {
                         sonidoDial = !sonidoDial
                         prefs.edit().putBoolean(Prefs.SINTONIA_SONIDO, sonidoDial).apply()
                     }
-                    Opcion("Vibración en el dial", "Vibra brevemente al pasar por cada radio.", vibrarDial) {
+                    OpcionRetro("Vibración en el dial", elegida = vibrarDial, detalle = "Vibra brevemente al pasar por cada radio.") {
                         vibrarDial = !vibrarDial
                         prefs.edit().putBoolean(Prefs.SINTONIA_VIBRAR, vibrarDial).apply()
                     }
                 }
 
                 Seccion.AUTO -> Opciones(columnas) {
-                    Opcion("Inicio automático", "Empieza a sonar al conectar el Bluetooth del auto o el cargador.", arranqueSolo) {
+                    OpcionRetro("Inicio automático", elegida = arranqueSolo, detalle = "Empieza a sonar al conectar el Bluetooth del auto o el cargador.") {
                         arranqueSolo = !arranqueSolo
                         prefs.edit().putBoolean(Prefs.ARRANQUE_SOLO, arranqueSolo).apply()
                         if (arranqueSolo) {
@@ -310,16 +326,16 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             }
                         }
                     }
-                    Opcion("Reconexión automática", "Si la transmisión se corta, reproduce estática suave y vuelve a conectar.", noQuedarMuda) {
+                    OpcionRetro("Reconexión automática", elegida = noQuedarMuda, detalle = "Si la transmisión se corta, reproduce estática suave y vuelve a conectar.") {
                         noQuedarMuda = !noQuedarMuda
                         prefs.edit().putBoolean(Prefs.NO_QUEDAR_MUDA, noQuedarMuda).apply()
                     }
                     val faltaPermiso = flotante && !permisoFlotante
-                    Opcion(
+                    OpcionRetro(
                         "Radio flotante",
-                        if (faltaPermiso) "Falta el permiso Mostrar sobre otras apps. Tocar para darlo."
+                        detalle = if (faltaPermiso) "Falta el permiso Mostrar sobre otras apps. Tocar para darlo."
                         else "Recuadro con la hora y lo que suena sobre Waze o Maps",
-                        flotante && permisoFlotante,
+                        elegida = flotante && permisoFlotante,
                     ) {
                         if (faltaPermiso) {
                             pedirPermisoFlotante(context)
@@ -329,10 +345,10 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             if (flotante && !permisoFlotante) pedirPermisoFlotante(context)
                         }
                     }
-                    Opcion(
+                    OpcionRetro(
                         "Volumen según la velocidad",
-                        "Sube un poco el volumen en ruta y lo vuelve a bajar al frenar",
-                        volumenVelocidad,
+                        detalle = "Sube un poco el volumen en ruta y lo vuelve a bajar al frenar",
+                        elegida = volumenVelocidad,
                     ) {
                         if (volumenVelocidad) {
                             volumenVelocidad = false
@@ -355,15 +371,14 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             val elegida = if (min == 0) !temporizadorActivo else temporizadorActivo && minutosElegidos == min
                             OpcionRetro(if (min == 0) "Desactivado" else "$min min", elegida = elegida) {
                                 val valor = if (min == 0) 0L else System.currentTimeMillis() + min * 60_000L
-                                prefs.edit().putLong(Prefs.APAGAR_EN, valor).putInt("apagar_min", min).apply()
+                                prefs.edit().putLong(Prefs.APAGAR_EN, valor).putInt(Prefs.APAGAR_MIN, min).apply()
                                 apagarEn = valor
                                 minutosElegidos = min
                             }
                         }
                     }
                     if (temporizadorActivo) {
-                        val faltan = (apagarEn - ahora) / 1000
-                        NotaChica("Se apaga en ${faltan / 60} min ${faltan % 60} s.")
+                        RelojApagado(apagarEn)
                     }
                     NotaChica("La radio se detiene al terminar el tiempo elegido.")
 
@@ -386,7 +401,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             runCatching { abrirArchivo.launch(arrayOf("*/*")) }
                         }
                     }
-                    NotaChica("En el otro teléfono, abrí el archivo desde WhatsApp y elegí Mi Radio.")
+                    NotaChica("En el otro teléfono, abrí el archivo desde WhatsApp y elegí ${context.getString(R.string.app_name)}.")
                 }
 
                 Seccion.DATOS -> {
@@ -430,15 +445,15 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             }
                         }
                     }
-                    NotaChica("Solo cuenta el consumo de Mi Radio. Al superar el límite con datos móviles, aparece una flecha roja en el visor.")
+                    NotaChica("Solo cuenta el consumo de ${context.getString(R.string.app_name)}. Al superar el límite con datos móviles, aparece una flecha roja en el visor.")
                 }
 
                 Seccion.RADIOS -> {
                     Opciones(1) {
-                        Opcion(
+                        OpcionRetro(
                             "Marcar radios sin señal",
-                            "Muestra en gris las radios que no transmiten. Se revisa al abrir la app y cada 10 minutos.",
-                            revisarRadios,
+                            detalle = "Muestra en gris las radios que no transmiten. Se revisa al abrir la app y cada 10 minutos.",
+                            elegida = revisarRadios,
                         ) {
                             revisarRadios = !revisarRadios
                             prefs.edit().putBoolean(Prefs.REVISAR_RADIOS, revisarRadios).apply()
@@ -626,10 +641,36 @@ private fun Opciones(columnas: Int, contenido: @Composable () -> Unit) {
     }
 }
 
-/** Opción que se prende y se apaga, con su luz y una línea que dice qué hace. */
+/** Minutos que faltan para apagar, redondeados hacia arriba. Solo avisa cuando el número cambia. */
 @Composable
-private fun Opcion(titulo: String, detalle: String, prendida: Boolean, onClick: () -> Unit) {
-    OpcionRetro(titulo, elegida = prendida, detalle = detalle, onClick = onClick)
+private fun rememberMinutosParaApagar(apagarEn: Long): State<Long> {
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    fun calcular() = (((apagarEn - System.currentTimeMillis()) / 1000).coerceAtLeast(0) + 59) / 60
+    return produceState(calcular(), apagarEn, ciclo) {
+        if (apagarEn <= 0L) return@produceState
+        ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = calcular()
+                delay(1_000)
+            }
+        }
+    }
+}
+
+/** "Se apaga en X min Y s.": el único que se redibuja cada segundo, y solo con la pantalla a la vista. */
+@Composable
+private fun RelojApagado(apagarEn: Long) {
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    val ahora by produceState(System.currentTimeMillis(), ciclo) {
+        ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(1_000)
+            }
+        }
+    }
+    val faltan = ((apagarEn - ahora) / 1000).coerceAtLeast(0)
+    NotaChica("Se apaga en ${faltan / 60} min ${faltan % 60} s.")
 }
 
 /** En qué anda la búsqueda e instalación de una versión nueva. */

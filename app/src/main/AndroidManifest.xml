@@ -62,7 +62,7 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:noHistory="true"
-            android:theme="@android:style/Theme.NoDisplay">
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <!-- Compartir un enlace desde YouTube u otra app: agrega el canal o la radio (pregunta antes) -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -74,7 +74,6 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
-                <data android:scheme="file" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/json" />
             </intent-filter>
@@ -83,7 +82,6 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
-                <data android:scheme="file" />
                 <data android:host="*" />
                 <data android:mimeType="*/*" />
                 <data android:pathPattern=".*\\.radiogus" />
@@ -91,17 +89,7 @@
                 <data android:pathPattern=".*\\..*\\..*\\.radiogus" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\.radiogus" />
             </intent-filter>
-            <!-- Archivos sin tipo (file://...radiogus) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="file" />
-                <data android:host="*" />
-                <data android:pathPattern=".*\\.radiogus" />
-                <data android:pathPattern=".*\\..*\\.radiogus" />
-                <data android:pathPattern=".*\\..*\\..*\\.radiogus" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\.radiogus" />
-            </intent-filter>
+            <!-- Sin file://: solo content:// (con permiso de la app que lo manda) -->
         </activity>
 
         <service

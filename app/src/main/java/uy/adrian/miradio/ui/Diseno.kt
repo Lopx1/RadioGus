@@ -1,5 +1,6 @@
 package uy.adrian.miradio.ui
 
+import uy.adrian.miradio.BuildConfig
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
@@ -296,8 +297,8 @@ object DisenoStore {
             .putString("d_letras_h", escribirLetras(d.letrasH))
             .putString("d_letras_v", escribirLetras(d.letrasV))
             .apply()
-        // Para poder copiar un diseño armado en el teléfono: queda entero en el logcat, en una línea
-        runCatching { Log.i("MiRadioDiseno", aJson(d).toString()) }
+        // Para poder copiar un diseño armado en el teléfono: queda entero en el logcat, en una línea (solo en debug)
+        if (BuildConfig.DEBUG) runCatching { Log.i("MiRadioDiseno", aJson(d).toString()) }
     }
 
     /** El diseño completo (cajas de los dos modos y las dos posiciones, y tamaños de letra) en JSON. */

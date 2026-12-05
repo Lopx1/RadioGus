@@ -22,6 +22,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.res.ResourcesCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,13 +36,14 @@ import uy.adrian.miradio.R
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Repositorio
 import uy.adrian.miradio.data.VigiaVivos
+import uy.adrian.miradio.ui.Retro
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
  * Radio flotante: un recuadro chico con la hora y lo que suena, encima de Waze, Maps u otras apps
- * mientras la radio suena y la pantalla de Mi Radio no está a la vista.
+ * mientras la radio suena y la pantalla de Radio Gus no está a la vista.
  *
  * Se arrastra con el dedo; llevándolo a la zona de abajo (aparece una X) se esconde hasta la próxima
  * vez que se sale de la app. Tocarlo abre la radio. Son Views comunes sobre WindowManager (no Compose).
@@ -56,6 +58,8 @@ class Flotante(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val prefs = Prefs.of(servicio)
     private val densidad = servicio.resources.displayMetrics.density
+    /** Papelera sin nada encima: el panel de la app, un poco translúcido (0xCC de opacidad). */
+    private val COLOR_PAPELERA = Retro.panel.copy(alpha = 0.8f).toArgb()
     private val slop = ViewConfiguration.get(servicio).scaledTouchSlop
 
     private fun dp(v: Int) = (v * densidad).toInt()
@@ -187,7 +191,7 @@ class Flotante(
         val rojo = View(servicio).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#FFE53935"))
+                setColor(Retro.rojo.toArgb())
             }
             visibility = View.GONE
         }
@@ -234,7 +238,7 @@ class Flotante(
         t.text = if (vivo != null) {
             "En vivo: ${vivo.nombre}"
         } else {
-            val nombre = Repositorio.actual.value?.nombre ?: "Mi Radio"
+            val nombre = Repositorio.actual.value?.nombre ?: servicio.getString(R.string.app_name)
             val suena = Repositorio.sonandoAhora.value
             if (suena.isNullOrBlank()) nombre else "$nombre · $suena"
         }
@@ -366,7 +370,7 @@ class Flotante(
             setTypeface(typeface, Typeface.BOLD)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#CC262626"))
+                setColor(COLOR_PAPELERA)
             }
         }
         val p = WindowManager.LayoutParams(
@@ -385,7 +389,7 @@ class Flotante(
 
     private fun marcarPapelera(encima: Boolean) {
         val x = papelera ?: return
-        (x.background as? GradientDrawable)?.setColor(Color.parseColor(if (encima) "#FFE53935" else "#CC262626"))
+        (x.background as? GradientDrawable)?.setColor(if (encima) Retro.rojo.toArgb() else COLOR_PAPELERA)
         x.scaleX = if (encima) 1.2f else 1f
         x.scaleY = x.scaleX
     }

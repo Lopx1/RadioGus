@@ -42,7 +42,7 @@ object Compartir {
         // Canales de YouTube guardados y radios propias por enlace (JSON, como favoritas)
         Prefs.CANALES, Prefs.PROPIAS,
         // Ajustes y ecualizador
-        Prefs.CALIDAD, Prefs.EQ_NIVELES, "eq_preset_nombre",
+        Prefs.CALIDAD, Prefs.EQ_NIVELES, Prefs.EQ_PRESET_NOMBRE,
         Prefs.PAIS_CODIGO, Prefs.PAIS_NOMBRE,
     )
 
@@ -58,10 +58,17 @@ object Compartir {
     private val LISTAS = setOf(Prefs.FAVORITOS, Prefs.CANALES, Prefs.PROPIAS)
 
     /**
-     * Claves que, si el archivo no las trae (archivos de antes de que existieran), se dejan como
-     * están en vez de borrarlas.
+     * Claves que, si el archivo no las trae (archivos de antes de que existieran, o con la lista
+     * rota), se dejan como están en vez de borrarlas: son cosas que el usuario armó a mano.
+     * (El historial y los presets no se tocan nunca si no vienen: el historial no viaja y los
+     * presets se reemplazan solo si el archivo los trae.)
      */
-    private val SI_FALTAN_QUEDAN = setOf(Prefs.CANALES, Prefs.PROPIAS)
+    private val SI_FALTAN_QUEDAN = setOf(Prefs.FAVORITOS, Prefs.CANALES, Prefs.PROPIAS)
+
+    /** Para mostrar tal cual si el archivo es de una versión más nueva de la app. */
+    const val TEXTO_MAS_NUEVO = "El archivo es de una versión más nueva de Radio Gus. Actualizá la app para usarlo."
+    /** Para mostrar tal cual si el archivo no sirve. */
+    const val TEXTO_INVALIDO = "El archivo no es una configuración de Radio Gus."
 
     /** Lo que se leyó de un archivo válido. */
     data class Paquete(
@@ -71,12 +78,24 @@ object Compartir {
         val creado: String,
     )
 
+    /** Resultado de leer un archivo, para poder decir por qué no sirve. */
+    sealed interface Lectura {
+        data class Valida(val paquete: Paquete) : Lectura
+        /** Archivo de una versión más nueva (campo "formato" mayor que [FORMATO]). */
+        data object MasNueva : Lectura
+        /** No es de la app o está roto. */
+        data object Invalida : Lectura
+    }
+
     // ------------------------------------------------ Puro (se prueba en la JVM)
 
     /** Arma el texto del archivo. Solo entran las claves de la lista blanca con el tipo correcto. */
     fun armar(valores: Map<String, Any?>, presets: List<Pair<String, List<Int>>>, creado: String): String {
         val datos = JSONObject()
         filtrar(valores).forEach { (k, v) -> datos.put(k, v) }
+        // Las listas van siempre (aunque vacías): así "no tengo favoritas" no se confunde con un
+        // archivo viejo que no las traía
+        LISTAS.forEach { k -> if (!datos.has(k)) datos.put(k, "[]") }
         datos.put(CLAVE_PRESETS, JSONArray().apply {
             presets.forEach { (nombre, niveles) ->
                 put(JSONObject().put("nombre", nombre).put("niveles", JSONArray(niveles)))
@@ -90,35 +109,124 @@ object Compartir {
             .toString(2)
     }
 
-    /** Lee el texto de un archivo. null si no es de Mi Radio o está roto. Lo desconocido se ignora. */
-    fun leer(texto: String): Paquete? = runCatching {
+    /** Lee el texto de un archivo. null si no es de la app, está roto o es de una versión más nueva. */
+    fun leer(texto: String): Paquete? = (revisar(texto) as? Lectura.Valida)?.paquete
+
+    /** null si el archivo sirve; si no, el texto para mostrarle al usuario. */
+    fun mensajeError(texto: String?): String? = when (if (texto == null) Lectura.Invalida else revisar(texto)) {
+        is Lectura.Valida -> null
+        Lectura.MasNueva -> TEXTO_MAS_NUEVO
+        Lectura.Invalida -> TEXTO_INVALIDO
+    }
+
+    /** Como [leer], pero dice por qué no sirve. Lo desconocido se ignora. */
+    fun revisar(texto: String): Lectura = runCatching {
         val o = JSONObject(texto)
-        if (o.optString("app") != APP) return null
-        val datos = o.optJSONObject("datos") ?: return null
+        if (o.optString("app") != APP) return Lectura.Invalida
+        // Sin "formato" (o no numérico) se toma como el 1
+        if (o.optInt("formato", 1) > FORMATO) return Lectura.MasNueva
+        val datos = o.optJSONObject("datos") ?: return Lectura.Invalida
         val crudos = mutableMapOf<String, Any?>()
         datos.keys().forEach { k -> if (k != CLAVE_PRESETS) crudos[k] = datos.opt(k) }
-        val presets = datos.optJSONArray(CLAVE_PRESETS)?.let { arr ->
-            (0 until arr.length()).mapNotNull { i ->
+        val presets = datos.optJSONArray(CLAVE_PRESETS)?.let { leerPresets(it) }
+        Lectura.Valida(Paquete(filtrar(crudos), presets, o.optString("creado")))
+    }.getOrDefault(Lectura.Invalida)
+
+    /** Presets [{nombre, niveles}]: uno con nombre vacío o niveles que no son enteros se descarta solo. */
+    private fun leerPresets(arr: JSONArray): List<Pair<String, List<Int>>> =
+        (0 until arr.length()).mapNotNull { i ->
+            runCatching {
                 val p = arr.optJSONObject(i) ?: return@mapNotNull null
                 val nombre = p.optString("nombre").takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val nv = p.optJSONArray("niveles") ?: return@mapNotNull null
-                nombre to (0 until nv.length()).map { nv.getInt(it) }
-            }
+                val niveles = (0 until nv.length()).map { j ->
+                    val n = nv.get(j) as? Number ?: return@mapNotNull null
+                    val d = n.toDouble()
+                    if (d != Math.rint(d) || d !in -100_000.0..100_000.0) return@mapNotNull null
+                    d.toInt()
+                }
+                nombre to niveles
+            }.getOrNull()
         }
-        Paquete(filtrar(crudos), presets, o.optString("creado"))
-    }.getOrNull()
 
     /** Se queda con las claves conocidas y del tipo correcto (los números de JSON se pasan a Int). */
     fun filtrar(valores: Map<String, Any?>): Map<String, Any> {
         val r = linkedMapOf<String, Any>()
         TEXTOS.forEach { k ->
             val v = valores[k]
-            if (v is String && (k !in LISTAS || runCatching { JSONArray(v) }.isSuccess)) r[k] = v
+            if (v !is String) return@forEach
+            if (k in LISTAS) {
+                filtrarLista(v)?.let { r[k] = it }
+            } else {
+                r[k] = v
+            }
         }
         SI_NO.forEach { k -> (valores[k] as? Boolean)?.let { r[k] = it } }
         ENTEROS.forEach { k ->
             val v = valores[k]
             if (v is Number && v.toDouble() == v.toInt().toDouble()) r[k] = v.toInt()
+        }
+        return r
+    }
+
+    /** Id de canal de YouTube en "yt://<canalId>". */
+    private val reCanalYt = Regex("""^yt://[A-Za-z0-9_-]{1,64}$""")
+
+    /** Transmisión aceptable: http/https a un host público, o un canal "yt://<canalId>". */
+    fun esUrlDeStream(url: String?): Boolean =
+        url != null && (reCanalYt.matches(url.trim()) || Red.esUrlPublica(url))
+
+    /**
+     * Revisa una lista de emisoras (JSON) que vino de afuera. Se quedan solo los elementos que son
+     * objetos con id y nombre y cuyas transmisiones son http/https a un host público o "yt://":
+     * las que apuntan al teléfono o a la red de la casa se sacan, y si a una emisora no le queda
+     * ninguna, se descarta entera. Un avatar que no sea público se borra. null si no es una lista.
+     */
+    fun filtrarLista(texto: String): String? {
+        val arr = runCatching { JSONArray(texto) }.getOrNull() ?: return null
+        val salida = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.opt("id") as? String
+            val nombre = o.opt("nombre") as? String
+            if (id.isNullOrBlank() || nombre.isNullOrBlank()) continue
+            val limpio = runCatching { JSONObject(o.toString()) }.getOrNull() ?: continue
+            val streams = o.optJSONArray("streams")
+            if (streams != null && streams.length() > 0) {
+                val buenos = JSONArray()
+                for (j in 0 until streams.length()) {
+                    val s = streams.optJSONObject(j) ?: continue
+                    if (esUrlDeStream(s.opt("url") as? String)) buenos.put(s)
+                }
+                if (buenos.length() == 0) continue
+                limpio.put("streams", buenos)
+            } else if (o.has("streams") && streams == null) {
+                continue // "streams" que no es una lista: roto
+            }
+            val avatar = o.opt("avatar")
+            if (avatar != null && avatar != JSONObject.NULL && !(avatar is String && Red.esUrlPublica(avatar))) {
+                limpio.put("avatar", JSONObject.NULL)
+            }
+            // Que la app la pueda leer de verdad
+            if (runCatching { Emisora.fromJson(limpio) }.isFailure) continue
+            salida.put(limpio)
+        }
+        return salida.toString()
+    }
+
+    /**
+     * Lo que [aplicar] le hace a las preferencias: clave → valor nuevo, o null para borrarla. Las
+     * claves que no aparecen no se tocan. Puro, para probarlo en la JVM.
+     */
+    fun cambios(paquete: Paquete): Map<String, Any?> {
+        val r = linkedMapOf<String, Any?>()
+        (TEXTOS + SI_NO + ENTEROS).forEach { k ->
+            val v = paquete.valores[k]
+            if (v is String || v is Boolean || v is Int) {
+                r[k] = v
+            } else if (k !in SI_FALTAN_QUEDAN) {
+                r[k] = null
+            }
         }
         return r
     }
@@ -176,12 +284,12 @@ object Compartir {
     fun aplicar(context: Context, paquete: Paquete) {
         val p = Prefs.of(context)
         val ed = p.edit()
-        (TEXTOS + SI_NO + ENTEROS).forEach { k ->
-            when (val v = paquete.valores[k]) {
+        cambios(paquete).forEach { (k, v) ->
+            when (v) {
                 is String -> ed.putString(k, v)
                 is Boolean -> ed.putBoolean(k, v)
                 is Int -> ed.putInt(k, v)
-                else -> if (k !in SI_FALTAN_QUEDAN) ed.remove(k)
+                else -> ed.remove(k)
             }
         }
         ed.commit()

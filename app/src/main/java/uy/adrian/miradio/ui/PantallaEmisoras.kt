@@ -1,5 +1,6 @@
 package uy.adrian.miradio.ui
 
+import uy.adrian.miradio.data.etiqueta
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -33,6 +34,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +72,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import java.util.Locale
 
 private val ESPANOL = Locale("es", "UY")
+
+/** Cuánto se espera sin teclas antes de buscar. */
+private const val BUSQUEDA_ESPERA_MS = 200L
 
 /** Nombre del país en español ("Spain" → "España"). */
 fun nombrePais(p: Pais): String =
@@ -123,7 +130,10 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
         (Repositorio.deBanda(Banda.FM, sumadas) + Repositorio.deBanda(Banda.AM, sumadas) + Repositorio.deBanda(Banda.WEB, sumadas))
             .distinctBy { it.id }
     }
-    val porCategoria = remember(ordenadas, favoritos, historial, canales, propias) {
+    // Los géneros de cada radio se calculan una vez (no una por categoría ni cada vez que cambian favoritas o historial)
+    val generos = remember(ordenadas) { ordenadas.map { Generos.de(it) } }
+    val porCategoria = remember(ordenadas, generos, favoritos, historial, canales, propias) {
+        // Las listas usan el id como clave: nunca repetido (distinctBy), o la lista se cae
         Categoria.entries.associateWith { c ->
             when (c) {
                 Categoria.HISTORIAL -> historial
@@ -133,14 +143,34 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                 Categoria.URUGUAY -> ordenadas.filter { it.pais == "UY" }
                 Categoria.ARGENTINA -> ordenadas.filter { it.pais == "AR" }
                 Categoria.TODAS -> ordenadas
-                else -> ordenadas.filter { Generos.es(it, c) }
+                else -> ordenadas.filterIndexed { i, _ -> c in generos[i] }
             }
+        }.mapValues { (_, lista) -> lista.distinctBy { it.id } }
+    }
+
+    // La búsqueda no corre en cada tecla ni en el hilo de la pantalla: espera 200 ms sin teclas y
+    // busca en segundo plano. Mientras tanto se siguen viendo los resultados anteriores.
+    val fuenteBusqueda = remember(ordenadas, canales, favoritos, historial) {
+        (ordenadas + canales + favoritos + historial).distinctBy { it.id }
+    }
+    var resultados by remember { mutableStateOf<List<Emisora>>(emptyList()) }
+    // La búsqueda a la que corresponden [resultados] (distinta de la escrita mientras se espera)
+    var busquedaResuelta by remember { mutableStateOf("") }
+    LaunchedEffect(fuenteBusqueda, busqueda) {
+        if (busqueda.isBlank()) {
+            resultados = emptyList()
+            busquedaResuelta = ""
+            return@LaunchedEffect
         }
+        delay(BUSQUEDA_ESPERA_MS)
+        val encontrados = withContext(Dispatchers.Default) { Buscador.buscar(fuenteBusqueda, busqueda) }
+        resultados = encontrados
+        busquedaResuelta = busqueda
     }
-    val resultados = remember(ordenadas, favoritos, historial, canales, busqueda) {
-        if (busqueda.isBlank()) emptyList()
-        else Buscador.buscar((ordenadas + canales + favoritos + historial).distinctBy { it.id }, busqueda)
-    }
+    // Para pintar las filas sin recorrer las listas por cada una
+    val idsCanales = remember(canales) { canales.mapTo(HashSet()) { it.id } }
+    val idsAgregadas = remember(propias) { propias.mapTo(HashSet()) { it.id } }
+    val idsFavoritas = remember(favoritos) { favoritos.mapTo(HashSet()) { it.id } }
 
     val volver: () -> Unit = {
         when {
@@ -197,12 +227,12 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     }
 
     val fila: @Composable (Emisora, Boolean) -> Unit = { e, siempreSalud ->
-        val esCanal = canales.any { it.id == e.id }
-        val agregada = esCanal || propias.any { it.id == e.id }
+        val esCanal = e.id in idsCanales
+        val agregada = esCanal || e.id in idsAgregadas
         FilaEmisora(
             e = e,
             sonando = e.id == actual?.id,
-            favorita = favoritos.any { it.id == e.id },
+            favorita = e.id in idsFavoritas,
             // Canales: verde = en vivo ahora (según el vigía), gris = no
             estado = if (e.id in vivos) EstadoRadio(true, System.currentTimeMillis()) else Salud.de(salud, e.id),
             siempreSalud = siempreSalud || esCanal,
@@ -213,12 +243,13 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     }
 
     // Acostado: lo de arriba va en una sola fila para que la lista tenga lugar
-    val acostado = LocalConfiguration.current.screenWidthDp > 600
+    // (ancho > alto, como la pantalla principal: así también entra en un teléfono acostado de ~360 dp de alto)
+    val configuracion = LocalConfiguration.current
+    val acostado = configuracion.screenWidthDp > configuracion.screenHeightDp
     Column(Modifier.fillMaxSize().background(Retro.fondo)) {
         BarraArriba(if (busqueda.isBlank()) categoria?.titulo ?: "Emisoras" else "Buscar", volver)
 
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val ancho = acostado
+        Box(Modifier.fillMaxWidth()) {
             val filaPais: @Composable (Modifier) -> Unit = { mod ->
                 Row(
                     mod.heightIn(min = 56.dp).clip(RoundedCornerShape(6.dp)).background(Retro.panel)
@@ -233,7 +264,7 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                     Text("Cambiar", color = Retro.linea, fontSize = 15.sp)
                 }
             }
-            if (ancho) {
+            if (acostado) {
                 // Acostado: todo en una sola fila, así la lista tiene más lugar
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -262,7 +293,8 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
 
             busqueda.isNotBlank() -> {
                 if (resultados.isEmpty()) {
-                    Vacio("No se encontraron radios para \"$busqueda\".")
+                    // Esperando la búsqueda: no avisar "no se encontró" antes de tiempo
+                    if (busquedaResuelta == busqueda) Vacio("No se encontraron radios para \"$busqueda\".")
                 } else {
                     LazyColumn(Modifier.weight(1f)) {
                         items(resultados, key = { it.id }) { e -> fila(e, false) }
@@ -530,8 +562,8 @@ private fun FilaEmisora(
             contentAlignment = Alignment.Center,
         ) {
             val color = if (e.tieneSenal) Retro.digito else Retro.sinSenal
-            if (e.banda == Banda.WEB || e.banda == Banda.YT) {
-                Text(if (e.banda == Banda.YT) "EN VIVO" else "WEB", color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            if (esDeLista(e.banda)) {
+                Text(e.banda.etiqueta, color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             } else {
                 Row(verticalAlignment = Alignment.Bottom) {
                     // Entra "108.9 FM" y "1600 AM" sin partir la unidad

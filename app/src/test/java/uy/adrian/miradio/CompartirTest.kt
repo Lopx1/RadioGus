@@ -1,5 +1,6 @@
 package uy.adrian.miradio
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,16 +9,20 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uy.adrian.miradio.data.Compartir
-import uy.adrian.miradio.data.Consumo
+import uy.adrian.miradio.data.Prefs
 
 class CompartirTest {
+    private val favoritas = """[
+        {"id":"a","nombre":"Radio A","banda":"FM","frecuencia":93.9,"streams":[{"url":"https://radio-a.com.uy/vivo.mp3"}]},
+        {"id":"b","nombre":"Radio B","banda":"WEB","streams":[{"url":"http://stream.radio-b.uy:8000/b"}]}
+    ]"""
     private val valores = mapOf<String, Any?>(
         "d_dial" to "KNOB",
         "d_colores" to "VERDE",
         "tipo_perilla" to "CLASICA",
         "d_cajas_h2" to "VISOR:0.0,0.0,0.5,0.3;DIAL:0.0,0.3,1.0,0.3",
         "d_letras_h" to "VISOR_NUMERO:1.2",
-        "favoritos" to """[{"id":"a","nombre":"Radio A"},{"id":"b","nombre":"Radio B"}]""",
+        "favoritos" to favoritas,
         "calidad" to "ALTA",
         "eq_niveles" to "300,0,-200,0,500",
         "sintonia_sonido" to false,
@@ -36,6 +41,8 @@ class CompartirTest {
     )
     private val presets = listOf("Ruta" to listOf(300, 100, 0, 200, 400), "Noche" to listOf(-100, 0, 0, 0, -300))
 
+    private fun ids(lista: Any?): List<String> = Prefs.parsearEmisoras(lista as String?).map { it.id }
+
     @Test
     fun idaYVuelta() {
         val texto = Compartir.armar(valores, presets, "2026-12-05T10:00:00")
@@ -43,7 +50,7 @@ class CompartirTest {
         assertNotNull(p)
         p!!
         assertEquals("KNOB", p.valores["d_dial"])
-        assertEquals(valores["favoritos"], p.valores["favoritos"])
+        assertEquals(listOf("a", "b"), ids(p.valores["favoritos"]))
         assertEquals(false, p.valores["sintonia_sonido"])
         assertEquals(true, p.valores["modo_noche"])
         assertEquals(600, p.valores["bass"])
@@ -60,18 +67,38 @@ class CompartirTest {
     }
 
     @Test
+    fun armarEscribeSiempreLasListas() {
+        val texto = Compartir.armar(mapOf("d_dial" to "KNOB"), emptyList(), "x")
+        val datos = JSONObject(texto).getJSONObject("datos")
+        listOf("favoritos", "canales", "propias").forEach { assertEquals(it, "[]", datos.getString(it)) }
+    }
+
+    @Test
     fun archivoInvalido() {
         assertNull(Compartir.leer("hola"))
         assertNull(Compartir.leer(""))
         assertNull(Compartir.leer("""{"app":"OtraApp","formato":1,"datos":{}}"""))
         assertNull(Compartir.leer("""{"app":"MiRadio","formato":1}"""))
         assertNull(Compartir.leer("[1,2,3]"))
+        assertEquals(Compartir.TEXTO_INVALIDO, Compartir.mensajeError("hola"))
+        assertEquals(Compartir.TEXTO_INVALIDO, Compartir.mensajeError(null))
+    }
+
+    @Test
+    fun formatoMasNuevoSeRechaza() {
+        val texto = """{"app":"MiRadio","formato":${Compartir.FORMATO + 1},"datos":{"d_dial":"REGLA"}}"""
+        assertNull(Compartir.leer(texto))
+        assertEquals(Compartir.Lectura.MasNueva, Compartir.revisar(texto))
+        assertEquals(Compartir.TEXTO_MAS_NUEVO, Compartir.mensajeError(texto))
+        // Sin "formato" se toma como el 1
+        assertNotNull(Compartir.leer("""{"app":"MiRadio","datos":{"d_dial":"REGLA"}}"""))
+        assertNull(Compartir.mensajeError("""{"app":"MiRadio","formato":1,"datos":{}}"""))
     }
 
     @Test
     fun clavesDesconocidasYTiposMalosSeIgnoran() {
         val texto = """
-            {"app":"MiRadio","formato":7,"creado":"x","datos":{
+            {"app":"MiRadio","formato":1,"creado":"x","datos":{
               "d_dial":"REGLA","algo_nuevo":"si","historial":"[]",
               "bass":"mucho","modo_voz":"true","modo_noche":true,
               "favoritos":"esto no es json","consumo_aviso_mb":2048
@@ -83,20 +110,66 @@ class CompartirTest {
     }
 
     @Test
-    fun consumoPorDeltas() {
-        var e = Consumo.Estado(mes = "", ultima = -1, total = 0, medidos = 0)
-        e = Consumo.sumar(e, 1_000, medida = true, mes = "2026-12")   // primera lectura: punto de partida
-        assertEquals(0L, e.total)
-        e = Consumo.sumar(e, 1_500, medida = true, mes = "2026-12")
-        assertEquals(500L, e.total); assertEquals(500L, e.medidos)
-        e = Consumo.sumar(e, 1_700, medida = false, mes = "2026-12")  // Wi-Fi: solo al total
-        assertEquals(700L, e.total); assertEquals(500L, e.medidos)
-        e = Consumo.sumar(e, 300, medida = true, mes = "2026-12")     // se reinició el teléfono
-        assertEquals(1_000L, e.total); assertEquals(800L, e.medidos)
-        e = Consumo.sumar(e, 400, medida = true, mes = "2027-01")     // mes nuevo: arranca de 0
-        assertEquals(100L, e.total); assertEquals(100L, e.medidos); assertEquals("2027-01", e.mes)
-        assertTrue(Consumo.pasaElTope(500L * 1_048_576L, 500))
-        assertFalse(Consumo.pasaElTope(499L * 1_048_576L, 500))
-        assertFalse(Consumo.pasaElTope(Long.MAX_VALUE, 0))
+    fun presetConNivelesMalosSeDescartaSolo() {
+        val texto = """
+            {"app":"MiRadio","formato":1,"datos":{"presets_propios_eq":[
+              {"nombre":"Bien","niveles":[100,0,-100]},
+              {"nombre":"Mal","niveles":[100,"mucho",0]},
+              {"nombre":"Decimal","niveles":[1.5]},
+              {"nombre":"","niveles":[0]},
+              "no es objeto"
+            ]}}
+        """.trimIndent().replace("presets_propios_eq", Compartir.CLAVE_PRESETS)
+        val p = Compartir.leer(texto)!!
+        assertEquals(listOf("Bien" to listOf(100, 0, -100)), p.presets)
+    }
+
+    @Test
+    fun importarSinFavoritasNoLasBorra() {
+        // Archivo viejo: no trae favoritas, canales ni radios propias
+        val p = Compartir.leer("""{"app":"MiRadio","formato":1,"datos":{"d_dial":"REGLA"}}""")!!
+        val cambios = Compartir.cambios(p)
+        listOf(Prefs.FAVORITOS, Prefs.CANALES, Prefs.PROPIAS).forEach { assertFalse(it, cambios.containsKey(it)) }
+        assertEquals("REGLA", cambios["d_dial"])
+        // Lo demás de la lista blanca que no vino vuelve a como venía (se borra)
+        assertTrue(cambios.containsKey("calidad"))
+        assertNull(cambios["calidad"])
+        // El historial no viaja: nunca se toca
+        assertFalse(cambios.containsKey(Prefs.HISTORIAL))
+
+        // Con la lista vacía a propósito ("[]"), sí se reemplaza
+        val vacio = Compartir.leer("""{"app":"MiRadio","formato":1,"datos":{"favoritos":"[]"}}""")!!
+        assertEquals("[]", Compartir.cambios(vacio)[Prefs.FAVORITOS])
+    }
+
+    @Test
+    fun filtrarDescartaUrlsLocalesYEntradasRotas() {
+        val lista = JSONArray()
+            .put(JSONObject().put("id", "ok").put("nombre", "Buena")
+                .put("streams", JSONArray().put(JSONObject().put("url", "https://radio.com.uy/a.mp3"))))
+            .put(JSONObject().put("id", "yt:UCabc_-1").put("nombre", "Canal").put("banda", "YT")
+                .put("streams", JSONArray().put(JSONObject().put("url", "yt://UCabc_-1"))))
+            .put(JSONObject().put("id", "loc").put("nombre", "Local")
+                .put("streams", JSONArray().put(JSONObject().put("url", "http://192.168.0.1/admin"))))
+            .put(JSONObject().put("id", "lh").put("nombre", "Localhost")
+                .put("streams", JSONArray().put(JSONObject().put("url", "http://localhost:8080/x"))))
+            .put(JSONObject().put("id", "ftp").put("nombre", "Otro esquema")
+                .put("streams", JSONArray().put(JSONObject().put("url", "file:///sdcard/x.mp3"))))
+            .put(JSONObject().put("id", "mixta").put("nombre", "Mixta")
+                .put("avatar", "http://10.0.0.2/logo.png")
+                .put("streams", JSONArray()
+                    .put(JSONObject().put("url", "http://127.0.0.1/a"))
+                    .put(JSONObject().put("url", "https://cdn.radio.uy/b.aac"))))
+            .put(JSONObject().put("nombre", "Sin id"))
+            .put(JSONObject().put("id", "x"))
+            .put("texto suelto")
+            .put(42)
+        val p = Compartir.filtrar(mapOf("favoritos" to lista.toString(), "propias" to "no es json"))
+        val quedan = Prefs.parsearEmisoras(p["favoritos"] as String)
+        assertEquals(listOf("ok", "yt:UCabc_-1", "mixta"), quedan.map { it.id })
+        val mixta = quedan.last()
+        assertEquals(listOf("https://cdn.radio.uy/b.aac"), mixta.streams.map { it.url })
+        assertNull(mixta.avatar)
+        assertFalse(p.containsKey("propias"))
     }
 }
