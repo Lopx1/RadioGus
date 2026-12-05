@@ -52,6 +52,7 @@
             android:name=".AbrirArchivoActivity"
             android:exported="true"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay">
             <!-- Compartir un enlace desde YouTube u otra app: agrega el canal o la radio (pregunta antes) -->
