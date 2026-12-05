@@ -135,6 +135,7 @@ fun OpcionRetro(
     conLuz: Boolean = true,
     detalle: String? = null,
     colorTexto: Color = Color.White,
+    icono: ImageVector? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -149,6 +150,10 @@ fun OpcionRetro(
         horizontalArrangement = if (conLuz) Arrangement.spacedBy(10.dp) else Arrangement.Center,
     ) {
         if (conLuz) Luz(elegida)
+        if (icono != null) {
+            Icon(icono, null, tint = colorTexto, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(10.dp))
+        }
         Column {
             Text(
                 texto, color = colorTexto, fontSize = 17.sp, fontWeight = if (elegida) FontWeight.Bold else FontWeight.Normal,
