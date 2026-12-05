@@ -103,6 +103,8 @@ fun PantallaRadio(
     onEmisoras: () -> Unit,
     onEcualizador: () -> Unit,
     onAjustes: () -> Unit,
+    /** Hay una versión nueva de la app: se marca el botón Ajustes con un puntito. */
+    hayVersionNueva: Boolean = false,
 ) {
     val context = LocalContext.current
     val prefs = remember { Prefs.of(context) }
@@ -234,7 +236,7 @@ fun PantallaRadio(
                 Accion(if (esFav) Icons.Filled.Star else Icons.Filled.StarBorder, "Favorita",
                     color = if (esFav) Retro.acento else Retro.texto) { actual?.let { Repositorio.alternarFavorita(it) } },
                 Accion(Icons.Filled.Equalizer, "Ecualizar", onClick = onEcualizador),
-                Accion(Icons.Filled.Settings, "Ajustes", onClick = onAjustes),
+                Accion(Icons.Filled.Settings, "Ajustes", punto = hayVersionNueva, onClick = onAjustes),
                 Accion(Icons.Filled.PowerSettingsNew, "Apagar") { player?.stop() },
             )
         }
@@ -270,6 +272,7 @@ private class Accion(
     val nombre: String,
     val texto: String? = null,
     val color: Color = Retro.texto,
+    val punto: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -283,7 +286,15 @@ private fun Riel(acciones: List<Accion>, vertical: Boolean, modifier: Modifier) 
             verticalArrangement = Arrangement.Center,
         ) {
             if (a.icono != null) {
-                Icon(a.icono, a.nombre, tint = a.color, modifier = Modifier.size(28.dp))
+                Box {
+                    Icon(a.icono, a.nombre, tint = a.color, modifier = Modifier.size(28.dp))
+                    if (a.punto) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(Retro.acento)
+                                .border(1.5.dp, Retro.barra, CircleShape),
+                        )
+                    }
+                }
             } else {
                 Box(
                     Modifier.border(1.5.dp, Retro.linea, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),

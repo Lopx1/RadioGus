@@ -20,6 +20,10 @@ object Prefs {
     const val BASS = "bass"
     const val APAGAR_EN = "apagar_en"
     const val ULTIMA_ACTUALIZACION = "ultima_actualizacion"
+    /** Hora de la última consulta de versión nueva de la app (para no preguntar más de una vez cada 12 h). */
+    const val VERSION_CONSULTADA = "version_consultada"
+    /** Última versión nueva encontrada, en JSON (para seguir avisando entre consultas). */
+    const val VERSION_NUEVA = "version_nueva"
 
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)

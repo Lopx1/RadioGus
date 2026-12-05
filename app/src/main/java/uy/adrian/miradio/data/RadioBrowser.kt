@@ -10,12 +10,13 @@ import java.util.zip.GZIPInputStream
 
 object Http {
     /** GET simple con gzip (las listas llegan ~5 veces más chicas). */
-    fun get(url: String, timeoutMs: Int = 12_000): String {
+    fun get(url: String, timeoutMs: Int = 12_000, cabeceras: Map<String, String> = emptyMap()): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = timeoutMs
         c.readTimeout = timeoutMs
         c.setRequestProperty("User-Agent", Config.USER_AGENT)
         c.setRequestProperty("Accept-Encoding", "gzip")
+        cabeceras.forEach { (k, v) -> c.setRequestProperty(k, v) }
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
             val entrada = if ("gzip".equals(c.contentEncoding, ignoreCase = true)) {

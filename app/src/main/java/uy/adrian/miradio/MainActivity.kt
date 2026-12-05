@@ -10,7 +10,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import uy.adrian.miradio.data.Actualizador
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
@@ -71,6 +84,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             TemaRadio {
                 var pantalla by rememberSaveable { mutableStateOf("radio") }
+                // Aviso de versión nueva: puntito en Ajustes y un cartelito que se va solo
+                var hayVersionNueva by remember { mutableStateOf(false) }
+                var cartelito by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    if (Actualizador.hayNuevaAlAbrir(applicationContext) != null) {
+                        hayVersionNueva = true
+                        cartelito = true
+                        delay(6_000)
+                        cartelito = false
+                    }
+                }
                 BackHandler(enabled = pantalla != "radio") { pantalla = "radio" }
                 // Android 15 dibuja detrás de las barras: dejamos el espacio
                 Box(Modifier.fillMaxSize().background(Retro.barra).safeDrawingPadding()) {
@@ -90,6 +114,17 @@ class MainActivity : ComponentActivity() {
                         onEmisoras = { pantalla = "emisoras" },
                         onEcualizador = { pantalla = "ecualizador" },
                         onAjustes = { pantalla = "ajustes" },
+                        hayVersionNueva = hayVersionNueva,
+                    )
+                }
+                if (cartelito && pantalla == "radio") {
+                    Text(
+                        "Hay una versión nueva. Está en Ajustes.",
+                        color = Color.White, fontSize = 15.sp,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
+                            .clip(RoundedCornerShape(8.dp)).background(Retro.barra)
+                            .border(1.5.dp, Retro.acento, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
                 }

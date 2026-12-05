@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,8 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import uy.adrian.miradio.BuildConfig
 import uy.adrian.miradio.audio.RadioFmTelefono
 import uy.adrian.miradio.audio.Reproductor
+import uy.adrian.miradio.data.Actualizador
 import uy.adrian.miradio.data.Calidad
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Repositorio
@@ -64,6 +68,9 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
         }
     }
     val temporizadorActivo = apagarEn > ahora
+
+    val scope = rememberCoroutineScope()
+    var estadoActualizacion by remember { mutableStateOf<EstadoActualizacion>(EstadoActualizacion.Reposo) }
 
     Column(Modifier.fillMaxSize().background(Retro.fondo)) {
         BarraArriba("Ajustes", onVolver)
@@ -151,6 +158,62 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                 NotaChica("Última vez: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ultima)))
             }
             NotaChica("Las radios salen de una lista propia de Uruguay y de Radio Browser, un directorio libre de radios de todo el mundo.")
+
+            Espacio()
+            TituloSeccion("ACTUALIZACIONES")
+            Text("Versión instalada: ${BuildConfig.VERSION_NAME}", color = Retro.texto, fontSize = 16.sp)
+            Spacer(Modifier.height(8.dp))
+            val buscando = estadoActualizacion is EstadoActualizacion.Buscando
+            val bajando = estadoActualizacion is EstadoActualizacion.Bajando
+            OpcionRetro(
+                "Buscar actualización", Modifier.fillMaxWidth(), conLuz = false,
+            ) {
+                if (!buscando && !bajando) {
+                    estadoActualizacion = EstadoActualizacion.Buscando
+                    scope.launch {
+                        estadoActualizacion = when (val r = Actualizador.buscar()) {
+                            is Actualizador.Resultado.Nueva -> EstadoActualizacion.Nueva(r)
+                            Actualizador.Resultado.AlDia -> EstadoActualizacion.AlDia
+                            is Actualizador.Resultado.Falla -> EstadoActualizacion.SinRed()
+                        }
+                    }
+                }
+            }
+            val nueva = when (val e = estadoActualizacion) {
+                is EstadoActualizacion.Nueva -> e.r
+                is EstadoActualizacion.PidioPermiso -> e.r
+                is EstadoActualizacion.SinRed -> e.r
+                else -> null
+            }
+            val mensaje = when (val e = estadoActualizacion) {
+                EstadoActualizacion.Reposo -> null
+                EstadoActualizacion.Buscando -> "Buscando…"
+                EstadoActualizacion.AlDia -> "Ya tenés la última versión."
+                is EstadoActualizacion.Nueva -> "Hay una versión nueva: ${e.r.version}"
+                is EstadoActualizacion.Bajando -> "Bajando… ${(e.avance * 100).toInt()} %"
+                is EstadoActualizacion.SinRed -> "No se pudo conectar. Probá de nuevo."
+                is EstadoActualizacion.PidioPermiso -> "Activá «Permitir de esta fuente» y volvé a tocar Actualizar."
+            }
+            if (mensaje != null) NotaChica(mensaje)
+            if (nueva != null) {
+                Spacer(Modifier.height(8.dp))
+                val mb = ((nueva.bytes + 524_288L) / 1_048_576L).coerceAtLeast(1L)
+                OpcionRetro(
+                    if (nueva.bytes > 0) "Actualizar ($mb MB)" else "Actualizar",
+                    Modifier.fillMaxWidth(),
+                ) {
+                    estadoActualizacion = EstadoActualizacion.Bajando(0f)
+                    scope.launch {
+                        val apk = Actualizador.bajar(context, nueva) { estadoActualizacion = EstadoActualizacion.Bajando(it) }
+                        estadoActualizacion = when {
+                            apk == null -> EstadoActualizacion.SinRed(nueva)
+                            Actualizador.instalar(context, apk) == Actualizador.Instalacion.PIDIO_PERMISO ->
+                                EstadoActualizacion.PidioPermiso(nueva)
+                            else -> EstadoActualizacion.Nueva(nueva)
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -172,6 +235,18 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmarReinicio = false }) { Text("Cancelar") } },
         )
     }
+}
+
+/** En qué anda la búsqueda e instalación de una versión nueva. */
+private sealed interface EstadoActualizacion {
+    data object Reposo : EstadoActualizacion
+    data object Buscando : EstadoActualizacion
+    data object AlDia : EstadoActualizacion
+    data class Nueva(val r: Actualizador.Resultado.Nueva) : EstadoActualizacion
+    data class Bajando(val avance: Float) : EstadoActualizacion
+    /** Si ya se sabía de la versión nueva, se puede volver a tocar Actualizar. */
+    data class SinRed(val r: Actualizador.Resultado.Nueva? = null) : EstadoActualizacion
+    data class PidioPermiso(val r: Actualizador.Resultado.Nueva) : EstadoActualizacion
 }
 
 @Composable
