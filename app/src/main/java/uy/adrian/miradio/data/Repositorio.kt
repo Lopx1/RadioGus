@@ -26,6 +26,8 @@ object Repositorio {
     val actual = MutableStateFlow<Emisora?>(null)
     val streamActual = MutableStateFlow<Stream?>(null)
     val favoritos = MutableStateFlow<List<Emisora>>(emptyList())
+    /** Últimas radios que sonaron, la más reciente primero (sin repetidas, hasta [MAX_HISTORIAL]). */
+    val historial = MutableStateFlow<List<Emisora>>(emptyList())
     val calidad = MutableStateFlow(Calidad.AUTO)
     val paises = MutableStateFlow<List<Pais>>(emptyList())
 
@@ -36,18 +38,26 @@ object Repositorio {
     /** true mientras el servicio está reintentando por un corte (estática suave de fondo). */
     val reconectando = MutableStateFlow(false)
 
+    /** Código especial: catálogo de Uruguay + Radio Browser de Uruguay y de Argentina juntos. */
+    const val UY_AR = "UY+AR"
+    val PAIS_UY_AR = Pais(UY_AR, "Uruguay y Argentina", 0)
+    private const val MAX_HISTORIAL = 10
+
     fun iniciar(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext
         prefs = Prefs.of(app)
         rb = RadioBrowser(app.cacheDir)
         favoritos.value = Prefs.leerFavoritos(prefs)
+        historial.value = Prefs.leerHistorial(prefs)
+        Salud.iniciar(app)
         calidad.value = runCatching { Calidad.valueOf(prefs.getString(Prefs.CALIDAD, "AUTO")!!) }
             .getOrDefault(Calidad.AUTO)
-        pais.value = Pais(
+        // Sin país guardado (instalación nueva): Uruguay y Argentina juntos. Si había uno, se respeta.
+        pais.value = if (prefs.contains(Prefs.PAIS_CODIGO)) Pais(
             prefs.getString(Prefs.PAIS_CODIGO, "UY")!!,
             prefs.getString(Prefs.PAIS_NOMBRE, "Uruguay")!!, 0,
-        )
+        ) else PAIS_UY_AR
         banda.value = runCatching { Banda.valueOf(prefs.getString(Prefs.BANDA, "FM")!!) }
             .getOrDefault(Banda.FM)
         actual.value = Prefs.leerUltima(prefs)
@@ -61,14 +71,18 @@ object Repositorio {
             val codigo = pais.value.codigo
             try {
                 val lista = withContext(Dispatchers.IO) {
-                    if (codigo == "UY") {
+                    if (codigo == "UY" || codigo == UY_AR) {
                         val online = runCatching { rb.emisorasDePais("UY", forzar) }.getOrElse { emptyList() }
                         if (online.isEmpty()) {
                             withContext(Dispatchers.Main) {
                                 aviso.value = "Sin conexión: se ven las radios pero no se pueden escuchar."
                             }
                         }
-                        Combinar.uruguay(Catalogo.cargar(app, forzar), online)
+                        val uruguay = Combinar.uruguay(Catalogo.cargar(app, forzar), online)
+                        if (codigo == UY_AR) {
+                            val ar = runCatching { rb.emisorasDePais("AR", forzar) }.getOrElse { emptyList() }
+                            (uruguay + Combinar.otroPais(ar, "AR")).distinctBy { it.id }
+                        } else uruguay
                     } else {
                         Combinar.otroPais(rb.emisorasDePais(codigo, forzar), codigo)
                     }
@@ -124,10 +138,49 @@ object Repositorio {
         Prefs.guardarFavoritos(prefs, nueva)
     }
 
+    /**
+     * Guarda [e] en la memoria [indice] (0 = memoria 1). Las memorias son las favoritas en orden.
+     * Si [e] ya estaba en otra memoria, las dos se intercambian; si [indice] está más allá del final, va al final.
+     * Devuelve el número de memoria (1..) donde quedó.
+     */
+    fun guardarEnMemoria(indice: Int, e: Emisora): Int {
+        val lista = favoritos.value.toMutableList()
+        val donde = lista.indexOfFirst { it.id == e.id }
+        val destino = indice.coerceIn(0, lista.size)
+        when {
+            donde == destino -> return destino + 1
+            donde >= 0 && destino < lista.size -> { lista[donde] = lista[destino]; lista[destino] = e }
+            donde >= 0 -> { lista.removeAt(donde); lista.add(e) }
+            destino < lista.size -> lista[destino] = e
+            else -> lista.add(e)
+        }
+        favoritos.value = lista
+        Prefs.guardarFavoritos(prefs, lista)
+        return lista.indexOfFirst { it.id == e.id } + 1
+    }
+
+    /**
+     * Mueve la favorita de la posición [desde] a [hasta] (las dos desde 0) y la guarda.
+     * Las favoritas en orden son las memorias 1, 2, 3… de la pantalla principal.
+     */
+    fun mover(desde: Int, hasta: Int) {
+        val lista = favoritos.value.toMutableList()
+        if (desde !in lista.indices || desde == hasta) return
+        val e = lista.removeAt(desde)
+        lista.add(hasta.coerceIn(0, lista.size), e)
+        favoritos.value = lista
+        Prefs.guardarFavoritos(prefs, lista)
+    }
+
     fun marcarActual(e: Emisora, stream: Stream?) {
         actual.value = e
         streamActual.value = stream
         Prefs.guardarUltima(prefs, e)
+        if (e.tieneSenal) {
+            val nuevo = (listOf(e) + historial.value.filterNot { it.id == e.id }).take(MAX_HISTORIAL)
+            historial.value = nuevo
+            Prefs.guardarHistorial(prefs, nuevo)
+        }
         if (e.banda != banda.value && emisoras.value.any { it.id == e.id }) cambiarBanda(e.banda)
         // Actualiza la copia guardada en favoritos (por si cambió la URL)
         if (esFavorita(e)) {

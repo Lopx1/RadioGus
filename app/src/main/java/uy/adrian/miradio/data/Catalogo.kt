@@ -84,6 +84,7 @@ object Combinar {
                 pais = "UY",
                 streams = streams,
                 rbUuid = coincidencias.firstOrNull()?.uuid,
+                tags = coincidencias.flatMap { it.listaTags() }.distinct(),
             )
         }
         salida += sueltas(rb.filter { it.uuid !in usados }, "UY")
@@ -106,6 +107,7 @@ object Combinar {
                 pais = pais,
                 streams = grupo.map { it.aStream() }.distinctBy { it.url },
                 rbUuid = primera.uuid,
+                tags = grupo.flatMap { it.listaTags() }.distinct(),
             )
         }
 

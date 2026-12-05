@@ -38,6 +38,8 @@ data class Emisora(
     val pais: String,
     val streams: List<Stream>,
     val rbUuid: String? = null,
+    /** Géneros de Radio Browser ("news", "tango"…), normalizados. Vacío en el catálogo propio. */
+    val tags: List<String> = emptyList(),
 ) {
     val tieneSenal: Boolean get() = streams.isNotEmpty()
 
@@ -59,6 +61,7 @@ data class Emisora(
         .put("ciudad", ciudad).put("pais", pais)
         .put("rbUuid", rbUuid ?: JSONObject.NULL)
         .put("streams", JSONArray().apply { streams.forEach { put(it.toJson()) } })
+        .put("tags", JSONArray().apply { tags.forEach { put(it) } })
 
     companion object {
         fun fromJson(o: JSONObject): Emisora {
@@ -72,6 +75,7 @@ data class Emisora(
                 pais = o.optString("pais", ""),
                 streams = (0 until arr.length()).map { Stream.fromJson(arr.getJSONObject(it)) },
                 rbUuid = if (o.isNull("rbUuid")) null else o.optString("rbUuid"),
+                tags = o.optJSONArray("tags")?.let { t -> (0 until t.length()).map { t.optString(it) } }.orEmpty(),
             )
         }
     }
@@ -80,10 +84,13 @@ data class Emisora(
 data class Pais(val codigo: String, val nombre: String, val cantidad: Int)
 
 object Texto {
+    private val reMarcas = Regex("\\p{Mn}+")
+    private val reSignos = Regex("[^a-z0-9.]+")
+
     fun normalizar(s: String): String {
         val sinTildes = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
-        return sinTildes.replace(Regex("[^a-z0-9.]+"), " ").trim()
+            .replace(reMarcas, "")
+        return sinTildes.replace(reSignos, " ").trim()
     }
 
     /** True si [clave] aparece como palabra/frase entera dentro de [nombreNormalizado]. */

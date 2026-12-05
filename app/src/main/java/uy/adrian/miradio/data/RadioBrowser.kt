@@ -39,7 +39,12 @@ data class RbStation(
     val hls: Boolean,
     val pais: String,
     val estado: String,
+    /** Géneros separados por coma, tal como vienen ("news,talk,tango"). */
+    val tags: String = "",
 ) {
+    fun listaTags(): List<String> =
+        tags.split(',').map { Texto.normalizar(it) }.filter { it.isNotBlank() }
+
     fun aStream() = Stream(url, bitrate, codec, hls)
 }
 
@@ -102,6 +107,7 @@ class RadioBrowser(private val cacheDir: File) {
                 hls = o.optInt("hls", 0) == 1,
                 pais = o.optString("countrycode", codigo),
                 estado = o.optString("state", ""),
+                tags = o.optString("tags", ""),
             )
         }
     }

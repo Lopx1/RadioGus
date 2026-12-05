@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,6 +90,7 @@ import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Red
 import uy.adrian.miradio.data.Repositorio
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -132,6 +134,16 @@ fun PantallaRadio(
     var editando by DisenoStore.editando
     var confirmarReinicio by remember { mutableStateOf(false) }
     var elegirDiseno by remember { mutableStateOf(false) }
+    // Cartel grande que dura 2 segundos (memorias). Cada vez que se muestra, el plazo vuelve a empezar.
+    var cartel by remember { mutableStateOf<String?>(null) }
+    var cartelVez by remember { mutableStateOf(0) }
+    val mostrarCartel: (String) -> Unit = { cartel = it; cartelVez++ }
+    LaunchedEffect(cartelVez) {
+        if (cartel != null) {
+            delay(2_000)
+            cartel = null
+        }
+    }
     val salirDeEdicion = {
         editando = false
         DisenoStore.guardar(prefs)
@@ -260,7 +272,19 @@ fun PantallaRadio(
             )
             Bloque.MEMORIAS -> Memorias(
                 favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO, acostado), diseno.letra(Letra.MEMORIAS_NOMBRE, acostado),
-            ) { Reproductor.tocar(context, player, it) }
+                onTocar = { Reproductor.tocar(context, player, it) },
+                onTocarVacia = { mostrarCartel("Mantené apretado para guardar la radio que suena") },
+                onGuardar = { indice ->
+                    val a = actual
+                    if (a == null) {
+                        mostrarCartel("Primero poné una radio")
+                    } else {
+                        val n = Repositorio.guardarEnMemoria(indice, a)
+                        Vibracion.tic(context)
+                        mostrarCartel("Guardado en memoria $n")
+                    }
+                },
+            )
         }
     }
 
@@ -361,6 +385,20 @@ fun PantallaRadio(
             Column(Modifier.fillMaxSize()) {
                 AreaBloques(Modifier.weight(1f).fillMaxWidth(), cajas, editando, aplicarCajas, diseno, horizontal, cambiarLetra) { contenido(it) }
                 Riel(acciones, vertical = false, Modifier.fillMaxWidth().height(64.dp))
+            }
+        }
+
+        cartel?.let { texto ->
+            Box(
+                Modifier.align(Alignment.Center).zIndex(10f).padding(24.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Retro.panel)
+                    .border(2.dp, Retro.linea, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 32.dp, vertical = 22.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(texto, color = Retro.texto, fontSize = tam(30f), fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center, lineHeight = tam(36f))
             }
         }
     }
@@ -735,68 +773,108 @@ private fun Visor(
             Banda.WEB -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
         }
         val anchoDigitos = if (banda == Banda.WEB) 3.2f else 4.3f
+        val alto = maxHeight.value * 0.96f   // un poco de margen: las líneas de texto no miden exacto
+        val anchoV = maxWidth.value
         // Con la línea de "qué suena" hay una fila más: el número se achica un poco
-        val base = minOf(maxHeight.value / 2.2f, maxWidth.value / (anchoDigitos + 0.9f))
-        val d = base * escalaNumero   // tamaño del número grande
-        val t = base * escalaTexto    // tamaño del texto de alrededor
-        // Reloj chico y tenue en la esquina de arriba a la derecha
-        Text(
-            String.format(Locale.US, "%02d:%02d", hora.hour, hora.minute),
-            fontFamily = Segmentos, color = Retro.digito.copy(alpha = 0.5f),
-            fontSize = tam(t * 0.2f), lineHeight = tam(t * 0.24f), maxLines = 1,
-            modifier = Modifier.align(Alignment.TopEnd),
+        val base = minOf(maxHeight.value / 2.2f, anchoV / (anchoDigitos + 0.9f))
+        var d = base * escalaNumero   // tamaño del número grande
+        var t = base * escalaTexto    // tamaño del texto de alrededor
+        // Reloj grande (4 veces el de antes) para leerlo de reojo, pero nunca más grande que el número.
+        // "88:88" en segmentos mide 3,46 veces el tamaño de letra de ancho.
+        val anchoReloj = 3.46f
+        fun altoSinReloj() = t * 0.36f + d * 1.1f + t * 0.29f * 2
+        val deseado = minOf(t * 0.8f, d * 0.7f, anchoV * 0.9f / anchoReloj)
+        // Dos maneras: el reloj en su propia fila arriba a la derecha, o en la fila del nombre
+        // (nombre a la izquierda, reloj a la derecha) si el visor es ancho y bajo. Gana la que deja el reloj más grande.
+        val enFila = minOf(deseado, (alto - altoSinReloj()) / 1.05f)
+        val conNombre = minOf(
+            deseado, (anchoV * 0.5f - 8f) / anchoReloj,
+            (alto - altoSinReloj() + t * 0.36f) / 1.05f,
         )
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        var juntoAlNombre = conNombre > enFila * 1.1f
+        var c = if (juntoAlNombre) conNombre else enFila
+        if (c < deseado * 0.5f) {
+            // No entra ni a la mitad: se achica todo el visor parejo (número incluido) en vez de cortarse
+            val f = (alto / (altoSinReloj() + deseado * 0.5f * 1.05f)).coerceIn(0.3f, 1f)
+            d *= f; t *= f
+            juntoAlNombre = false
+            c = deseado * 0.5f * f
+        }
+        val reloj: @Composable (Modifier) -> Unit = { mod ->
+            Text(
+                String.format(Locale.US, "%02d:%02d", hora.hour, hora.minute),
+                fontFamily = Segmentos, color = Retro.digito.copy(alpha = 0.75f),
+                fontSize = tam(c), lineHeight = tam(c * 1.05f), maxLines = 1, softWrap = false,
+                modifier = mod,
+            )
+        }
+        val nombreRadio: @Composable (Modifier, TextAlign) -> Unit = { mod, alinear ->
             Text(
                 emisora?.nombre ?: "Mi Radio",
                 color = Retro.digito, fontSize = tam(t * 0.30f), fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.36f),
-                // Parejo a los dos lados para que el nombre no pase por debajo del reloj
-                modifier = Modifier.padding(horizontal = (t * 0.8f).dp),
+                textAlign = alinear, modifier = mod,
             )
-            Row(verticalAlignment = Alignment.Bottom) {
-                Box {
-                    Text(fantasma, fontFamily = Segmentos, fontSize = tam(d), color = Retro.segmentoApagado, lineHeight = tam(d * 1.1f))
+        }
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (juntoAlNombre) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    nombreRadio(Modifier.weight(1f).padding(end = 8.dp), TextAlign.Start)
+                    reloj(Modifier)
+                }
+            } else {
+                reloj(Modifier.align(Alignment.End))
+            }
+            Column(
+                Modifier.fillMaxWidth().weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (!juntoAlNombre) nombreRadio(Modifier, TextAlign.Center)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Box {
+                        Text(fantasma, fontFamily = Segmentos, fontSize = tam(d), color = Retro.segmentoApagado, lineHeight = tam(d * 1.1f))
+                        Text(
+                            valor.replace(' ', '!'), fontFamily = Segmentos, fontSize = tam(d), lineHeight = tam(d * 1.1f),
+                            color = if (error) Retro.digito.copy(alpha = 0.45f) else Retro.digito,
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(unidad, color = Retro.digito, fontSize = tam(t * 0.22f), modifier = Modifier.padding(bottom = (d * 0.1f).dp))
+                }
+                // Lo que suena ahora, si la radio lo manda, va en lugar de "frecuencia · ciudad"
+                // (la frecuencia ya está en el número grande): así el número nunca cambia de tamaño
+                if (sonando != null) {
                     Text(
-                        valor.replace(' ', '!'), fontFamily = Segmentos, fontSize = tam(d), lineHeight = tam(d * 1.1f),
-                        color = if (error) Retro.digito.copy(alpha = 0.45f) else Retro.digito,
+                        sonando,
+                        color = Retro.digito, fontSize = tam(t * 0.24f), maxLines = 1, softWrap = false,
+                        lineHeight = tam(t * 0.29f),
+                        modifier = Modifier.fillMaxWidth().basicMarquee(
+                            initialDelayMillis = 2_500, repeatDelayMillis = 2_500, velocity = 18.dp,
+                        ),
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    Text(
+                        emisora?.let { listOf(it.etiqueta(), it.ciudad).filter { s -> s.isNotBlank() }.joinToString(" · ") }
+                            ?: " ",
+                        color = Retro.texto, fontSize = tam(t * 0.24f), maxLines = 1, lineHeight = tam(t * 0.29f),
+                        modifier = Modifier.fillMaxWidth().basicMarquee(),
+                        textAlign = TextAlign.Center,
                     )
                 }
-                Spacer(Modifier.width(6.dp))
-                Text(unidad, color = Retro.digito, fontSize = tam(t * 0.22f), modifier = Modifier.padding(bottom = (d * 0.1f).dp))
-            }
-            // Lo que suena ahora, si la radio lo manda, va en lugar de "frecuencia · ciudad"
-            // (la frecuencia ya está en el número grande): así el número nunca cambia de tamaño
-            if (sonando != null) {
-                Text(
-                    sonando,
-                    color = Retro.digito, fontSize = tam(t * 0.24f), maxLines = 1, softWrap = false,
-                    lineHeight = tam(t * 0.29f),
-                    modifier = Modifier.fillMaxWidth().basicMarquee(
-                        initialDelayMillis = 2_500, repeatDelayMillis = 2_500, velocity = 18.dp,
-                    ),
-                    textAlign = TextAlign.Center,
-                )
-            } else {
-                Text(
-                    emisora?.let { listOf(it.etiqueta(), it.ciudad).filter { s -> s.isNotBlank() }.joinToString(" · ") }
-                        ?: " ",
-                    color = Retro.texto, fontSize = tam(t * 0.24f), maxLines = 1, lineHeight = tam(t * 0.29f),
-                    modifier = Modifier.fillMaxWidth().basicMarquee(),
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (senal != null) {
-                    RayitasDeSenal(senal, alto = (t * 0.22f).dp)
-                    Spacer(Modifier.width((t * 0.12f).dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (senal != null) {
+                        RayitasDeSenal(senal, alto = (t * 0.22f).dp)
+                        Spacer(Modifier.width((t * 0.12f).dp))
+                    }
+                    Text(
+                        estado,
+                        color = when { error -> Retro.acento; enVivo -> Retro.vivo; else -> Retro.textoSuave },
+                        fontSize = tam(t * 0.24f), fontWeight = if (error) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.29f),
+                    )
                 }
-                Text(
-                    estado,
-                    color = when { error -> Retro.acento; enVivo -> Retro.vivo; else -> Retro.textoSuave },
-                    fontSize = tam(t * 0.24f), fontWeight = if (error) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = tam(t * 0.29f),
-                )
             }
         }
     }
@@ -816,7 +894,11 @@ private fun RayitasDeSenal(prendidas: Int, alto: Dp) {
     }
 }
 
-/** Las favoritas: acostado 6 en fila; parado 3 arriba y 3 abajo. Las demás, deslizando al costado. */
+/**
+ * Las memorias (las favoritas en orden): acostado 6 en fila; parado 3 arriba y 3 abajo. Las demás, deslizando
+ * al costado. Los lugares que faltan (hasta 6, o hasta llenar la página) se ven vacíos con el número apagado.
+ * Tocar suena esa radio; mantener apretado guarda ahí la que suena ([onGuardar] recibe el índice, 0 = memoria 1).
+ */
 @Composable
 private fun Memorias(
     favoritas: List<Emisora>,
@@ -824,13 +906,9 @@ private fun Memorias(
     escalaNumero: Float,
     escalaNombre: Float,
     onTocar: (Emisora) -> Unit,
+    onTocarVacia: () -> Unit,
+    onGuardar: (Int) -> Unit,
 ) {
-    if (favoritas.isEmpty()) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(8.dp), contentAlignment = Alignment.Center) {
-            Text("Tocá ★ Favorita para guardar la radio que suena.", color = Retro.textoSuave, fontSize = tam(14f), textAlign = TextAlign.Center)
-        }
-        return
-    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val espacio = 5.dp
         // Según la forma de la caja: 6 en fila si es bien ancha y baja, 3 arriba y 3 abajo si es más cuadrada
@@ -846,20 +924,28 @@ private fun Memorias(
         val g = listOf(grilla(6, 1), grilla(3, 2), grilla(3, 1))
             .maxWith(compareBy<Grilla> { it.numero }.thenBy { it.porFila * it.filas })
         val porFila = g.porFila
-        val filas = g.filas
         val ancho = g.ancho
         val alto = g.alto
         val hayNombre = g.hayNombre
         val numero = g.numero * escalaNumero
         val nombre = minOf(ancho.value / 9f, alto.value * 0.12f) * escalaNombre
-        val paginas = favoritas.chunked(porFila * filas)
+        val porPagina = porFila * g.filas
+        // Lugares: todas las memorias más los vacíos, como mínimo 6 y siempre páginas completas
+        val lugares = (maxOf(favoritas.size, 6) + porPagina - 1) / porPagina * porPagina
+        val paginas = (0 until lugares).chunked(porPagina)
         LazyRow(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(espacio)) {
             items(paginas.size) { p ->
                 Column(Modifier.width(maxWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(espacio)) {
                     paginas[p].chunked(porFila).forEach { fila ->
                         Row(horizontalArrangement = Arrangement.spacedBy(espacio)) {
-                            fila.forEach { e ->
-                                MemoriaBoton(e, e.id == actual?.id, ancho, alto, numero, nombre, hayNombre) { onTocar(e) }
+                            // Índice global: página * porPágina + posición, así coincide con la lista guardada
+                            fila.forEach { i ->
+                                val e = favoritas.getOrNull(i)
+                                MemoriaBoton(
+                                    e, i + 1, e != null && e.id == actual?.id, ancho, alto, numero, nombre, hayNombre,
+                                    onTocar = { if (e != null) onTocar(e) else onTocarVacia() },
+                                    onMantener = { onGuardar(i) },
+                                )
                             }
                         }
                     }
@@ -869,9 +955,12 @@ private fun Memorias(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MemoriaBoton(
-    e: Emisora,
+    /** null = lugar vacío: se ve solo el número de memoria, apagado. */
+    e: Emisora?,
+    numeroMemoria: Int,
     elegida: Boolean,
     ancho: Dp,
     alto: Dp,
@@ -879,18 +968,26 @@ private fun MemoriaBoton(
     nombre: Float,
     hayNombre: Boolean,
     onTocar: () -> Unit,
+    onMantener: () -> Unit,
 ) {
     Column(
         Modifier.width(ancho).height(alto)
             .clip(RoundedCornerShape(5.dp))
             .background(if (elegida) Retro.memoriaElegida else Retro.memoria)
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
-            .clickable(onClick = onTocar)
+            .combinedClickable(onClick = onTocar, onLongClick = onMantener)
+            .semantics {
+                contentDescription = if (e == null) "Memoria $numeroMemoria vacía. Mantené apretado para guardar la radio que suena"
+                else "Memoria $numeroMemoria: ${e.nombre}. Mantené apretado para guardar acá la radio que suena"
+            }
             .padding(horizontal = 2.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (e.banda == Banda.WEB) {
+        if (e == null) {
+            Text(numeroMemoria.toString(), fontFamily = Segmentos, fontSize = tam(numero), maxLines = 1,
+                color = Retro.digito.copy(alpha = 0.22f))
+        } else if (e.banda == Banda.WEB) {
             Text(e.nombre, color = Retro.digito, fontSize = tam(nombre * 1.4f), fontWeight = FontWeight.Bold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 lineHeight = tam(nombre * 1.6f))

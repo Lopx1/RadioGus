@@ -42,6 +42,12 @@ object Prefs {
     const val MODO_NOCHE = "modo_noche"
     /** Cómo se ven las perillas de sintonía y volumen: "METAL" (de entrada) o "CLASICA". */
     const val TIPO_PERILLA = "tipo_perilla"
+    /** Últimas radios que sonaron (hasta 10, la más reciente primero), mismo formato JSON que favoritos. */
+    const val HISTORIAL = "historial"
+    /** Estado de las radios: JSON {id: {"a": anda, "t": cuándo}}. Lo maneja Salud. */
+    const val SALUD = "salud"
+    /** Revisar si las radios andan al abrir y cada 10 min con la app a la vista (de entrada, sí). */
+    const val REVISAR_RADIOS = "revisar_radios"
 
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)
@@ -54,6 +60,16 @@ object Prefs {
     fun guardarFavoritos(p: SharedPreferences, lista: List<Emisora>) {
         val arr = JSONArray().apply { lista.forEach { put(it.toJson()) } }
         p.edit().putString(FAVORITOS, arr.toString()).apply()
+    }
+
+    fun leerHistorial(p: SharedPreferences): List<Emisora> = runCatching {
+        val arr = JSONArray(p.getString(HISTORIAL, "[]"))
+        (0 until arr.length()).map { Emisora.fromJson(arr.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun guardarHistorial(p: SharedPreferences, lista: List<Emisora>) {
+        val arr = JSONArray().apply { lista.forEach { put(it.toJson()) } }
+        p.edit().putString(HISTORIAL, arr.toString()).apply()
     }
 
     fun leerUltima(p: SharedPreferences): Emisora? = runCatching {

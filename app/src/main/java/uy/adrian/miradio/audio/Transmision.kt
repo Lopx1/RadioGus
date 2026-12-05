@@ -21,6 +21,7 @@ import uy.adrian.miradio.PlaybackService
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Red
 import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.data.Salud
 import uy.adrian.miradio.data.Stream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -184,6 +185,7 @@ class Transmision(
         if (isPlaying) {
             intento = 0
             terminarReconexion()
+            Salud.marcar(context, emisoraId, anda = true)
         }
         actualizarSenal()
     }
@@ -201,6 +203,8 @@ class Transmision(
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        // Sin internet no es culpa de la radio: no se la marca caída
+        if (hayRed()) Salud.marcar(context, emisoraId, anda = false)
         if (noQuedarMuda()) {
             if (player.playWhenReady) empezarReconexion()
         } else {
@@ -253,6 +257,7 @@ class Transmision(
             return
         }
         // No queda ninguna: se corta (sin reconexión) y el visor avisa
+        Salud.marcar(context, emisoraId, anda = false)
         handler.removeCallbacks(chequeoArranque)
         handler.removeCallbacks(trabado)
         handler.removeCallbacks(subir)
@@ -273,7 +278,10 @@ class Transmision(
 
     /** Lleva mucho trabada (o conectando): se da por caída. */
     private val trabado = Runnable {
-        if (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) falla()
+        if (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
+            if (!listo && hayRed()) Salud.marcar(context, emisoraId, anda = false)
+            falla()
+        }
     }
 
     private fun falla() {

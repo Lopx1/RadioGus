@@ -66,6 +66,7 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
     var pantallaPrendida by remember { mutableStateOf(prefs.getBoolean(Prefs.PANTALLA_PRENDIDA, false)) }
     var modoNoche by remember { mutableStateOf(prefs.getBoolean(Prefs.MODO_NOCHE, false)) }
     var modoVoz by remember { mutableStateOf(prefs.getBoolean(Prefs.MODO_VOZ, false)) }
+    var revisarRadios by remember { mutableStateOf(prefs.getBoolean(Prefs.REVISAR_RADIOS, true)) }
     // Permisos que necesita "Arrancar sola" (Bluetooth cercano, etc.). La opción queda prendida aunque los rechace.
     val pedirPermisos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
@@ -187,6 +188,13 @@ fun PantallaAjustes(player: Player?, onVolver: () -> Unit) {
                 ) {
                     modoVoz = !modoVoz
                     prefs.edit().putBoolean(Prefs.MODO_VOZ, modoVoz).apply()
+                }
+                OpcionRetro(
+                    "Revisar si las radios andan", Modifier.fillMaxWidth(), elegida = revisarRadios,
+                    detalle = "Al abrir y cada 10 minutos con la app a la vista",
+                ) {
+                    revisarRadios = !revisarRadios
+                    prefs.edit().putBoolean(Prefs.REVISAR_RADIOS, revisarRadios).apply()
                 }
             }
 

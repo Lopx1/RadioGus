@@ -34,7 +34,6 @@ import uy.adrian.miradio.audio.ModoVoz
 import uy.adrian.miradio.audio.Nivelador
 import uy.adrian.miradio.audio.Reproductor
 import uy.adrian.miradio.audio.Transmision
-import uy.adrian.miradio.audio.VigiaVolumen
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Repositorio
 
@@ -58,7 +57,6 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var prefs: SharedPreferences
     private var ecualizador: Ecualizador? = null
-    private var vigiaVolumen: VigiaVolumen? = null
     private var modoVoz: ModoVoz? = null
     private var transmision: Transmision? = null
     private val nivelador = Nivelador()
@@ -185,8 +183,6 @@ class PlaybackService : MediaSessionService() {
 
         prefs.registerOnSharedPreferenceChangeListener(escuchaPrefs)
         programarApagado()
-        // Volumen bajado a 0 mientras suena = pausa
-        vigiaVolumen = VigiaVolumen(this, player).also { it.arrancar() }
         ContextCompat.registerReceiver(
             this, receptorCargador, IntentFilter(Intent.ACTION_POWER_CONNECTED),
             ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -244,8 +240,6 @@ class PlaybackService : MediaSessionService() {
         transmision?.liberar()
         transmision = null
         sonando = false
-        vigiaVolumen?.parar()
-        vigiaVolumen = null
         handler.removeCallbacksAndMessages(null)
         ecualizador?.liberar()
         modoVoz?.liberar()

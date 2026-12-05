@@ -47,13 +47,26 @@ import uy.adrian.miradio.data.Emisora
 import uy.adrian.miradio.data.Pais
 import uy.adrian.miradio.data.Repositorio
 import uy.adrian.miradio.data.Texto
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import uy.adrian.miradio.data.Buscador
+import uy.adrian.miradio.data.Categoria
+import uy.adrian.miradio.data.EstadoRadio
+import uy.adrian.miradio.data.Generos
+import uy.adrian.miradio.data.Salud
 import java.util.Locale
 
 private val ESPANOL = Locale("es", "UY")
 
 /** Nombre del país en español ("Spain" → "España"). */
 fun nombrePais(p: Pais): String =
-    Locale("", p.codigo).getDisplayCountry(ESPANOL).takeIf { it.isNotBlank() && it != p.codigo } ?: p.nombre
+    if (p.codigo == Repositorio.UY_AR) p.nombre else Locale("", p.codigo).getDisplayCountry(ESPANOL).takeIf { it.isNotBlank() && it != p.codigo } ?: p.nombre
 
 private fun tituloBanda(b: Banda) = when (b) {
     Banda.FM -> "FM"
@@ -66,27 +79,48 @@ private fun tituloBanda(b: Banda) = when (b) {
 fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     val todas by Repositorio.emisoras.collectAsState()
     val favoritos by Repositorio.favoritos.collectAsState()
+    val historial by Repositorio.historial.collectAsState()
     val actual by Repositorio.actual.collectAsState()
     val pais by Repositorio.pais.collectAsState()
     val cargando by Repositorio.cargando.collectAsState()
     val aviso by Repositorio.aviso.collectAsState()
+    val salud by Salud.estado.collectAsState()
 
-    var soloFavoritas by remember { mutableStateOf(false) }
+    // null = la grilla de categorías
+    var categoria by remember { mutableStateOf<Categoria?>(null) }
     var busqueda by remember { mutableStateOf("") }
     var elegirPais by remember { mutableStateOf(false) }
 
-    val lista = remember(todas, favoritos, soloFavoritas, busqueda) {
-        val base = if (soloFavoritas) favoritos else
-            Repositorio.deBanda(Banda.FM, todas) + Repositorio.deBanda(Banda.AM, todas) + Repositorio.deBanda(Banda.WEB, todas)
-        val q = Texto.normalizar(busqueda)
-        (if (q.isBlank()) base else base.filter {
-            Texto.normalizar("${it.nombre} ${it.ciudad} ${it.frecuenciaTexto()}").contains(q)
-        }).distinctBy { it.id }
+    // Todo lo cargado, en el orden del dial (FM, AM, WEB); más favoritas e historial que no estén en la lista
+    val ordenadas = remember(todas) {
+        (Repositorio.deBanda(Banda.FM, todas) + Repositorio.deBanda(Banda.AM, todas) + Repositorio.deBanda(Banda.WEB, todas))
+            .distinctBy { it.id }
     }
-    val grupos = remember(lista, soloFavoritas) {
-        if (soloFavoritas) listOf<Pair<Banda?, List<Emisora>>>(null to lista)
-        else Banda.entries.map { b -> b to lista.filter { it.banda == b } }.filter { it.second.isNotEmpty() }
+    val porCategoria = remember(ordenadas, favoritos, historial) {
+        Categoria.entries.associateWith { c ->
+            when (c) {
+                Categoria.HISTORIAL -> historial
+                Categoria.FAVORITAS -> favoritos
+                Categoria.URUGUAY -> ordenadas.filter { it.pais == "UY" }
+                Categoria.ARGENTINA -> ordenadas.filter { it.pais == "AR" }
+                Categoria.TODAS -> ordenadas
+                else -> ordenadas.filter { Generos.es(it, c) }
+            }
+        }
     }
+    val resultados = remember(ordenadas, favoritos, historial, busqueda) {
+        if (busqueda.isBlank()) emptyList()
+        else Buscador.buscar((ordenadas + favoritos + historial).distinctBy { it.id }, busqueda)
+    }
+
+    val volver: () -> Unit = {
+        when {
+            busqueda.isNotEmpty() -> busqueda = ""
+            categoria != null -> categoria = null
+            else -> onVolver()
+        }
+    }
+    BackHandler(enabled = busqueda.isNotEmpty() || categoria != null) { volver() }
 
     if (elegirPais) {
         ElegirPais(
@@ -99,14 +133,26 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
         return
     }
 
+    val fila: @Composable (Emisora, Boolean) -> Unit = { e, siempreSalud ->
+        FilaEmisora(
+            e = e,
+            sonando = e.id == actual?.id,
+            favorita = favoritos.any { it.id == e.id },
+            estado = Salud.de(salud, e.id),
+            siempreSalud = siempreSalud,
+            onTocar = { onElegir(e) },
+            onFavorita = { Repositorio.alternarFavorita(e) },
+        )
+    }
+
     Column(Modifier.fillMaxSize().background(Retro.fondo)) {
-        BarraArriba("Emisoras", onVolver)
+        BarraArriba(if (busqueda.isBlank()) categoria?.titulo ?: "Emisoras" else "Buscar", volver)
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val ancho = maxWidth > 600.dp
             val filaPais: @Composable (Modifier) -> Unit = { mod ->
                 Row(
-                    mod.heightIn(min = 52.dp).clip(RoundedCornerShape(6.dp)).background(Retro.panel)
+                    mod.heightIn(min = 56.dp).clip(RoundedCornerShape(6.dp)).background(Retro.panel)
                         .clickable { elegirPais = true }.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -118,12 +164,6 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                     Text("Cambiar", color = Retro.linea, fontSize = 15.sp)
                 }
             }
-            val pestanias: @Composable (Modifier) -> Unit = { mod ->
-                Row(mod, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OpcionRetro("Todas (${todas.size})", Modifier.weight(1f), elegida = !soloFavoritas, conLuz = false) { soloFavoritas = false }
-                    OpcionRetro("Favoritas (${favoritos.size})", Modifier.weight(1f), elegida = soloFavoritas, conLuz = false) { soloFavoritas = true }
-                }
-            }
             if (ancho) {
                 // Acostado: todo en una sola fila, así la lista tiene más lugar
                 Row(
@@ -131,54 +171,74 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    filaPais(Modifier.width(210.dp))
-                    pestanias(Modifier.width(330.dp))
+                    filaPais(Modifier.width(260.dp))
                     CampoRetro(busqueda, { busqueda = it }, "Buscar nombre, ciudad o frecuencia", Modifier.weight(1f))
                 }
             } else {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     filaPais(Modifier.fillMaxWidth())
-                    pestanias(Modifier.fillMaxWidth())
                     CampoRetro(busqueda, { busqueda = it }, "Buscar nombre, ciudad o frecuencia", Modifier.fillMaxWidth())
                 }
             }
         }
 
+        val cat = categoria
         when {
-            cargando && todas.isEmpty() -> Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) {
-                CircularProgressIndicator(color = Retro.linea)
-            }
-            lista.isEmpty() -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    aviso ?: when {
-                        soloFavoritas && busqueda.isBlank() -> "Todavía no hay favoritas. Tocá la ★ de una radio para guardarla."
-                        else -> "No encontré radios con \"$busqueda\"."
-                    },
-                    color = Retro.textoSuave, fontSize = 16.sp,
-                )
-                if (aviso != null) {
-                    Spacer(Modifier.size(12.dp))
-                    OpcionRetro("Reintentar", conLuz = false) { Repositorio.cargarEmisoras(true) }
+            cargando && todas.isEmpty() && (busqueda.isNotBlank() || cat == null || cat !in setOf(Categoria.FAVORITAS, Categoria.HISTORIAL)) ->
+                Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = Retro.linea)
+                }
+
+            busqueda.isNotBlank() -> {
+                if (resultados.isEmpty()) {
+                    Vacio("No encontré radios con \"$busqueda\".")
+                } else {
+                    LazyColumn(Modifier.weight(1f)) {
+                        items(resultados, key = { it.id }) { e -> fila(e, false) }
+                    }
                 }
             }
-            else -> LazyColumn(Modifier.weight(1f)) {
-                grupos.forEach { (banda, filas) ->
-                    if (banda != null) {
-                        stickyHeader(key = "titulo-$banda") {
-                            Text(
-                                tituloBanda(banda), color = Retro.linea, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.fillMaxWidth().background(Retro.fondo).padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
+
+            cat == null -> {
+                if (aviso != null && todas.isEmpty()) Vacio(aviso!!, reintentar = true)
+                GrillaCategorias(
+                    cantidades = porCategoria.mapValues { it.value.size },
+                    onElegir = { categoria = it },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            else -> {
+                VolverACategorias(cat) { categoria = null }
+                val lista = porCategoria[cat].orEmpty()
+                when {
+                    cat == Categoria.FAVORITAS && lista.isNotEmpty() ->
+                        ListaFavoritas(lista, actual?.id, salud, onElegir, Modifier.weight(1f))
+                    lista.isEmpty() -> Vacio(
+                        when (cat) {
+                            Categoria.FAVORITAS -> "Todavía no hay favoritas. Tocá la estrella de una radio para guardarla."
+                            Categoria.HISTORIAL -> "Todavía no sonó ninguna radio."
+                            Categoria.URUGUAY, Categoria.ARGENTINA ->
+                                "No hay radios de ${cat.titulo} cargadas. Cambiá el país a \"Uruguay y Argentina\"."
+                            else -> aviso ?: "No hay radios de ${cat.titulo} en la lista."
+                        },
+                        reintentar = aviso != null && cat !in setOf(Categoria.FAVORITAS, Categoria.HISTORIAL),
+                    )
+                    cat == Categoria.HISTORIAL -> LazyColumn(Modifier.weight(1f)) {
+                        items(lista, key = { it.id }) { e -> fila(e, false) }
                     }
-                    items(filas, key = { it.id }) { e ->
-                        FilaEmisora(
-                            e = e,
-                            sonando = e.id == actual?.id,
-                            favorita = favoritos.any { it.id == e.id },
-                            onTocar = { onElegir(e) },
-                            onFavorita = { Repositorio.alternarFavorita(e) },
-                        )
+                    else -> LazyColumn(Modifier.weight(1f)) {
+                        Banda.entries.forEach { banda ->
+                            val filas = lista.filter { it.banda == banda }
+                            if (filas.isEmpty()) return@forEach
+                            stickyHeader(key = "titulo-$banda") {
+                                Text(
+                                    tituloBanda(banda), color = Retro.linea, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.fillMaxWidth().background(Retro.fondo).padding(horizontal = 16.dp, vertical = 8.dp),
+                                )
+                            }
+                            items(filas, key = { it.id }) { e -> fila(e, false) }
+                        }
                     }
                 }
             }
@@ -187,14 +247,156 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
 }
 
 @Composable
-private fun FilaEmisora(e: Emisora, sonando: Boolean, favorita: Boolean, onTocar: () -> Unit, onFavorita: () -> Unit) {
+private fun Vacio(texto: String, reintentar: Boolean = false) {
+    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(texto, color = Retro.textoSuave, fontSize = 16.sp)
+        if (reintentar) {
+            Spacer(Modifier.size(12.dp))
+            OpcionRetro("Reintentar", conLuz = false) { Repositorio.cargarEmisoras(true) }
+        }
+    }
+}
+
+/** Botones grandes de categoría: acostado entran todos en dos filas. */
+@Composable
+private fun GrillaCategorias(cantidades: Map<Categoria, Int>, onElegir: (Categoria) -> Unit, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val columnas = (maxWidth / 125.dp).toInt().coerceIn(2, 6)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Categoria.entries.chunked(columnas).forEach { filaCats ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    filaCats.forEach { c ->
+                        val n = cantidades[c] ?: 0
+                        Column(
+                            Modifier.weight(1f).heightIn(min = 72.dp).clip(RoundedCornerShape(6.dp))
+                                .background(Retro.botonOscuro)
+                                .border(1.5.dp, if (c == Categoria.FAVORITAS) Retro.acento else Retro.boton, RoundedCornerShape(6.dp))
+                                .clickable { onElegir(c) }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(c.titulo, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (n == 1) "1 radio" else "$n radios", color = Retro.textoSuave, fontSize = 14.sp, maxLines = 1)
+                        }
+                    }
+                    // Completa la última fila para que los botones no se estiren
+                    repeat(columnas - filaCats.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+/** Fila para volver a la grilla, bien grande. */
+@Composable
+private fun VolverACategorias(cat: Categoria, onVolver: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(5.dp)).background(Retro.botonOscuro)
+                .clickable(onClick = onVolver).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Retro.texto)
+            Spacer(Modifier.width(8.dp))
+            Text("Categorías", color = Color.White, fontSize = 17.sp)
+        }
+        Text(cat.titulo, color = Retro.linea, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+}
+
+/** Favoritas con su número de memoria. Mantener apretada una y arrastrarla cambia el orden (y las memorias). */
+@Composable
+private fun ListaFavoritas(
+    favoritos: List<Emisora>,
+    actualId: String?,
+    salud: Map<String, EstadoRadio>,
+    onElegir: (Emisora) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Copia que se reordena mientras se arrastra; al soltar se guarda en el Repositorio
+    var orden by remember(favoritos) { mutableStateOf(favoritos) }
+    val estadoLista = rememberLazyListState()
+    val arrastre = rememberEstadoArrastre(
+        estadoLista,
+        onMover = { a, b -> orden = orden.toMutableList().apply { add(b, removeAt(a)) } },
+        onSoltar = { desde, hasta -> Repositorio.mover(desde, hasta) },
+    )
+    Column(modifier) {
+        NotaChica(
+            "Mantené apretada una radio y arrastrala para cambiar el orden. El número es su memoria.",
+            Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+        LazyColumn(Modifier.weight(1f).arrastrable(arrastre), state = estadoLista) {
+            itemsIndexed(orden, key = { _, e -> e.id }) { i, e ->
+                val levantada = arrastre.indiceArrastrado == i
+                val mod = if (levantada) {
+                    Modifier.zIndex(1f).graphicsLayer {
+                        translationY = arrastre.desplazamiento
+                        scaleX = 1.03f
+                        scaleY = 1.03f
+                        shadowElevation = 16f
+                    }
+                } else Modifier.animateItem()
+                Box(mod) {
+                    FilaEmisora(
+                        e = e,
+                        sonando = e.id == actualId,
+                        favorita = true,
+                        estado = Salud.de(salud, e.id),
+                        siempreSalud = true,
+                        numero = i + 1,
+                        levantada = levantada,
+                        onTocar = { onElegir(e) },
+                        onFavorita = { Repositorio.alternarFavorita(e) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilaEmisora(
+    e: Emisora,
+    sonando: Boolean,
+    favorita: Boolean,
+    estado: EstadoRadio?,
+    siempreSalud: Boolean,
+    onTocar: () -> Unit,
+    onFavorita: () -> Unit,
+    numero: Int? = null,
+    levantada: Boolean = false,
+) {
+    val caida = estado?.anda == false
     Row(
         Modifier.fillMaxWidth()
-            .background(if (sonando) Retro.panel else Color.Transparent)
+            .heightIn(min = 60.dp)
+            .background(
+                when {
+                    levantada -> Retro.boton
+                    sonando -> Retro.panel
+                    else -> Retro.fondo
+                },
+            )
+            .then(if (levantada) Modifier.border(2.dp, Retro.acento) else Modifier)
             .clickable(onClick = onTocar)
-            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = if (numero != null) 6.dp else 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (numero != null) {
+            Text("$numero", color = Retro.acento, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(34.dp), maxLines = 1)
+        }
         // La frecuencia en segmentos, como en el visor
         Box(
             Modifier.width(104.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(5.dp)).background(Retro.visor)
@@ -215,10 +417,26 @@ private fun FilaEmisora(e: Emisora, sonando: Boolean, favorita: Boolean, onTocar
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.nombre, color = if (e.tieneSenal) Retro.texto else Retro.textoSuave, fontSize = 18.sp,
-                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val detalle = listOf(e.ciudad, if (!e.tieneSenal) "no transmite por internet" else "")
-                .filter { it.isNotBlank() }.joinToString(" · ")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Puntito: verde si anda, gris si está caída (fuera de favoritas, solo las caídas)
+                if (estado != null && (siempreSalud || caida)) {
+                    Box(
+                        Modifier.size(12.dp).clip(CircleShape)
+                            .background(if (estado.anda) Retro.vivo else Retro.sinSenal),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    e.nombre,
+                    color = if (e.tieneSenal && !caida) Retro.texto else Retro.textoSuave,
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val detalle = listOf(
+                e.ciudad,
+                if (!e.tieneSenal) "no transmite por internet" else "",
+                if (caida && e.tieneSenal) "no anda ahora" else "",
+            ).filter { it.isNotBlank() }.joinToString(" · ")
             if (detalle.isNotBlank()) Text(detalle, color = Retro.textoSuave, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
@@ -245,7 +463,7 @@ private fun ElegirPais(onCerrar: () -> Unit, onElegir: (Pais) -> Unit) {
     val filtrados = remember(paises, q) {
         val n = Texto.normalizar(q)
         val uy = Pais("UY", "Uruguay", 0)
-        (listOf(uy) + paises.filter { it.codigo != "UY" }.sortedBy { Texto.normalizar(nombrePais(it)) })
+        (listOf(Repositorio.PAIS_UY_AR, uy) + paises.filter { it.codigo != "UY" }.sortedBy { Texto.normalizar(nombrePais(it)) })
             .distinctBy { it.codigo }
             .filter { n.isBlank() || Texto.normalizar(nombrePais(it)).contains(n) || Texto.normalizar(it.nombre).contains(n) }
     }

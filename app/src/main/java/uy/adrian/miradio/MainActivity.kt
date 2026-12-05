@@ -23,6 +23,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import android.os.SystemClock
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import uy.adrian.miradio.data.Prefs
+import uy.adrian.miradio.data.Salud
 import uy.adrian.miradio.data.Actualizador
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -49,6 +56,12 @@ import uy.adrian.miradio.ui.Retro
 import uy.adrian.miradio.ui.TemaRadio
 
 class MainActivity : ComponentActivity() {
+    private companion object {
+        const val REVISION_CADA_MS = 10 * 60_000L
+        /** Cuándo empezó la última revisión de radios (elapsedRealtime; 0 = nunca en este proceso). */
+        var ultimaRevision = 0L
+    }
+
     private var futuro: ListenableFuture<MediaController>? = null
     private var controller by mutableStateOf<MediaController?>(null)
     private var audio by mutableStateOf(EstadoAudio())
@@ -70,6 +83,7 @@ class MainActivity : ComponentActivity() {
         Repositorio.iniciar(this)
         uy.adrian.miradio.ui.DisenoStore.cargar(uy.adrian.miradio.data.Prefs.of(this))
         volumeControlStream = AudioManager.STREAM_MUSIC
+        revisarRadiosConLaAppALaVista()
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -127,6 +141,28 @@ class MainActivity : ComponentActivity() {
                 }
                 // Pantalla prendida y modo noche (según Ajustes); la capa no toma toques
                 EfectosDeAuto(audio.quiereSonar)
+                }
+            }
+        }
+    }
+
+    /**
+     * Revisa si andan las favoritas y el historial: al abrir y cada 10 minutos, solo mientras la app
+     * está a la vista (STARTED). En segundo plano no se revisa nada.
+     */
+    private fun revisarRadiosConLaAppALaVista() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    // Si se revisó hace poco (salir y volver a entrar), espera lo que falta
+                    val falta = ultimaRevision + REVISION_CADA_MS - SystemClock.elapsedRealtime()
+                    if (ultimaRevision > 0 && falta > 0) delay(falta)
+                    ultimaRevision = SystemClock.elapsedRealtime()
+                    if (Prefs.of(this@MainActivity).getBoolean(Prefs.REVISAR_RADIOS, true)) {
+                        runCatching {
+                            Salud.revisar(applicationContext, Repositorio.favoritos.value + Repositorio.historial.value)
+                        }
+                    }
                 }
             }
         }
