@@ -59,6 +59,14 @@ object Prefs {
     /** Avisar en el visor a partir de estos MB con datos móviles en el mes (de entrada 500; 0 = nunca). */
     const val CONSUMO_AVISO_MB = "consumo_aviso_mb"
 
+    /** Radio flotante: recuadro con la hora y lo que suena sobre otras apps, como Waze o Maps (de entrada, sí). */
+    const val FLOTANTE = "flotante"
+    /** Ya se explicó el permiso de la radio flotante (se pregunta una sola vez). */
+    const val FLOTANTE_PREGUNTADO = "flotante_preguntado"
+    /** Posición del recuadro flotante en píxeles, esquina de arriba a la izquierda (-1 = la de fábrica). */
+    const val FLOTANTE_X = "flotante_x"
+    const val FLOTANTE_Y = "flotante_y"
+
     /** Canales de YouTube guardados (banda YT), en orden, mismo formato JSON que favoritos. */
     const val CANALES = "canales"
     /** Radios propias agregadas por enlace (banda WEB), mismo formato JSON que favoritos. */

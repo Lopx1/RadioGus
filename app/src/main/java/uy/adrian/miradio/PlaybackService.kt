@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -30,6 +31,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import uy.adrian.miradio.audio.ArranqueSolo
 import uy.adrian.miradio.audio.Ecualizador
+import uy.adrian.miradio.audio.Flotante
 import uy.adrian.miradio.audio.FuenteYT
 import uy.adrian.miradio.audio.ModoVoz
 import uy.adrian.miradio.audio.Nivelador
@@ -38,6 +40,12 @@ import uy.adrian.miradio.audio.Transmision
 import uy.adrian.miradio.data.Consumo
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.data.VigiaVivos
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * El "motor" de la radio. Sigue sonando con la pantalla apagada, muestra la notificación
@@ -63,6 +71,8 @@ class PlaybackService : MediaSessionService() {
     private var transmision: Transmision? = null
     private val nivelador = Nivelador()
     private val handler = Handler(Looper.getMainLooper())
+    private var flotante: Flotante? = null
+    private val scopeServicio = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** Cargador conectado: solo se registra con el servicio vivo (Android no lo avisa con la app cerrada). */
     private val receptorCargador = object : BroadcastReceiver() {
@@ -96,6 +106,7 @@ class PlaybackService : MediaSessionService() {
             Prefs.APAGAR_EN -> programarApagado()
             Prefs.VOLUMEN_PAREJO -> nivelador.parejo = prefs.getBoolean(Prefs.VOLUMEN_PAREJO, true)
             Prefs.MODO_VOZ -> modoVoz?.aplicar()
+            Prefs.FLOTANTE -> actualizarFlotante()
         }
     }
 
@@ -149,6 +160,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 sonando = playWhenReady && player.mediaItemCount > 0
+                alCambiarSonando()
                 handler.removeCallbacks(cortarSiSigueEnPausa)
                 if (!playWhenReady) {
                     runCatching { Consumo.muestrear(this@PlaybackService) }
@@ -160,6 +172,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 sonando = player.playWhenReady && player.mediaItemCount > 0
+                alCambiarSonando()
             }
         })
         // Calidad automática, señal, lo que suena y reconexión
@@ -192,6 +205,16 @@ class PlaybackService : MediaSessionService() {
                 }
             })
             .build()
+
+        // Radio flotante sobre Waze/Maps: se muestra con la radio sonando y la app fuera de la vista
+        flotante = Flotante(this, abrirApp)
+        scopeServicio.launch { EstadoApp.aLaVista.collect { actualizarFlotante() } }
+        // El permiso "Mostrar sobre otras apps" se puede dar con la app ya en el fondo: avisar al instante
+        runCatching {
+            getSystemService(android.app.AppOpsManager::class.java).startWatchingMode(
+                android.app.AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, escuchaPermiso,
+            )
+        }
 
         prefs.registerOnSharedPreferenceChangeListener(escuchaPrefs)
         programarApagado()
@@ -232,6 +255,25 @@ class PlaybackService : MediaSessionService() {
         player.play()
     }
 
+    private val escuchaPermiso = android.app.AppOpsManager.OnOpChangedListener { _, _ ->
+        handler.post { actualizarFlotante() }
+    }
+
+    /** Empezó o dejó de sonar: el vigía de canales en vivo corre solo mientras suena, y la flotante se recalcula. */
+    private fun alCambiarSonando() {
+        if (sonando) VigiaVivos.arrancar("servicio") else VigiaVivos.detener("servicio")
+        actualizarFlotante()
+    }
+
+    /** Muestra la flotante solo si suena, la app no está a la vista, está prendida en Ajustes y hay permiso. */
+    private fun actualizarFlotante() {
+        val debe = player.playWhenReady && player.mediaItemCount > 0 &&
+            !EstadoApp.aLaVista.value &&
+            prefs.getBoolean(Prefs.FLOTANTE, true) &&
+            runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)
+        flotante?.actualizar(debe)
+    }
+
     private fun programarApagado() {
         handler.removeCallbacks(apagar)
         val en = prefs.getLong(Prefs.APAGAR_EN, 0L)
@@ -248,6 +290,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        scopeServicio.cancel()
+        runCatching { getSystemService(android.app.AppOpsManager::class.java).stopWatchingMode(escuchaPermiso) }
+        flotante?.liberar()
+        flotante = null
+        VigiaVivos.detener("servicio")
         prefs.unregisterOnSharedPreferenceChangeListener(escuchaPrefs)
         runCatching { unregisterReceiver(receptorCargador) }
         transmision?.liberar()

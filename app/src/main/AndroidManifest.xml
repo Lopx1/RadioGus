@@ -15,6 +15,9 @@
     <!-- Arrancar sola con la app cerrada en Android 12+: pedir quedar fuera de la optimización de batería -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Radio flotante: recuadro con la hora y lo que suena sobre Waze, Maps y otras apps -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- Apps de radio FM de fábrica que podemos abrir (Android 11+ pide declararlas) -->
     <queries>
         <package android:name="com.sec.android.app.fm" />

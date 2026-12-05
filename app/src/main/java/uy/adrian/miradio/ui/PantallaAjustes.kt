@@ -42,7 +42,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -79,7 +82,7 @@ import java.util.Date
 private enum class Seccion(val titulo: String, val subtitulo: String) {
     DISENO("Diseño", "Pantalla, dial y colores"),
     SONIDO("Sonido", "Volumen, voces y dial"),
-    AUTO("En el auto", "Inicio y reconexión"),
+    AUTO("En el auto", "Inicio, flotante y reconexión"),
     DATOS("Datos", "Calidad y consumo"),
     RADIOS("Radios", "Lista, estado y radio FM"),
     OTROS("Otros", "Temporizador y compartir"),
@@ -114,6 +117,15 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     var pantallaPrendida by remember { mutableStateOf(prefs.getBoolean(Prefs.PANTALLA_PRENDIDA, false)) }
     var modoNoche by remember { mutableStateOf(prefs.getBoolean(Prefs.MODO_NOCHE, false)) }
     var modoVoz by remember { mutableStateOf(prefs.getBoolean(Prefs.MODO_VOZ, false)) }
+    // Radio flotante: prendida en Ajustes y permiso "Mostrar sobre otras apps" (se vuelve a leer al volver a la app)
+    var flotante by remember { mutableStateOf(prefs.getBoolean(Prefs.FLOTANTE, true)) }
+    var permisoFlotante by remember { mutableStateOf(puedeFlotar(context)) }
+    val ciclo = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(ciclo) {
+        val o = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) permisoFlotante = puedeFlotar(context) }
+        ciclo.addObserver(o)
+        onDispose { ciclo.removeObserver(o) }
+    }
     var revisarRadios by remember { mutableStateOf(prefs.getBoolean(Prefs.REVISAR_RADIOS, true)) }
     // Permisos que necesita "Arrancar sola" (Bluetooth cercano, etc.). La opción queda prendida aunque los rechace.
     val pedirPermisos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
@@ -288,6 +300,21 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     Opcion("Reconexión automática", "Si la transmisión se corta, reproduce estática suave y vuelve a conectar.", noQuedarMuda) {
                         noQuedarMuda = !noQuedarMuda
                         prefs.edit().putBoolean(Prefs.NO_QUEDAR_MUDA, noQuedarMuda).apply()
+                    }
+                    val faltaPermiso = flotante && !permisoFlotante
+                    Opcion(
+                        "Radio flotante",
+                        if (faltaPermiso) "Falta el permiso Mostrar sobre otras apps. Tocar para darlo."
+                        else "Recuadro con la hora y lo que suena sobre Waze o Maps",
+                        flotante && permisoFlotante,
+                    ) {
+                        if (faltaPermiso) {
+                            pedirPermisoFlotante(context)
+                        } else {
+                            flotante = !flotante
+                            prefs.edit().putBoolean(Prefs.FLOTANTE, flotante).apply()
+                            if (flotante && !permisoFlotante) pedirPermisoFlotante(context)
+                        }
                     }
                 }
 

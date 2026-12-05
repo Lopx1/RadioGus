@@ -52,6 +52,7 @@ import uy.adrian.miradio.data.Repositorio
 import uy.adrian.miradio.data.VigiaVivos
 import uy.adrian.miradio.ui.Agregar
 import uy.adrian.miradio.ui.DialogoCompartido
+import uy.adrian.miradio.ui.DialogoRadioFlotante
 import uy.adrian.miradio.ui.DialogoUsarArchivo
 import uy.adrian.miradio.ui.EfectosDeAuto
 import uy.adrian.miradio.ui.EstadoAudio
@@ -151,6 +152,8 @@ class MainActivity : ComponentActivity() {
                 EfectosDeAuto(audio.quiereSonar)
                 // "¿Usar el diseño y las memorias de este archivo?" (WhatsApp o Ajustes)
                 DialogoUsarArchivo()
+                // Radio flotante: explica y pide el permiso una sola vez, la primera vez que suena con la app a la vista
+                DialogoRadioFlotante(sonando = audio.quiereSonar)
                 // "¿Agregar el canal X?" (enlace compartido desde YouTube u otra app): al guardar, abre su banda
                 DialogoCompartido { e ->
                     Repositorio.cambiarBanda(e.banda)
@@ -205,7 +208,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         runCatching { Consumo.muestrear(this) }
         // Canales de YouTube: cuáles están en vivo, solo mientras la app está a la vista
-        VigiaVivos.arrancar(lifecycleScope)
+        VigiaVivos.arrancar("app")
+        EstadoApp.aLaVista.value = true
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val f = MediaController.Builder(this, token).buildAsync()
         futuro = f
@@ -222,7 +226,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // Si se va al fondo en medio de un arrastre, la estática se apaga y la radio vuelve a su volumen
         SonidoSintonia.callar()
-        VigiaVivos.detener()
+        VigiaVivos.detener("app")
+        EstadoApp.aLaVista.value = false
         runCatching { Consumo.muestrear(this) }
         controller?.removeListener(escucha)
         controller = null
