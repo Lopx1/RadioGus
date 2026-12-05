@@ -129,8 +129,8 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
         BarraArriba("Ecualizador", onVolver)
         if (info == null) {
             Text(
-                "Poné una radio una vez y volvé: el ecualizador se prepara cuando arranca el audio.\n\n" +
-                    "Si igual no aparece, este teléfono no deja ecualizar desde otras apps.",
+                "El ecualizador se activa cuando empieza a sonar una radio. Reproducí una y volvé a esta pantalla.\n\n" +
+                    "Si sigue sin aparecer, este teléfono no permite ecualizar desde otras apps.",
                 color = Retro.textoSuave, fontSize = 17.sp, modifier = Modifier.padding(20.dp),
             )
             return
@@ -169,7 +169,10 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
             guardar(); encender()
         }
 
-        var presetElegido by remember { mutableStateOf(prefs.getString("eq_preset_nombre", "Plano") ?: "Plano") }
+        // "A mano" es el nombre que se guardaba antes para los niveles sueltos
+        var presetElegido by remember {
+            mutableStateOf((prefs.getString("eq_preset_nombre", "Plano") ?: "Plano").let { if (it == "A mano") "Personalizado" else it })
+        }
         fun elegirPreset(nombre: String, valores: List<Int>) {
             presetElegido = nombre
             prefs.edit().putString("eq_preset_nombre", nombre).apply()
@@ -246,13 +249,13 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             OpcionRetro("Guardar como…", Modifier.fillMaxWidth().heightIn(min = 56.dp), conLuz = false) { guardando = true }
-            if (guardados.isNotEmpty()) NotaChica("Para borrar uno que guardaste, mantenelo apretado.")
+            if (guardados.isNotEmpty()) NotaChica("Para borrar un preajuste guardado, mantenelo presionado.")
         }
         val refuerzo: @Composable () -> Unit = {
             TituloSeccion("REFUERZO DE GRAVES")
             // Cuatro partes iguales, sin lucecita, para que entren siempre en una fila
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0 to "No", 350 to "Poco", 650 to "Medio", 1000 to "Mucho").forEach { (valor, texto) ->
+                listOf(0 to "No", 350 to "Bajo", 650 to "Medio", 1000 to "Alto").forEach { (valor, texto) ->
                     OpcionRetro(texto, Modifier.weight(1f), elegida = graves == valor, conLuz = false) {
                         graves = valor
                         prefs.edit().putInt(Prefs.BASS, valor).apply()
@@ -260,7 +263,7 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                     }
                 }
             }
-            NotaChica("Con auriculares o en el auto se nota más. Si suena raro, bajalo.")
+            NotaChica("El efecto se nota más con auriculares o en el auto. Si distorsiona, bajá el nivel.")
         }
         val faders: @Composable (Modifier) -> Unit = { mod ->
             Column(mod.clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(vertical = 12.dp)) {
@@ -277,8 +280,8 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                                 modifier = Modifier.weight(1f),
                                 onCambio = {
                                     niveles[i] = it
-                                    presetElegido = "A mano"
-                                    prefs.edit().putString("eq_preset_nombre", "A mano").apply()
+                                    presetElegido = "Personalizado"
+                                    prefs.edit().putString("eq_preset_nombre", "Personalizado").apply()
                                     guardar(); encender()
                                 },
                             )
@@ -298,7 +301,7 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
         if (guardando) {
             var nombre by remember { mutableStateOf("") }
             val limpio = nombre.trim()
-            val choca = nombresFabrica.any { it.equals(limpio, ignoreCase = true) } || limpio.equals("A mano", ignoreCase = true)
+            val choca = nombresFabrica.any { it.equals(limpio, ignoreCase = true) } || (limpio.equals("Personalizado", ignoreCase = true) || limpio.equals("A mano", ignoreCase = true))
             val puede = limpio.isNotEmpty() && !choca
             fun confirmar() {
                 if (!puede) return
@@ -315,11 +318,11 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                 title = { Text("Guardar como…") },
                 text = {
                     Column {
-                        Text("Se guardan los niveles que tenés ahora.")
+                        Text("Se guardan los niveles actuales.")
                         Spacer(Modifier.height(12.dp))
                         CampoRetro(nombre, { nombre = it.take(PresetsEq.MAX_LETRAS) }, "Nombre (hasta ${PresetsEq.MAX_LETRAS} letras)", Modifier.fillMaxWidth())
-                        if (choca) NotaChica("Ese nombre ya lo usa uno de los que vienen con la app.")
-                        else if (guardados.any { it.first.equals(limpio, ignoreCase = true) } && limpio.isNotEmpty()) NotaChica("Ya existe: se reemplaza.")
+                        if (choca) NotaChica("Ese nombre pertenece a un preajuste de la app.")
+                        else if (guardados.any { it.first.equals(limpio, ignoreCase = true) } && limpio.isNotEmpty()) NotaChica("Ya existe un preajuste con ese nombre; se reemplazará.")
                     }
                 },
                 confirmButton = { TextButton({ confirmar() }, Modifier.heightIn(min = 56.dp), enabled = puede) { Text("Guardar", fontSize = 18.sp) } },
@@ -335,8 +338,8 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                         guardados.removeAll { it.first == nombreBorrar }
                         PresetsEq.guardar(prefs, guardados.toList())
                         if (presetElegido == nombreBorrar) {
-                            presetElegido = "A mano"
-                            prefs.edit().putString("eq_preset_nombre", "A mano").apply()
+                            presetElegido = "Personalizado"
+                            prefs.edit().putString("eq_preset_nombre", "Personalizado").apply()
                         }
                         porBorrar = null
                     }, Modifier.heightIn(min = 56.dp)) { Text("Borrar", fontSize = 18.sp) }

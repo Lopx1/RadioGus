@@ -262,7 +262,7 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
 
             busqueda.isNotBlank() -> {
                 if (resultados.isEmpty()) {
-                    Vacio("No encontré radios con \"$busqueda\".")
+                    Vacio("No se encontraron radios para \"$busqueda\".")
                 } else {
                     LazyColumn(Modifier.weight(1f)) {
                         items(resultados, key = { it.id }) { e -> fila(e, false) }
@@ -292,13 +292,13 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                         ListaFavoritas(lista, actual?.id, salud, onElegir, Modifier.weight(1f))
                     lista.isEmpty() -> Vacio(
                         when (cat) {
-                            Categoria.FAVORITAS -> "Todavía no hay favoritas. Tocá la estrella de una radio para guardarla."
-                            Categoria.HISTORIAL -> "Todavía no sonó ninguna radio."
-                            Categoria.EN_VIVO -> "Todavía no hay canales de YouTube. Tocá Agregar en Categorías."
-                            Categoria.AGREGADAS -> "Todavía no agregaste radios. Tocá Agregar en Categorías."
+                            Categoria.FAVORITAS -> "No hay favoritas. Tocá la estrella de una radio para agregarla."
+                            Categoria.HISTORIAL -> "El historial está vacío."
+                            Categoria.EN_VIVO -> "No hay canales de YouTube. Tocá Agregar en Categorías."
+                            Categoria.AGREGADAS -> "No hay radios agregadas. Tocá Agregar en Categorías."
                             Categoria.URUGUAY, Categoria.ARGENTINA ->
                                 if (cargandoExtra.isNotEmpty()) "Cargando radios de ${cat.titulo}…"
-                                else "No se pudo bajar la lista de radios de ${cat.titulo}. ¿Hay internet?"
+                                else "No se pudo descargar la lista de radios de ${cat.titulo}. Revisá la conexión a internet."
                             else -> aviso ?: "No hay radios de ${cat.titulo} en la lista."
                         },
                         reintentar = aviso != null && cat !in setOf(Categoria.FAVORITAS, Categoria.HISTORIAL, Categoria.EN_VIVO, Categoria.AGREGADAS),
@@ -308,7 +308,7 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                     }
                     cat == Categoria.EN_VIVO || cat == Categoria.AGREGADAS -> Column(Modifier.weight(1f)) {
                         Text(
-                            "Mantené apretado para quitar.",
+                            "Mantené presionado para quitar.",
                             color = Retro.textoSuave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                         )
@@ -454,7 +454,7 @@ private fun ListaFavoritas(
     Column(modifier) {
         // Una sola línea chica, para no comerle lugar a la lista
         Text(
-            "Mantené apretada una radio y arrastrala para cambiar el orden. El número es su memoria.",
+            "Mantené presionada una radio y arrastrala para reordenar. El número indica su memoria.",
             color = Retro.textoSuave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
         )
@@ -563,7 +563,7 @@ private fun FilaEmisora(
             val detalle = listOf(
                 e.ciudad,
                 if (!e.tieneSenal) "no transmite por internet" else "",
-                if (caida && e.tieneSenal) (if (e.banda == Banda.YT) "sin vivo ahora" else "no anda ahora") else "",
+                if (caida && e.tieneSenal) (if (e.banda == Banda.YT) "fuera del aire" else "sin señal ahora") else "",
             ).filter { it.isNotBlank() }.joinToString(" · ")
             if (detalle.isNotBlank()) Text(detalle, color = Retro.textoSuave, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

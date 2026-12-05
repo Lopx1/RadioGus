@@ -136,11 +136,11 @@ enum class DisenoListo(
     val letras: Map<Letra, Float> = emptyMap(),
 ) {
     COMO_VENIA(
-        "Como venía", "El diseño de fábrica",
+        "Original", "El diseño predeterminado de la app",
         CAJAS_HORIZONTAL, CAJAS_VERTICAL, CAJAS_KNOB_HORIZONTAL, CAJAS_KNOB_VERTICAL,
     ),
     AUTO(
-        "Auto", "Dial y memorias grandes, para mirar de reojo manejando",
+        "Auto", "Dial y memorias grandes, legibles de un vistazo al manejar",
         mapOf(
             Bloque.VISOR to Caja(0f, 0f, 0.36f, 0.46f),
             Bloque.DIAL to Caja(0.36f, 0f, 0.64f, 0.46f),
@@ -169,7 +169,7 @@ enum class DisenoListo(
         ),
     ),
     GIGANTES(
-        "Números gigantes", "El número de la radio bien grande",
+        "Números grandes", "La frecuencia en el mayor tamaño posible",
         mapOf(
             Bloque.VISOR to Caja(0f, 0f, 0.64f, 0.62f),
             Bloque.DIAL to Caja(0.64f, 0f, 0.36f, 0.62f),

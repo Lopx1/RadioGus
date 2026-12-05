@@ -23,7 +23,7 @@ class AbrirArchivoActivity : Activity() {
         if (intent?.action == Intent.ACTION_SEND) {
             val enlace = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
             if (enlace == null) {
-                Toast.makeText(applicationContext, "No llegó ningún enlace", Toast.LENGTH_LONG).show()
+                Toast.makeText(applicationContext, "No se recibió ningún enlace.", Toast.LENGTH_LONG).show()
             } else {
                 startActivity(
                     Intent(this, MainActivity::class.java)
@@ -36,7 +36,7 @@ class AbrirArchivoActivity : Activity() {
         }
         val texto = intent?.data?.let { Compartir.leerTexto(this, it) }
         if (texto == null || Compartir.leer(texto) == null) {
-            Toast.makeText(applicationContext, "Este archivo no es de Mi Radio", Toast.LENGTH_LONG).show()
+            Toast.makeText(applicationContext, "El archivo no es una configuración de Mi Radio.", Toast.LENGTH_LONG).show()
         } else {
             startActivity(
                 Intent(this, MainActivity::class.java)

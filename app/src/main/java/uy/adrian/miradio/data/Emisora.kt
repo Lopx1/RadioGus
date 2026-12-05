@@ -9,10 +9,10 @@ import java.util.Locale
 enum class Banda { FM, AM, WEB, YT }
 
 enum class Calidad(val titulo: String, val detalle: String) {
-    AUTO("Automática", "Con Wi‑Fi la mejor; con datos, la de ahorro."),
+    AUTO("Automática", "Máxima con Wi‑Fi; ahorro con datos móviles."),
     AHORRO("Ahorro", "Hasta 64 kbps · unos 29 MB por hora"),
     NORMAL("Normal", "Hasta 128 kbps · unos 58 MB por hora"),
-    ALTA("Alta", "La mejor que haya · puede pasar 100 MB por hora"),
+    ALTA("Alta", "La máxima disponible · puede superar 100 MB por hora"),
 }
 
 data class Stream(val url: String, val bitrate: Int, val codec: String, val hls: Boolean) {

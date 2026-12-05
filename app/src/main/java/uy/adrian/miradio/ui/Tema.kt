@@ -179,7 +179,7 @@ fun InterruptorRetro(prendido: Boolean, onCambio: (Boolean) -> Unit) {
             .border(1.dp, Retro.boton, RoundedCornerShape(6.dp)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        listOf(false to "APAGADO", true to "PRENDIDO").forEach { (valor, texto) ->
+        listOf(false to "APAGADO", true to "ENCENDIDO").forEach { (valor, texto) ->
             val elegido = prendido == valor
             Box(
                 Modifier.fillMaxHeight().clip(RoundedCornerShape(4.dp))

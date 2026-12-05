@@ -232,7 +232,7 @@ fun PantallaRadio(
         arrastrando != null -> if (bajoAguja != null) "Soltá para escuchar" else "Sintonizando…"
         actual == null -> aviso ?: "Mové el dial o elegí una radio"
         actual?.tieneSenal == false -> "Esta radio no transmite por internet"
-        audio.error -> "No conecta · tocá la perilla para reintentar"
+        audio.error -> "Error de conexión · tocá la perilla para reintentar"
         reconectando && audio.quiereSonar -> "Buscando señal…"
         audio.cargando && audio.quiereSonar -> "Conectando…"
         audio.quiereSonar -> buildString {
@@ -279,7 +279,7 @@ fun PantallaRadio(
                         deLaBanda.isEmpty() -> Text(
                             when {
                                 banda == Banda.YT -> "Agregá canales de YouTube en Emisoras"
-                                cargandoLista -> "Buscando radios…"
+                                cargandoLista -> "Cargando radios…"
                                 else -> "No hay radios en esta banda"
                             },
                             color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
@@ -311,11 +311,11 @@ fun PantallaRadio(
             Bloque.MEMORIAS -> Memorias(
                 favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO, acostado), diseno.letra(Letra.MEMORIAS_NOMBRE, acostado),
                 onTocar = { Reproductor.tocar(context, player, it) },
-                onTocarVacia = { mostrarCartel("Mantené apretado para guardar la radio que suena") },
+                onTocarVacia = { mostrarCartel("Mantené presionado para guardar la radio actual") },
                 onGuardar = { indice ->
                     val a = actual
                     if (a == null) {
-                        mostrarCartel("Primero poné una radio")
+                        mostrarCartel("Primero elegí una radio")
                     } else {
                         val n = Repositorio.guardarEnMemoria(indice, a)
                         Vibracion.tic(context)
@@ -381,10 +381,10 @@ fun PantallaRadio(
         if (confirmarReinicio) {
             AlertDialog(
                 onDismissRequest = { confirmarReinicio = false },
-                title = { Text("¿Volver a como venía?") },
-                text = { Text("Se pierde lo que moviste y agrandaste en esta posición del teléfono.") },
+                title = { Text("¿Restablecer el diseño?") },
+                text = { Text("Se descartan los cambios de diseño en esta orientación.") },
                 confirmButton = {
-                    TextButton(onClick = { confirmarReinicio = false; restablecer() }) { Text("Sí, volver") }
+                    TextButton(onClick = { confirmarReinicio = false; restablecer() }) { Text("Restablecer") }
                 },
                 dismissButton = { TextButton(onClick = { confirmarReinicio = false }) { Text("Cancelar") } },
             )
@@ -393,11 +393,11 @@ fun PantallaRadio(
         if (elegirDiseno) {
             AlertDialog(
                 onDismissRequest = { elegirDiseno = false },
-                title = { Text("Diseños listos") },
+                title = { Text("Diseños predefinidos") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Cambia la pantalla ${if (horizontal) "acostada" else "parada"}. Si no te gusta, tocá Deshacer.",
+                            "Se aplica a la pantalla en ${if (horizontal) "horizontal" else "vertical"}. Para revertirlo, tocá Deshacer.",
                             color = Retro.textoSuave, fontSize = 14.sp,
                         )
                         DisenoListo.entries.forEach { d ->
@@ -456,7 +456,7 @@ fun PantallaRadio(
                     .padding(horizontal = 28.dp, vertical = 18.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("Arrancó el vivo de ${e.nombre}", color = Retro.texto, fontSize = tam(26f), fontWeight = FontWeight.Bold,
+                Text("${e.nombre} está en vivo", color = Retro.texto, fontSize = tam(26f), fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center, lineHeight = tam(32f), maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -845,7 +845,7 @@ private fun Visor(
             Banda.WEB -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
             // Como WEB (el número de la lista), con "EN VIVO" en lugar de la unidad
             Banda.YT -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0),
-                if (vivoYT == false && emisora != null) "Sin vivo ahora" else "EN VIVO")
+                if (vivoYT == false && emisora != null) "Fuera del aire" else "EN VIVO")
         }
         val anchoDigitos = if (banda == Banda.WEB) 3.2f else 4.3f
         val alto = maxHeight.value * 0.96f   // un poco de margen: las líneas de texto no miden exacto
@@ -970,7 +970,7 @@ private fun Visor(
 @Composable
 private fun DatosGastados(modifier: Modifier) {
     val rojo = Color(0xFFE53935)
-    Canvas(modifier.semantics { contentDescription = "Se gastaron muchos datos este mes" }) {
+    Canvas(modifier.semantics { contentDescription = "Se superó el límite de datos del mes" }) {
         val w = size.width
         val h = size.height
         val trazo = w * 0.13f
@@ -1095,8 +1095,8 @@ private fun MemoriaBoton(
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
             .combinedClickable(onClick = onTocar, onLongClick = onMantener)
             .semantics {
-                contentDescription = if (e == null) "Memoria $numeroMemoria vacía. Mantené apretado para guardar la radio que suena"
-                else "Memoria $numeroMemoria: ${e.nombre}. Mantené apretado para guardar acá la radio que suena"
+                contentDescription = if (e == null) "Memoria $numeroMemoria vacía. Mantené presionado para guardar la radio actual"
+                else "Memoria $numeroMemoria: ${e.nombre}. Mantené presionado para guardar aquí la radio actual"
             }
             .padding(horizontal = 2.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

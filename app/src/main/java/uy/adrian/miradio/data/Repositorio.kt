@@ -108,7 +108,7 @@ object Repositorio {
                         val online = runCatching { rb.emisorasDePais("UY", forzar) }.getOrElse { emptyList() }
                         if (online.isEmpty()) {
                             withContext(Dispatchers.Main) {
-                                aviso.value = "Sin conexión: se ven las radios pero no se pueden escuchar."
+                                aviso.value = "Sin conexión a internet: la lista está disponible, pero no se puede reproducir."
                             }
                         }
                         val uruguay = Combinar.uruguay(Catalogo.cargar(app, forzar), online)
@@ -127,7 +127,7 @@ object Repositorio {
                     cambiarBanda(lista.firstOrNull()?.banda ?: Banda.WEB)
                 }
             } catch (e: Exception) {
-                aviso.value = "No se pudo bajar la lista de radios. ¿Hay internet?"
+                aviso.value = "No se pudo descargar la lista de radios. Revisá la conexión a internet."
             } finally {
                 cargando.value = false
             }
@@ -222,20 +222,20 @@ object Repositorio {
      */
     suspend fun agregarPorEnlace(context: Context, texto: String): ResultadoAgregar = withContext(Dispatchers.IO) {
         val enlace = YouTube.extraerEnlace(texto)
-            ?: return@withContext ResultadoAgregar.Error("No encontré un enlace en ese texto.")
+            ?: return@withContext ResultadoAgregar.Error("No se encontró un enlace en el texto.")
         when {
             YouTube.esEnlaceYouTubeMusic(enlace) -> ResultadoAgregar.Error(
-                "Los enlaces de YouTube Music no sirven. Probá con el enlace del canal en YouTube.",
+                "Los enlaces de YouTube Music no son compatibles. Usá el enlace del canal en YouTube.",
             )
             YouTube.esEnlaceYouTube(enlace) -> {
                 val canal = YouTube.resolverCanal(enlace)
-                if (canal == null) ResultadoAgregar.Error("No encontré el canal de YouTube de ese enlace.")
+                if (canal == null) ResultadoAgregar.Error("No se encontró un canal de YouTube en ese enlace.")
                 else ResultadoAgregar.Canal(YouTube.comoEmisora(canal))
             }
             else -> {
                 val sondeo = Salud.sondear(enlace)
                 if (!sondeo.anda) {
-                    ResultadoAgregar.Error("No encontré una radio que suene en ese enlace.")
+                    ResultadoAgregar.Error("No se encontró una transmisión válida en ese enlace.")
                 } else {
                     Salud.marcar(context, idPropia(enlace), anda = true)
                     ResultadoAgregar.Radio(armarPropia(enlace, sondeo))

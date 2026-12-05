@@ -147,7 +147,7 @@ object Compartir {
             clipData = ClipData.newRawUri(archivo.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(enviar, "Mandar mi radio")
+        return Intent.createChooser(enviar, "Enviar configuración")
     }
 
     /** Lee el texto de un archivo elegido o recibido (null si no se pudo o es demasiado grande). */

@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (cartelito && pantalla == "radio") {
                     Text(
-                        "Hay una versión nueva. Está en Ajustes.",
+                        "Hay una versión nueva disponible en Ajustes.",
                         color = Color.White, fontSize = 15.sp,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
                             .clip(RoundedCornerShape(8.dp)).background(Retro.barra)
@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // Pantalla prendida y modo noche (según Ajustes); la capa no toma toques
                 EfectosDeAuto(audio.quiereSonar)
-                // "¿Usar el diseño y las favoritas de este archivo?" (WhatsApp o Ajustes)
+                // "¿Usar el diseño y las memorias de este archivo?" (WhatsApp o Ajustes)
                 DialogoUsarArchivo()
                 // "¿Agregar el canal X?" (enlace compartido desde YouTube u otra app): al guardar, abre su banda
                 DialogoCompartido { e ->

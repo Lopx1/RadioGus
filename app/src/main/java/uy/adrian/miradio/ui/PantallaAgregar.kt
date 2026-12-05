@@ -85,7 +85,7 @@ object Agregar {
     }
 
     fun yaLoTenes(context: Context) {
-        Toast.makeText(context.applicationContext, "Ya lo tenés", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context.applicationContext, "Ya está agregado", Toast.LENGTH_SHORT).show()
     }
 
     /** "https://www.youtube.com/@canal/live" → "youtube.com/@canal/live", cortado si es muy largo. */
@@ -125,8 +125,8 @@ fun DialogoConfirmarAgregar(r: ResultadoAgregar, onAgregar: () -> Unit, onCancel
                 Inicial(e.nombre, 48)
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    if (r is ResultadoAgregar.Canal) "Queda en EN VIVO y en Emisoras, En vivo."
-                    else "Queda en la banda WEB y en Emisoras, Agregadas.",
+                    if (r is ResultadoAgregar.Canal) "Se agrega a la banda EN VIVO y a la categoría En vivo."
+                    else "Se agrega a la banda WEB y a la categoría Agregadas.",
                     color = Retro.textoSuave, fontSize = 16.sp,
                 )
             }
@@ -189,7 +189,7 @@ fun DialogoCompartido(onAgregado: (Emisora) -> Unit) {
         error = null
         buscando = true
         val r = runCatching { Repositorio.agregarPorEnlace(context, t) }
-            .getOrElse { ResultadoAgregar.Error("No se pudo revisar el enlace. ¿Hay internet?") }
+            .getOrElse { ResultadoAgregar.Error("No se pudo verificar el enlace. Revisá la conexión a internet.") }
         buscando = false
         when {
             r is ResultadoAgregar.Error -> error = r.mensaje
@@ -260,7 +260,7 @@ fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
                 error = null
                 buscandoEnlace = true
                 val r = runCatching { Repositorio.agregarPorEnlace(context, t) }
-                    .getOrElse { ResultadoAgregar.Error("No se pudo revisar el enlace. ¿Hay internet?") }
+                    .getOrElse { ResultadoAgregar.Error("No se pudo verificar el enlace. Revisá la conexión a internet.") }
                 buscandoEnlace = false
                 when {
                     r is ResultadoAgregar.Error -> error = r.mensaje
@@ -295,7 +295,7 @@ fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
     val conEnlace: @Composable ColumnScope.() -> Unit = {
         TituloSeccion("CON UN ENLACE")
         copiado?.let { c ->
-            OpcionRetro("Usar lo copiado: ${Agregar.acortar(c)}", Modifier.fillMaxWidth(), conLuz = false) {
+            OpcionRetro("Usar enlace copiado: ${Agregar.acortar(c)}", Modifier.fillMaxWidth(), conLuz = false) {
                 enlace = c
                 analizar(c)
             }
@@ -323,7 +323,7 @@ fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
                 CircularProgressIndicator(color = Retro.linea)
             }
             lista != null && lista.isEmpty() ->
-                Text("No encontré canales con \"${consulta.trim()}\".", color = Retro.textoSuave, fontSize = 16.sp)
+                Text("No se encontraron canales para \"${consulta.trim()}\".", color = Retro.textoSuave, fontSize = 16.sp)
             lista != null -> lista.forEach { c ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 3.dp)
@@ -340,7 +340,7 @@ fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
                     Text(c.nombre, color = Retro.texto, fontSize = 19.sp, fontWeight = FontWeight.Bold,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (Repositorio.esCanalGuardado(YouTube.comoEmisora(c).id)) {
-                        Text("Ya está", color = Retro.textoSuave, fontSize = 14.sp)
+                        Text("Agregado", color = Retro.textoSuave, fontSize = 14.sp)
                     }
                 }
             }

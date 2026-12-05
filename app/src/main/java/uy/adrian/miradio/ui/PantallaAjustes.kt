@@ -23,6 +23,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -77,12 +79,11 @@ import java.util.Date
 private enum class Seccion(val titulo: String, val subtitulo: String) {
     DISENO("Diseño", "Pantalla, dial y colores"),
     SONIDO("Sonido", "Volumen, voces y dial"),
-    AUTO("En el auto", "Arranque y cortes"),
-    APAGAR("Apagar sola", "Temporizador"),
+    AUTO("En el auto", "Inicio y reconexión"),
     DATOS("Datos", "Calidad y consumo"),
-    RADIOS("Radios", "Lista, caídas y FM"),
-    COMPARTIR("Compartir", "A otro teléfono"),
-    VERSION("Versión", "Actualizaciones"),
+    RADIOS("Radios", "Lista, estado y radio FM"),
+    OTROS("Otros", "Temporizador y compartir"),
+    ACERCA("Acerca de", "Versión y actualizaciones"),
 }
 
 @Composable
@@ -144,7 +145,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     val abrirArchivo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val paquete = withContext(Dispatchers.IO) { Compartir.leerTexto(context, uri)?.let { Compartir.leer(it) } }
-            if (paquete == null) Toast.makeText(context, "Este archivo no es de Mi Radio", Toast.LENGTH_LONG).show()
+            if (paquete == null) Toast.makeText(context, "El archivo no es una configuración de Mi Radio.", Toast.LENGTH_LONG).show()
             else Compartir.pendiente.value = paquete
         }
     }
@@ -152,7 +153,12 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     // Si al abrir la app ya se había visto una versión nueva (consulta como mucho cada 12 horas)
     var versionNuevaAlAbrir by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        versionNuevaAlAbrir = runCatching { Actualizador.hayNuevaAlAbrir(context) != null }.getOrDefault(false)
+        val conocida = runCatching { Actualizador.hayNuevaAlAbrir(context) }.getOrNull()
+        versionNuevaAlAbrir = conocida != null
+        // Si ya se sabe de una versión nueva, el botón de Acerca de ofrece actualizar directamente
+        if (conocida != null && estadoActualizacion == EstadoActualizacion.Reposo) {
+            estadoActualizacion = EstadoActualizacion.Nueva(conocida)
+        }
     }
     val hayVersionNueva = versionNuevaAlAbrir || estadoActualizacion is EstadoActualizacion.Nueva ||
         estadoActualizacion is EstadoActualizacion.PidioPermiso
@@ -170,12 +176,12 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                 acostado = acostado,
                 subtituloDe = { s ->
                     when {
-                        s == Seccion.APAGAR && temporizadorActivo -> "Se apaga en ${(faltan + 59) / 60} min"
-                        s == Seccion.VERSION && hayVersionNueva -> "Hay una versión nueva"
+                        s == Seccion.OTROS && temporizadorActivo -> "Se apaga en ${(faltan + 59) / 60} min"
+                        s == Seccion.ACERCA && hayVersionNueva -> "Versión nueva disponible"
                         else -> s.subtitulo
                     }
                 },
-                destacada = { s -> s == Seccion.VERSION && hayVersionNueva },
+                destacada = { s -> s == Seccion.ACERCA && hayVersionNueva },
                 onElegir = onSeccion,
             )
         } else {
@@ -187,20 +193,20 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                 Seccion.DISENO -> {
                     Opciones(columnas) {
                         OpcionRetro(
-                            "Acomodar la pantalla", Modifier.heightIn(min = 56.dp), conLuz = false,
-                            detalle = "Mové y agrandá cada parte. Tocá Listo al terminar.", icono = Icons.Filled.Edit,
+                            "Editar la pantalla", Modifier.heightIn(min = 56.dp), conLuz = false,
+                            detalle = "Mové y cambiá el tamaño de cada bloque. Tocá Listo para terminar.", icono = Icons.Filled.Edit,
                         ) {
                             DisenoStore.editando.value = true
                             onVolver()
                         }
                         OpcionRetro(
-                            "Volver a como venía", Modifier.heightIn(min = 56.dp), conLuz = false,
-                            detalle = "Deshace lo que acomodaste, parado y acostado.", icono = Icons.Filled.RestartAlt,
+                            "Restablecer diseño", Modifier.heightIn(min = 56.dp), conLuz = false,
+                            detalle = "Vuelve al diseño original, en vertical y en horizontal.", icono = Icons.Filled.RestartAlt,
                         ) { confirmarReinicio = true }
                     }
 
                     Espacio()
-                    Text("Cómo se sintoniza", color = Retro.texto, fontSize = 16.sp)
+                    Text("Modo de sintonía", color = Retro.texto, fontSize = 16.sp)
                     FlowRow(
                         Modifier.padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -210,7 +216,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("Perilla", color = Retro.texto, fontSize = 16.sp)
+                    Text("Estilo de perilla", color = Retro.texto, fontSize = 16.sp)
                     FlowRow(
                         Modifier.padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -219,7 +225,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             OpcionRetro(t.titulo, elegida = diseno.perilla == t) { DisenoStore.guardar(prefs, diseno.copy(perilla = t)) }
                         }
                     }
-                    NotaChica("Vale para sintonía y volumen.")
+                    NotaChica("Se aplica a la perilla de sintonía y a la de volumen.")
                     Spacer(Modifier.height(18.dp))
                     Text("Colores del visor", color = Retro.texto, fontSize = 16.sp)
                     // En filas (no deslizable): parado se ven todos los colores, también el elegido
@@ -236,11 +242,11 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
 
                     Espacio()
                     Opciones(columnas) {
-                        Opcion("Modo noche", "De 20 a 7 h la pantalla se oscurece.", modoNoche) {
+                        Opcion("Modo noche", "Oscurece la pantalla de 20 a 7 h.", modoNoche) {
                             modoNoche = !modoNoche
                             prefs.edit().putBoolean(Prefs.MODO_NOCHE, modoNoche).apply()
                         }
-                        Opcion("Pantalla siempre prendida", "No se apaga mientras suena la radio.", pantallaPrendida) {
+                        Opcion("Pantalla siempre encendida", "La pantalla no se apaga mientras suena la radio.", pantallaPrendida) {
                             pantallaPrendida = !pantallaPrendida
                             prefs.edit().putBoolean(Prefs.PANTALLA_PRENDIDA, pantallaPrendida).apply()
                         }
@@ -248,26 +254,26 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                 }
 
                 Seccion.SONIDO -> Opciones(columnas) {
-                    Opcion("Volumen parejo", "Todas las radios suenan igual de fuerte.", volumenParejo) {
+                    Opcion("Nivelar volumen", "Ajusta el volumen para que todas las radios suenen al mismo nivel.", volumenParejo) {
                         volumenParejo = !volumenParejo
                         prefs.edit().putBoolean(Prefs.VOLUMEN_PAREJO, volumenParejo).apply()
                     }
-                    Opcion("Modo voz", "Voces más claras, para programas hablados.", modoVoz) {
+                    Opcion("Modo voz", "Realza las voces en programas hablados.", modoVoz) {
                         modoVoz = !modoVoz
                         prefs.edit().putBoolean(Prefs.MODO_VOZ, modoVoz).apply()
                     }
-                    Opcion("Sonido al mover el dial", "Estática suave al girar, como una radio de verdad.", sonidoDial) {
+                    Opcion("Sonido de sintonía", "Reproduce estática suave al girar el dial.", sonidoDial) {
                         sonidoDial = !sonidoDial
                         prefs.edit().putBoolean(Prefs.SINTONIA_SONIDO, sonidoDial).apply()
                     }
-                    Opcion("Vibrar en cada radio", "Un toque suave al pasar por una radio en el dial.", vibrarDial) {
+                    Opcion("Vibración en el dial", "Vibra brevemente al pasar por cada radio.", vibrarDial) {
                         vibrarDial = !vibrarDial
                         prefs.edit().putBoolean(Prefs.SINTONIA_VIBRAR, vibrarDial).apply()
                     }
                 }
 
                 Seccion.AUTO -> Opciones(columnas) {
-                    Opcion("Arrancar sola en el auto", "Suena sola al conectar el Bluetooth del auto o el cargador.", arranqueSolo) {
+                    Opcion("Inicio automático", "Empieza a sonar al conectar el Bluetooth del auto o el cargador.", arranqueSolo) {
                         arranqueSolo = !arranqueSolo
                         prefs.edit().putBoolean(Prefs.ARRANQUE_SOLO, arranqueSolo).apply()
                         if (arranqueSolo) {
@@ -279,17 +285,21 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             }
                         }
                     }
-                    Opcion("No quedarse muda", "Si se corta, hace estática suave y vuelve a conectar sola.", noQuedarMuda) {
+                    Opcion("Reconexión automática", "Si la transmisión se corta, reproduce estática suave y vuelve a conectar.", noQuedarMuda) {
                         noQuedarMuda = !noQuedarMuda
                         prefs.edit().putBoolean(Prefs.NO_QUEDAR_MUDA, noQuedarMuda).apply()
                     }
                 }
 
-                Seccion.APAGAR -> {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Seccion.OTROS -> {
+                    Text("Apagado automático", color = Retro.texto, fontSize = 16.sp)
+                    FlowRow(
+                        Modifier.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         listOf(0, 15, 30, 60, 90).forEach { min ->
                             val elegida = if (min == 0) !temporizadorActivo else temporizadorActivo && minutosElegidos == min
-                            OpcionRetro(if (min == 0) "No" else "$min min", elegida = elegida) {
+                            OpcionRetro(if (min == 0) "Desactivado" else "$min min", elegida = elegida) {
                                 val valor = if (min == 0) 0L else System.currentTimeMillis() + min * 60_000L
                                 prefs.edit().putLong(Prefs.APAGAR_EN, valor).putInt("apagar_min", min).apply()
                                 apagarEn = valor
@@ -301,7 +311,28 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                         val faltan = (apagarEn - ahora) / 1000
                         NotaChica("Se apaga en ${faltan / 60} min ${faltan % 60} s.")
                     }
-                    NotaChica("La radio se apaga sola cuando termina el tiempo.")
+                    NotaChica("La radio se detiene al terminar el tiempo elegido.")
+
+                    Espacio()
+                    Text("Compartir", color = Retro.texto, fontSize = 16.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Opciones(columnas) {
+                        OpcionRetro(
+                            "Enviar configuración", Modifier.heightIn(min = 56.dp), conLuz = false,
+                            detalle = "Guarda diseño, memorias, canales y ajustes en un archivo para enviar por WhatsApp.",
+                        ) {
+                            runCatching { context.startActivity(Compartir.intentMandar(context)) }.onFailure {
+                                Toast.makeText(context, "No se pudo crear el archivo.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        OpcionRetro(
+                            "Importar configuración", Modifier.heightIn(min = 56.dp), conLuz = false,
+                            detalle = "Aplica el diseño y las memorias de otro teléfono.",
+                        ) {
+                            runCatching { abrirArchivo.launch(arrayOf("*/*")) }
+                        }
+                    }
+                    NotaChica("En el otro teléfono, abrí el archivo desde WhatsApp y elegí Mi Radio.")
                 }
 
                 Seccion.DATOS -> {
@@ -317,7 +348,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             }
                         }
                     }
-                    NotaChica("Si dejás la radio en pausa más de 30 segundos, se corta la conexión para no gastar datos.")
+                    NotaChica("Tras 30 segundos en pausa, se cierra la conexión para ahorrar datos.")
 
                     Espacio()
                     Text("Este mes", color = Retro.texto, fontSize = 16.sp)
@@ -345,14 +376,14 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             }
                         }
                     }
-                    NotaChica("Cuenta solo lo que gasta Mi Radio. Si pasás el tope con datos móviles, aparece una flechita roja en el visor.")
+                    NotaChica("Solo cuenta el consumo de Mi Radio. Al superar el límite con datos móviles, aparece una flecha roja en el visor.")
                 }
 
                 Seccion.RADIOS -> {
                     Opciones(1) {
                         Opcion(
-                            "Marcar radios caídas",
-                            "Las que no transmiten se ven en gris. Revisa al abrir la app y cada 10 minutos.",
+                            "Marcar radios sin señal",
+                            "Muestra en gris las radios que no transmiten. Se revisa al abrir la app y cada 10 minutos.",
                             revisarRadios,
                         ) {
                             revisarRadios = !revisarRadios
@@ -367,94 +398,76 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     ) { Repositorio.cargarEmisoras(true) }
                     val ultima = prefs.getLong(Prefs.ULTIMA_ACTUALIZACION, 0L)
                     if (ultima > 0) {
-                        NotaChica("Última vez: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ultima)))
+                        NotaChica("Última actualización: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ultima)))
                     }
-                    NotaChica("Las radios salen de una lista propia de Uruguay y de Radio Browser, un directorio libre de radios del mundo.")
+                    NotaChica("Las radios provienen de un catálogo propio de Uruguay y de Radio Browser, un directorio abierto de radios del mundo.")
 
                     Espacio()
                     OpcionRetro("Abrir la radio FM del teléfono", Modifier.fillMaxWidth().heightIn(min = 56.dp), conLuz = false) {
                         player?.pause()
                         if (!RadioFmTelefono.abrir(context)) {
-                            Toast.makeText(context, "Este teléfono no trae radio FM.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Este teléfono no tiene radio FM.", Toast.LENGTH_LONG).show()
                         }
                     }
-                    NotaChica("Sin internet, con la radio que trae el teléfono (si la trae). Necesita auriculares con cable, que hacen de antena.")
+                    NotaChica("Usa la radio FM integrada del teléfono, sin internet. Requiere auriculares con cable, que funcionan como antena.")
                 }
 
-                Seccion.COMPARTIR -> {
-                    Opciones(columnas) {
-                        OpcionRetro(
-                            "Mandar mi radio", Modifier.heightIn(min = 56.dp), conLuz = false,
-                            detalle = "Diseño, memorias, canales y ajustes en un archivo para WhatsApp.",
-                        ) {
-                            runCatching { context.startActivity(Compartir.intentMandar(context)) }.onFailure {
-                                Toast.makeText(context, "No se pudo armar el archivo.", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                        OpcionRetro(
-                            "Abrir un archivo de radio", Modifier.heightIn(min = 56.dp), conLuz = false,
-                            detalle = "Usa el diseño y las memorias de otro teléfono.",
-                        ) {
-                            runCatching { abrirArchivo.launch(arrayOf("*/*")) }
-                        }
-                    }
-                    NotaChica("En el otro teléfono, tocá el archivo en WhatsApp y elegí Mi Radio.")
-                }
-
-                Seccion.VERSION -> {
+                Seccion.ACERCA -> {
                     Text("Versión instalada: ${BuildConfig.VERSION_NAME}", color = Retro.texto, fontSize = 16.sp)
                     Spacer(Modifier.height(8.dp))
-                    val buscando = estadoActualizacion is EstadoActualizacion.Buscando
-                    val bajando = estadoActualizacion is EstadoActualizacion.Bajando
-                    OpcionRetro(
-                        "Buscar actualización", Modifier.fillMaxWidth().heightIn(min = 56.dp), conLuz = false,
-                    ) {
-                        if (!buscando && !bajando) {
-                            estadoActualizacion = EstadoActualizacion.Buscando
-                            scope.launch {
-                                estadoActualizacion = when (val r = Actualizador.buscar()) {
-                                    is Actualizador.Resultado.Nueva -> EstadoActualizacion.Nueva(r)
-                                    Actualizador.Resultado.AlDia -> EstadoActualizacion.AlDia
-                                    is Actualizador.Resultado.Falla -> EstadoActualizacion.SinRed()
-                                }
-                            }
-                        }
-                    }
+                    // Un solo botón que cambia según el estado: buscar → actualizar → descargando
                     val nueva = when (val e = estadoActualizacion) {
                         is EstadoActualizacion.Nueva -> e.r
                         is EstadoActualizacion.PidioPermiso -> e.r
                         is EstadoActualizacion.SinRed -> e.r
                         else -> null
                     }
-                    val mensaje = when (val e = estadoActualizacion) {
-                        EstadoActualizacion.Reposo -> null
+                    val textoBoton = when (val e = estadoActualizacion) {
                         EstadoActualizacion.Buscando -> "Buscando…"
-                        EstadoActualizacion.AlDia -> "Ya tenés la última versión."
-                        is EstadoActualizacion.Nueva -> "Hay una versión nueva: ${e.r.version}"
-                        is EstadoActualizacion.Bajando -> "Bajando… ${(e.avance * 100).toInt()} %"
-                        is EstadoActualizacion.SinRed -> "No se pudo conectar. Probá de nuevo."
-                        is EstadoActualizacion.PidioPermiso -> "Activá «Permitir de esta fuente» y volvé a tocar Actualizar."
+                        is EstadoActualizacion.Bajando -> "Descargando… ${(e.avance * 100).toInt()} %"
+                        else -> if (nueva == null) "Buscar actualización" else {
+                            val mb = ((nueva.bytes + 524_288L) / 1_048_576L).coerceAtLeast(1L)
+                            if (nueva.bytes > 0) "Actualizar a ${nueva.version} ($mb MB)" else "Actualizar a ${nueva.version}"
+                        }
                     }
-                    if (mensaje != null) NotaChica(mensaje)
-                    if (nueva != null) {
-                        Spacer(Modifier.height(8.dp))
-                        val mb = ((nueva.bytes + 524_288L) / 1_048_576L).coerceAtLeast(1L)
-                        OpcionRetro(
-                            if (nueva.bytes > 0) "Actualizar ($mb MB)" else "Actualizar",
-                            Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        ) {
-                            estadoActualizacion = EstadoActualizacion.Bajando(0f)
-                            scope.launch {
-                                val apk = Actualizador.bajar(context, nueva) { estadoActualizacion = EstadoActualizacion.Bajando(it) }
-                                estadoActualizacion = when {
-                                    apk == null -> EstadoActualizacion.SinRed(nueva)
-                                    Actualizador.instalar(context, apk) == Actualizador.Instalacion.PIDIO_PERMISO ->
-                                        EstadoActualizacion.PidioPermiso(nueva)
-                                    else -> EstadoActualizacion.Nueva(nueva)
+                    OpcionRetro(
+                        textoBoton, Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        elegida = nueva != null, conLuz = false,
+                    ) {
+                        when {
+                            estadoActualizacion is EstadoActualizacion.Buscando ||
+                                estadoActualizacion is EstadoActualizacion.Bajando -> Unit
+                            nueva != null -> {
+                                estadoActualizacion = EstadoActualizacion.Bajando(0f)
+                                scope.launch {
+                                    val apk = Actualizador.bajar(context, nueva) { estadoActualizacion = EstadoActualizacion.Bajando(it) }
+                                    estadoActualizacion = when {
+                                        apk == null -> EstadoActualizacion.SinRed(nueva)
+                                        Actualizador.instalar(context, apk) == Actualizador.Instalacion.PIDIO_PERMISO ->
+                                            EstadoActualizacion.PidioPermiso(nueva)
+                                        else -> EstadoActualizacion.Nueva(nueva)
+                                    }
+                                }
+                            }
+                            else -> {
+                                estadoActualizacion = EstadoActualizacion.Buscando
+                                scope.launch {
+                                    estadoActualizacion = when (val r = Actualizador.buscar()) {
+                                        is Actualizador.Resultado.Nueva -> EstadoActualizacion.Nueva(r)
+                                        Actualizador.Resultado.AlDia -> EstadoActualizacion.AlDia
+                                        is Actualizador.Resultado.Falla -> EstadoActualizacion.SinRed()
+                                    }
                                 }
                             }
                         }
                     }
+                    val mensaje = when (estadoActualizacion) {
+                        EstadoActualizacion.AlDia -> "Tenés la última versión."
+                        is EstadoActualizacion.SinRed -> "No se pudo conectar. Intentá de nuevo."
+                        is EstadoActualizacion.PidioPermiso -> "Activá «Permitir de esta fuente» y volvé a tocar Actualizar."
+                        else -> null
+                    }
+                    if (mensaje != null) NotaChica(mensaje)
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -465,8 +478,8 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     if (confirmarReinicio) {
         AlertDialog(
             onDismissRequest = { confirmarReinicio = false },
-            title = { Text("¿Volver a como venía?") },
-            text = { Text("Se pierde lo que moviste y agrandaste, parado y acostado.") },
+            title = { Text("¿Restablecer el diseño?") },
+            text = { Text("Se descartan los cambios de diseño en vertical y en horizontal.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmarReinicio = false
@@ -474,14 +487,17 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                         prefs,
                         diseno.reiniciado(horizontal = true).reiniciado(horizontal = false),
                     )
-                }) { Text("Sí, volver") }
+                }) { Text("Restablecer") }
             },
             dismissButton = { TextButton(onClick = { confirmarReinicio = false }) { Text("Cancelar") } },
         )
     }
 }
 
-/** Los botones grandes de las secciones: 2 columnas parado, 4 acostado. */
+/**
+ * Los botones grandes de las secciones: 2 columnas en vertical, 4 en horizontal. Todos miden lo mismo
+ * de ancho; si la última fila queda incompleta, sus botones van centrados.
+ */
 @Composable
 private fun GrillaSecciones(
     acostado: Boolean,
@@ -490,16 +506,22 @@ private fun GrillaSecciones(
     onElegir: (Seccion) -> Unit,
 ) {
     val columnas = if (acostado) 4 else 2
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val separacion = 8.dp
+    val anchoBoton = (maxWidth - 20.dp - separacion * (columnas - 1)) / columnas
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(separacion),
     ) {
         Seccion.entries.chunked(columnas).forEach { fila ->
             // Todos los botones de una fila con el mismo alto, aunque un subtítulo ocupe dos líneas
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(separacion, Alignment.CenterHorizontally),
+            ) {
                 fila.forEach { s ->
                     Column(
-                        Modifier.weight(1f).fillMaxHeight().heightIn(min = 84.dp).clip(RoundedCornerShape(6.dp))
+                        Modifier.width(anchoBoton).fillMaxHeight().heightIn(min = 84.dp).clip(RoundedCornerShape(6.dp))
                             .background(Retro.botonOscuro)
                             .border(1.5.dp, if (destacada(s)) Retro.acento else Retro.boton, RoundedCornerShape(6.dp))
                             .clickable { onElegir(s) }
@@ -517,10 +539,9 @@ private fun GrillaSecciones(
                         )
                     }
                 }
-                // Completa la última fila para que los botones no se estiren
-                repeat(columnas - fila.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+    }
     }
 }
 
@@ -574,7 +595,7 @@ private fun Espacio() {
     Spacer(Modifier.fillMaxWidth().height(26.dp))
 }
 
-/** El cartel grande "¿Usar el diseño y las favoritas de este archivo?". Va encima de todo (MainActivity). */
+/** El cartel grande "¿Usar el diseño y las memorias de este archivo?". Va encima de todo (MainActivity). */
 @Composable
 fun DialogoUsarArchivo() {
     val context = LocalContext.current
@@ -582,16 +603,16 @@ fun DialogoUsarArchivo() {
     val cerrar = { Compartir.pendiente.value = null }
     AlertDialog(
         onDismissRequest = cerrar,
-        title = { Text("Archivo de Mi Radio", fontSize = 24.sp) },
+        title = { Text("Importar configuración", fontSize = 24.sp) },
         text = {
-            Text("¿Usar el diseño y las favoritas de este archivo? Se reemplazan los de ahora.", fontSize = 22.sp, lineHeight = 28.sp)
+            Text("¿Usar el diseño y las memorias de este archivo? Reemplazan a los actuales.", fontSize = 22.sp, lineHeight = 28.sp)
         },
         confirmButton = {
             TextButton(onClick = {
                 Compartir.aplicar(context, paquete)
                 cerrar()
-                Toast.makeText(context, "Listo", Toast.LENGTH_SHORT).show()
-            }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Usar", fontSize = 22.sp) }
+                Toast.makeText(context, "Configuración aplicada", Toast.LENGTH_SHORT).show()
+            }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Aplicar", fontSize = 22.sp) }
         },
         dismissButton = {
             TextButton(onClick = cerrar, modifier = Modifier.heightIn(min = 56.dp)) { Text("Cancelar", fontSize = 22.sp) }
