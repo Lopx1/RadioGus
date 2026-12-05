@@ -44,6 +44,8 @@ import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Emisora
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -66,19 +68,22 @@ fun DialVentana(
     BoxWithConstraints(modifier) {
         val separacion = 10.dp
         if (maxWidth >= maxHeight) {
-            val anchoPerilla = minOf(maxHeight, maxWidth * 0.26f)
+            // Ventana ancha y baja (unos 2.6 a 1), perilla chica al costado; todo centrado en alto
+            val anchoPerilla = minOf(maxHeight, maxWidth * 0.235f)
+            val anchoVentana = (maxWidth - anchoPerilla - separacion).coerceAtLeast(0.dp)
+            val altoVentana = minOf(maxHeight, anchoVentana / 2.6f)
             Row(
                 Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(separacion),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VentanaEscala(banda, emisoras, valor, onMover, onSoltar, escalaNumeros, Modifier.weight(1f).fillMaxHeight())
+                VentanaEscala(banda, emisoras, valor, onMover, onSoltar, escalaNumeros, Modifier.width(anchoVentana).height(altoVentana))
                 PerillaSintonia(banda, emisoras, valor, onMover, onSoltar, escalaNumeros, Modifier.width(anchoPerilla).fillMaxHeight())
             }
         } else {
-            // Parado: la ventana no se estira de más; la perilla abajo, centrada
-            val altoPerilla = minOf(maxWidth * 0.5f, maxHeight * 0.45f)
-            val altoVentana = minOf(maxHeight - altoPerilla - separacion, maxWidth * 0.7f).coerceAtLeast(0.dp)
+            // Parado: la ventana ancha y baja arriba, la perilla abajo, centradas
+            val altoVentana = minOf(maxWidth / 2.6f, maxHeight * 0.55f)
+            val altoPerilla = minOf(maxWidth * 0.45f, maxHeight - altoVentana - separacion).coerceAtLeast(0.dp)
             Column(
                 Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(separacion, Alignment.CenterVertically),
@@ -92,6 +97,22 @@ fun DialVentana(
 }
 
 // ---------------------------------------------------------------- Ventana
+
+/**
+ * Lugar en la escala (0 a 1) de un valor. FM y WEB son parejas; AM va en escala logarítmica,
+ * como las radios de válvulas (más abierta abajo, más apretada arriba), así entran todos los números.
+ */
+private fun fraccion(banda: Banda, v: Float, rango: ClosedFloatingPointRange<Float>): Float {
+    val c = v.coerceIn(rango.start, rango.endInclusive)
+    return if (banda == Banda.AM) (ln(c / rango.start) / ln(rango.endInclusive / rango.start))
+    else (c - rango.start) / (rango.endInclusive - rango.start)
+}
+
+private fun valorDeFraccion(banda: Banda, t: Float, rango: ClosedFloatingPointRange<Float>): Float {
+    val f = t.coerceIn(0f, 1f)
+    return if (banda == Banda.AM) rango.start * exp(f * ln(rango.endInclusive / rango.start))
+    else rango.start + f * (rango.endInclusive - rango.start)
+}
 
 private data class Marca(val valor: Float, val texto: String?)
 
@@ -137,7 +158,7 @@ private fun VentanaEscala(
     fun aValor(x: Float): Float {
         val ancho = (limites[1] - limites[0]).coerceAtLeast(1f)
         val t = ((x - limites[0]) / ancho).coerceIn(0f, 1f)
-        return rango.start + t * (rango.endInclusive - rango.start)
+        return valorDeFraccion(banda, t, rango)
     }
 
     Canvas(
@@ -155,7 +176,7 @@ private fun VentanaEscala(
                 ) { cambio, dx ->
                     cambio.consume()
                     val ancho = (limites[1] - limites[0]).coerceAtLeast(1f)
-                    v = (v + dx * (rango.endInclusive - rango.start) / ancho).coerceIn(rango.start, rango.endInclusive)
+                    v = valorDeFraccion(banda, fraccion(banda, v, rango) + dx / ancho, rango)
                     mover(v)
                 }
             },
@@ -214,40 +235,66 @@ private fun DrawScope.dibujarVentana(
     val filas = if (banda == Banda.WEB) listOf(Banda.WEB) else listOf(Banda.FM, Banda.AM)
     val altoFila = (iy1 - iy0) / filas.size
 
-    // Tamaño de letra: que entre en la fila y que los números de FM (cada 4 MHz) no se toquen
-    val anchoAprox = (ix1 - ix0) * 0.78f
-    val letra = (minOf(altoFila * 0.34f, anchoAprox * (4f / 20.5f) / 2.1f, 22.dp.toPx()) * escalaNumeros)
-        .coerceAtLeast(8.dp.toPx())
-    val estiloNumero = TextStyle(fontSize = letra.toSp(), fontWeight = FontWeight.Bold)
-    val estiloBanda = TextStyle(fontSize = (letra * 0.95f).toSp(), fontWeight = FontWeight.Black, letterSpacing = (letra * 0.05f).toSp())
-    val estiloUnidad = TextStyle(fontSize = (letra * 0.72f).toSp(), fontWeight = FontWeight.Bold)
-
+    // Rótulos chicos pegados a los bordes, para que la escala use casi todo el vidrio
     val nombres = filas.map { it.name }
-    val unidades = when (banda) {
-        Banda.WEB -> emptyList()
-        else -> listOf("MHz", "kHz")
+    val unidades = if (banda == Banda.WEB) emptyList() else listOf("MHz", "kHz")
+    val textoMasAncho = if (banda == Banda.WEB) emisoras.size.coerceAtLeast(1).toString() else "108"
+
+    // Letra: la que entre en el alto de la fila; si los números no caben a lo ancho, se achica
+    // (saltear números queda como último recurso, más abajo)
+    var letra = (minOf(altoFila * 0.36f, 24.dp.toPx()) * escalaNumeros).coerceAtLeast(8.dp.toPx())
+    var estiloNumero = TextStyle()
+    var estiloBanda = TextStyle()
+    var estiloUnidad = TextStyle()
+    var mitadNumero = 0f
+    var x0 = 0f
+    var x1 = 1f
+    for (intento in 0 until 4) {
+        estiloNumero = TextStyle(fontSize = letra.toSp(), fontWeight = FontWeight.Bold)
+        estiloBanda = TextStyle(fontSize = (letra * 0.62f).toSp(), fontWeight = FontWeight.Black, letterSpacing = (letra * 0.04f).toSp())
+        estiloUnidad = TextStyle(fontSize = (letra * 0.5f).toSp(), fontWeight = FontWeight.Bold)
+        val anchoIzq = nombres.maxOf { medidor.measure(it, estiloBanda).size.width } + pad * 0.5f
+        val anchoDer = (unidades.maxOfOrNull { medidor.measure(it, estiloUnidad).size.width } ?: 0) + pad * 0.4f
+        mitadNumero = medidor.measure(textoMasAncho, estiloNumero).size.width / 2f
+        // Un margencito más: el primer y el último número quedan adentro y la aguja no los tapa de lleno
+        val margenInterno = letra * 0.3f
+        x0 = ix0 + anchoIzq + mitadNumero + margenInterno
+        x1 = (ix1 - anchoDer - mitadNumero - margenInterno).coerceAtLeast(x0 + 1f)
+        if (banda == Banda.WEB) break
+        var factor = 1f
+        listOf(escalaFm(), escalaAm()).zip(listOf(Banda.FM, Banda.AM)).forEach { (escala, fila) ->
+            val r = rangoDial(fila, 0)
+            val marcas = escala.second
+            for (k in 1 until marcas.size) {
+                val espacio = (fraccion(fila, marcas[k].valor, r) - fraccion(fila, marcas[k - 1].valor, r)) * (x1 - x0)
+                val wa = medidor.measure(marcas[k - 1].texto ?: "", estiloNumero).size.width
+                val wb = medidor.measure(marcas[k].texto ?: "", estiloNumero).size.width
+                val necesita = (wa + wb) / 2f + letra * 0.3f
+                factor = minOf(factor, espacio / necesita)
+            }
+        }
+        if (factor >= 0.99f || letra <= 8.dp.toPx()) break
+        letra = (letra * factor * 0.97f).coerceAtLeast(8.dp.toPx())
     }
-    val anchoIzq = nombres.maxOf { medidor.measure(it, estiloBanda).size.width } + pad
-    val anchoDer = (unidades.maxOfOrNull { medidor.measure(it, estiloUnidad).size.width } ?: 0) + pad * 0.8f
-    val textoMasAncho = when (banda) {
-        Banda.WEB -> emisoras.size.coerceAtLeast(1).toString()
-        else -> "108"
-    }
-    val mitadNumero = medidor.measure(textoMasAncho, estiloNumero).size.width / 2f
-    val x0 = ix0 + anchoIzq + mitadNumero
-    val x1 = (ix1 - anchoDer - mitadNumero).coerceAtLeast(x0 + 1f)
     limites[0] = x0
     limites[1] = x1
 
     val altoNumero = medidor.measure("88", estiloNumero).size.height.toFloat()
-    var yAgujaArriba = iy1
-    var yAgujaAbajo = iy0
+
+    // Aguja DETRÁS de la escala (como en las radios de verdad, la escala está impresa en el vidrio)
+    val ax = x0 + fraccion(banda, valor, rango) * (x1 - x0)
+    val anchoAguja = (letra * 0.16f).coerceIn(2.5.dp.toPx(), 4.dp.toPx())
+    val arriba = vy0 + pad * 0.5f
+    val abajo = vy0 + vAlto - pad * 0.5f
+    drawLine(Color.Black.copy(alpha = 0.45f), Offset(ax + 1.5.dp.toPx(), arriba + 1.5.dp.toPx()), Offset(ax + 1.5.dp.toPx(), abajo + 1.5.dp.toPx()), anchoAguja)
+    drawLine(Retro.aguja.copy(alpha = 0.22f), Offset(ax, arriba), Offset(ax, abajo), anchoAguja * 3f, cap = StrokeCap.Round)
+    drawLine(Retro.aguja, Offset(ax, arriba), Offset(ax, abajo), anchoAguja, cap = StrokeCap.Round)
 
     filas.forEachIndexed { i, fila ->
         val activa = fila == banda
         val ry = iy0 + i * altoFila
         val rangoFila = rangoDial(fila, emisoras.size)
-        fun x(v: Float) = x0 + (v - rangoFila.start) / (rangoFila.endInclusive - rangoFila.start) * (x1 - x0)
+        fun x(v: Float) = x0 + fraccion(fila, v, rangoFila) * (x1 - x0)
 
         val colorFuerte = if (activa) Retro.digito else Retro.textoSuave.copy(alpha = 0.30f)
         val colorSuave = if (activa) Retro.digito.copy(alpha = 0.65f) else Retro.textoSuave.copy(alpha = 0.22f)
@@ -308,7 +355,7 @@ private fun DrawScope.dibujarVentana(
         // Números sin pisarse: se quedan siempre el primero y el último
         val estiloFila = estiloNumero.copy(color = colorFuerte)
         val medidos = marcas.map { it to medidor.measure(it.texto ?: "", estiloFila) }
-        val minGap = letra * 0.5f
+        val minGap = letra * 0.2f
         val ultimo = medidos.lastOrNull()
         val izqUltimo = ultimo?.let { x(it.first.valor) - it.second.size.width / 2f } ?: Float.MAX_VALUE
         var derechaPrevia = -Float.MAX_VALUE
@@ -337,18 +384,16 @@ private fun DrawScope.dibujarVentana(
 
         // Puntitos de las radios, solo en la fila encendida
         if (activa && (fila != Banda.WEB || emisoras.size <= 150)) {
-            val radio = 2.3.dp.toPx()
+            val radio = 1.4.dp.toPx()
             emisoras.forEach { e ->
                 val px = x(posicionEnDial(e, emisoras))
                 if (px < x0 - 1f || px > x1 + 1f) return@forEach
                 val centro = Offset(px, yPuntos)
                 if (e.tieneSenal) drawCircle(Retro.linea, radio, centro)
-                else drawCircle(Retro.sinSenal, radio * 0.8f, centro, style = Stroke(1.1.dp.toPx()))
+                else drawCircle(Retro.sinSenal, radio, centro, style = Stroke(0.8.dp.toPx()))
             }
         }
 
-        yAgujaArriba = minOf(yAgujaArriba, by - 2.dp.toPx())
-        yAgujaAbajo = maxOf(yAgujaAbajo, yPuntos + 4.dp.toPx())
     }
 
     // Reflejo del vidrio: una franja suave en diagonal
@@ -359,16 +404,6 @@ private fun DrawScope.dibujarVentana(
         ),
         Offset(vx0, vy0), Size(vAncho, vAlto), CornerRadius(radioVidrio),
     )
-
-    // Aguja: cruza todas las filas, según la escala de la banda activa
-    val ax = x0 + (valor.coerceIn(rango.start, rango.endInclusive) - rango.start) /
-        (rango.endInclusive - rango.start) * (x1 - x0)
-    val anchoAguja = (letra * 0.18f).coerceIn(2.5.dp.toPx(), 4.dp.toPx())
-    val arriba = yAgujaArriba.coerceAtLeast(vy0 + 2.dp.toPx())
-    val abajo = yAgujaAbajo.coerceAtMost(vy0 + vAlto - 2.dp.toPx())
-    drawLine(Color.Black.copy(alpha = 0.45f), Offset(ax + 1.5.dp.toPx(), arriba + 1.5.dp.toPx()), Offset(ax + 1.5.dp.toPx(), abajo + 1.5.dp.toPx()), anchoAguja)
-    drawLine(Retro.aguja.copy(alpha = 0.25f), Offset(ax, arriba), Offset(ax, abajo), anchoAguja * 3f, cap = StrokeCap.Round)
-    drawLine(Retro.aguja, Offset(ax, arriba), Offset(ax, abajo), anchoAguja, cap = StrokeCap.Round)
 }
 
 // ---------------------------------------------------------------- Perilla
