@@ -122,7 +122,8 @@ object Repositorio {
                 }
                 emisoras.value = lista
                 prefs.edit().putLong(Prefs.ULTIMA_ACTUALIZACION, System.currentTimeMillis()).apply()
-                if (deBanda(banda.value, lista).isEmpty()) {
+                // EN VIVO (YouTube) no depende del país: sin canales se queda y muestra cómo agregarlos
+                if (banda.value != Banda.YT && deBanda(banda.value, lista).isEmpty()) {
                     cambiarBanda(lista.firstOrNull()?.banda ?: Banda.WEB)
                 }
             } catch (e: Exception) {

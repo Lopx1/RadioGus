@@ -10,9 +10,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import uy.adrian.miradio.PlaybackService
+import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Emisora
 import uy.adrian.miradio.data.Red
 import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.data.VigiaVivos
 
 /** Lo que hacen los botones de la radio. */
 object Reproductor {
@@ -84,12 +86,28 @@ object Reproductor {
 
     /** Siguiente/anterior radio con señal en la banda que se está viendo. */
     fun saltar(context: Context, player: Player?, paso: Int) {
-        val lista = Repositorio.deBanda(Repositorio.banda.value).filter { it.tieneSenal }
-        if (lista.isEmpty()) return
-        val i = lista.indexOfFirst { it.id == Repositorio.actual.value?.id }
-        val sig = if (i < 0) (if (paso > 0) 0 else lista.lastIndex)
-        else (i + paso + lista.size) % lista.size
-        tocar(context, player, lista[sig])
+        val banda = Repositorio.banda.value
+        val todas = Repositorio.deBanda(banda).filter { it.tieneSenal }
+        if (todas.isEmpty()) return
+        if (banda != Banda.YT) {
+            val i = todas.indexOfFirst { it.id == Repositorio.actual.value?.id }
+            val sig = if (i < 0) (if (paso > 0) 0 else todas.lastIndex)
+            else (i + paso + todas.size) % todas.size
+            tocar(context, player, todas[sig])
+            return
+        }
+        // Canales de YouTube: se saltean los que no están en vivo; si ninguno está, no se hace nada
+        val vivos = VigiaVivos.enVivo.value
+        if (todas.none { it.id in vivos }) return
+        val i = todas.indexOfFirst { it.id == Repositorio.actual.value?.id }
+        var k = if (i < 0) (if (paso > 0) -1 else todas.size) else i
+        repeat(todas.size) {
+            k = ((k + paso) % todas.size + todas.size) % todas.size
+            if (todas[k].id in vivos && k != i) {
+                tocar(context, player, todas[k])
+                return
+            }
+        }
     }
 
     /** Siguiente/anterior favorita. */

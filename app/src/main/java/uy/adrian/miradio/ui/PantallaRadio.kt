@@ -90,6 +90,8 @@ import uy.adrian.miradio.data.Emisora
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Red
 import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.data.VigiaVivos
+import android.os.SystemClock
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -128,6 +130,8 @@ fun PantallaRadio(
     val senal by Repositorio.senal.collectAsState()
     val sonandoAhora by Repositorio.sonandoAhora.collectAsState()
     val reconectando by Repositorio.reconectando.collectAsState()
+    val vivos by VigiaVivos.enVivo.collectAsState()
+    val recienArranco by VigiaVivos.recienArranco.collectAsState()
     val diseno by DisenoStore.estado
     // Acostado o parado: cada posición guarda sus propios lugares y tamaños
     val config = LocalConfiguration.current
@@ -168,7 +172,10 @@ fun PantallaRadio(
 
     // Sintonía: estática mientras se arrastra y un toquecito al pasar por cada radio
     val ultimaPasada = remember { arrayOfNulls<String>(1) }
+    // Cuándo se movió el dial o la perilla por última vez (para no tapar con carteles mientras se sintoniza)
+    val ultimoMovimiento = remember { longArrayOf(0L) }
     val mover: (Float) -> Unit = { v ->
+        ultimoMovimiento[0] = SystemClock.elapsedRealtime()
         if (arrastrando == null) {
             ultimaPasada[0] = radioEn(aguja)?.id
             if (prefs.getBoolean(Prefs.SINTONIA_SONIDO, true)) SonidoSintonia.empezar(context, player)
@@ -185,6 +192,7 @@ fun PantallaRadio(
     }
     // Al soltar el dial, la ventana o la perilla de sintonía: engancha la radio más cercana
     val soltar: (Float) -> Unit = { v ->
+        ultimoMovimiento[0] = SystemClock.elapsedRealtime()
         arrastrando = null
         val destino = masCercana(v, deLaBanda)
         SonidoSintonia.terminar(haciaRadio = destino?.tieneSenal == true)
@@ -195,6 +203,26 @@ fun PantallaRadio(
         Reproductor.saltar(context, player, paso)
     }
     LaunchedEffect(Unit) { if (prefs.getBoolean(Prefs.SINTONIA_SONIDO, true)) SonidoSintonia.preparar(context) }
+
+    // Canales de YouTube: en vivo según el vigía, o porque está sonando bien ahora mismo
+    val sonandoBien = audio.quiereSonar && !audio.cargando && !audio.error && !reconectando
+    fun estaEnVivo(e: Emisora?): Boolean = e != null && (e.id in vivos || (e.id == actual?.id && sonandoBien))
+    val apagadas = if (banda == Banda.YT) deLaBanda.filterNot { estaEnVivo(it) }.map { it.id }.toSet() else emptySet()
+
+    // "Arrancó el vivo de X": solo con el dial quieto (sin arrastrar ni girar en los últimos 2 s); se va a los 10 s
+    var cartelVivo by remember { mutableStateOf<Emisora?>(null) }
+    LaunchedEffect(recienArranco) {
+        val e = recienArranco
+        if (e == null) {
+            cartelVivo = null
+            return@LaunchedEffect
+        }
+        while (arrastrando != null || SystemClock.elapsedRealtime() - ultimoMovimiento[0] < 2_000) delay(250)
+        cartelVivo = e
+        delay(10_000)
+        cartelVivo = null
+        VigiaVivos.visto()
+    }
     DisposableEffect(Unit) { onDispose { SonidoSintonia.cancelarArrastre() } }
 
     val estado = when {
@@ -219,7 +247,9 @@ fun PantallaRadio(
                 emisora = if (arrastrando != null) bajoAguja else actual,
                 banda = banda,
                 posicion = aguja,
-                indiceWeb = if (banda == Banda.WEB) aguja.toInt() + 1 else null,
+                indiceWeb = if (esDeLista(banda)) aguja.toInt() + 1 else null,
+                // Solo en EN VIVO: si el canal que se ve está en vivo ahora
+                vivoYT = if (banda == Banda.YT) estaEnVivo(if (arrastrando != null) bajoAguja else actual?.takeIf { it.banda == Banda.YT }) else null,
                 sonando = if (arrastrando == null && audio.quiereSonar && !audio.error) sonandoAhora?.takeIf { it.isNotBlank() } else null,
                 estado = estado,
                 enVivo = arrastrando == null && audio.quiereSonar && !audio.cargando && !audio.error && !reconectando,
@@ -244,15 +274,19 @@ fun PantallaRadio(
                 ) {
                     when {
                         deLaBanda.isEmpty() -> Text(
-                            if (cargandoLista) "Buscando radios…" else "No hay radios en esta banda",
+                            when {
+                                banda == Banda.YT -> "Agregá canales de YouTube en Emisoras"
+                                cargandoLista -> "Buscando radios…"
+                                else -> "No hay radios en esta banda"
+                            },
                             color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = franja),
                         )
                         diseno.dial == TipoDial.KNOB ->
                             DialVentana(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
-                                diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja)
+                                diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja, apagadas = apagadas)
                         else -> Dial(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
-                            diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja)
+                            diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja, apagadas = apagadas)
                     }
                     FlechaSalto(-1, { saltarCon(-1) }, Modifier.align(Alignment.CenterStart).width(franja).fillMaxHeight())
                     FlechaSalto(1, { saltarCon(1) }, Modifier.align(Alignment.CenterEnd).width(franja).fillMaxHeight())
@@ -325,11 +359,12 @@ fun PantallaRadio(
         } else {
             listOf(
                 Accion(Icons.AutoMirrored.Filled.List, "Emisoras", onClick = onEmisoras),
-                Accion(null, "Banda", texto = if (banda == Banda.WEB) "WEB" else banda.name) {
-                    // Pasa a la siguiente banda que tenga radios
+                Accion(null, "Banda", texto = if (banda == Banda.YT) "EN VIVO" else banda.name) {
+                    // Pasa a la siguiente banda que tenga radios. EN VIVO (YouTube) está siempre: sin canales
+                    // muestra cómo agregarlos.
                     val orden = Banda.entries
                     val siguiente = (1..orden.size).map { orden[(orden.indexOf(banda) + it) % orden.size] }
-                        .firstOrNull { b -> todas.any { it.banda == b } } ?: banda
+                        .firstOrNull { b -> b == Banda.YT || todas.any { it.banda == b } } ?: banda
                     Repositorio.cambiarBanda(siguiente)
                 },
                 Accion(if (esFav) Icons.Filled.Star else Icons.Filled.StarBorder, "Favorita",
@@ -402,6 +437,26 @@ fun PantallaRadio(
                     textAlign = TextAlign.Center, lineHeight = tam(36f))
             }
         }
+
+        // Aviso de un canal guardado que empezó a transmitir: tocarlo lo pone
+        cartelVivo?.let { e ->
+            Box(
+                Modifier.align(Alignment.TopCenter).zIndex(11f).padding(16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Retro.panel)
+                    .border(2.dp, Retro.linea, RoundedCornerShape(14.dp))
+                    .clickable {
+                        Reproductor.tocar(context, player, e)
+                        cartelVivo = null
+                        VigiaVivos.visto()
+                    }
+                    .padding(horizontal = 28.dp, vertical = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Arrancó el vivo de ${e.nombre}", color = Retro.texto, fontSize = tam(26f), fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center, lineHeight = tam(32f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -438,7 +493,11 @@ private fun Riel(acciones: List<Accion>, vertical: Boolean, modifier: Modifier) 
             } else {
                 Box(
                     Modifier.border(1.5.dp, Retro.linea, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                ) { Text(a.texto ?: "", color = Color.White, fontSize = tam(14f), fontWeight = FontWeight.Bold) }
+                ) {
+                    val t = a.texto ?: ""
+                    Text(t, color = Color.White, fontSize = tam(if (t.length > 4) 10f else 14f), fontWeight = FontWeight.Bold,
+                        maxLines = 1, softWrap = false)
+                }
             }
             Text(a.nombre, color = Retro.texto, fontSize = tam(12f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -753,6 +812,8 @@ private fun Visor(
     banda: Banda,
     posicion: Float,
     indiceWeb: Int?,
+    /** Solo en la banda EN VIVO: si el canal está en vivo ahora (null en las otras bandas). */
+    vivoYT: Boolean?,
     sonando: String?,
     estado: String,
     enVivo: Boolean,
@@ -772,7 +833,10 @@ private fun Visor(
         val (fantasma, valor, unidad) = when (banda) {
             Banda.FM -> Triple("888.8", String.format(Locale.US, "%5.1f", posicion), "MHz")
             Banda.AM -> Triple("8888", String.format(Locale.US, "%4d", posicion.toInt()), "kHz")
-            Banda.WEB, Banda.YT -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
+            Banda.WEB -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0), "Nº")
+            // Como WEB (el número de la lista), con "EN VIVO" en lugar de la unidad
+            Banda.YT -> Triple("888", String.format(Locale.US, "%3d", indiceWeb ?: 0),
+                if (vivoYT == false && emisora != null) "Sin vivo ahora" else "EN VIVO")
         }
         val anchoDigitos = if (banda == Banda.WEB) 3.2f else 4.3f
         val alto = maxHeight.value * 0.96f   // un poco de margen: las líneas de texto no miden exacto
@@ -842,7 +906,11 @@ private fun Visor(
                         )
                     }
                     Spacer(Modifier.width(6.dp))
-                    Text(unidad, color = Retro.digito, fontSize = tam(t * 0.22f), modifier = Modifier.padding(bottom = (d * 0.1f).dp))
+                    Text(
+                        unidad, fontSize = tam(t * 0.22f), modifier = Modifier.padding(bottom = (d * 0.1f).dp),
+                        color = when (vivoYT) { null -> Retro.digito; true -> Retro.vivo; false -> Retro.textoSuave },
+                        fontWeight = if (vivoYT == true) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false,
+                    )
                 }
                 // Lo que suena ahora, si la radio lo manda, va en lugar de "frecuencia · ciudad"
                 // (la frecuencia ya está en el número grande): así el número nunca cambia de tamaño
@@ -858,8 +926,11 @@ private fun Visor(
                     )
                 } else {
                     Text(
-                        emisora?.let { listOf(it.etiqueta(), it.ciudad).filter { s -> s.isNotBlank() }.joinToString(" · ") }
-                            ?: " ",
+                        emisora?.let {
+                            // En un canal de YouTube el "En vivo" ya está al lado del número
+                            if (it.banda == Banda.YT) "YouTube"
+                            else listOf(it.etiqueta(), it.ciudad).filter { s -> s.isNotBlank() }.joinToString(" · ")
+                        } ?: " ",
                         color = Retro.texto, fontSize = tam(t * 0.24f), maxLines = 1, lineHeight = tam(t * 0.29f),
                         modifier = Modifier.fillMaxWidth().basicMarquee(),
                         textAlign = TextAlign.Center,
@@ -1025,7 +1096,7 @@ private fun MemoriaBoton(
         if (e == null) {
             Text(numeroMemoria.toString(), fontFamily = Segmentos, fontSize = tam(numero), maxLines = 1,
                 color = Retro.digito.copy(alpha = 0.22f))
-        } else if (e.banda == Banda.WEB) {
+        } else if (esDeLista(e.banda)) {
             Text(e.nombre, color = Retro.digito, fontSize = tam(nombre * 1.4f), fontWeight = FontWeight.Bold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 lineHeight = tam(nombre * 1.6f))

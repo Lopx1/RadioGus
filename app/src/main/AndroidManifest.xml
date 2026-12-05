@@ -54,6 +54,12 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay">
+            <!-- Compartir un enlace desde YouTube u otra app: agrega el canal o la radio (pregunta antes) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <!-- Por tipo: WhatsApp suele mandarlo como octet-stream (también json o texto) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

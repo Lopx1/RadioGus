@@ -5,6 +5,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import uy.adrian.miradio.data.VigiaVivos
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,7 +76,8 @@ fun nombrePais(p: Pais): String =
 private fun tituloBanda(b: Banda) = when (b) {
     Banda.FM -> "FM"
     Banda.AM -> "AM"
-    Banda.WEB, Banda.YT -> "WEB · solo por internet"
+    Banda.WEB -> "WEB · solo por internet"
+    Banda.YT -> "EN VIVO · canales de YouTube"
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -88,11 +93,17 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     val salud by Salud.estado.collectAsState()
     val extra by Repositorio.extra.collectAsState()
     val cargandoExtra by Repositorio.cargandoExtra.collectAsState()
+    val canales by Repositorio.canales.collectAsState()
+    val propias by Repositorio.propias.collectAsState()
+    val vivos by VigiaVivos.enVivo.collectAsState()
 
     // null = la grilla de categorías
     var categoria by remember { mutableStateOf<Categoria?>(null) }
     var busqueda by remember { mutableStateOf("") }
     var elegirPais by remember { mutableStateOf(false) }
+    var agregando by remember { mutableStateOf(false) }
+    // "¿Quitar X?" al mantener apretado un canal o una radio agregada
+    var quitar by remember { mutableStateOf<Emisora?>(null) }
 
     // Todo lo cargado, en el orden del dial (FM, AM, WEB); más favoritas e historial que no estén en la lista
     // Uruguay y Argentina siempre se ven en Emisoras: si el país elegido no las trae, se cargan aparte
@@ -112,11 +123,13 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
         (Repositorio.deBanda(Banda.FM, sumadas) + Repositorio.deBanda(Banda.AM, sumadas) + Repositorio.deBanda(Banda.WEB, sumadas))
             .distinctBy { it.id }
     }
-    val porCategoria = remember(ordenadas, favoritos, historial) {
+    val porCategoria = remember(ordenadas, favoritos, historial, canales, propias) {
         Categoria.entries.associateWith { c ->
             when (c) {
                 Categoria.HISTORIAL -> historial
                 Categoria.FAVORITAS -> favoritos
+                Categoria.EN_VIVO -> canales
+                Categoria.AGREGADAS -> propias
                 Categoria.URUGUAY -> ordenadas.filter { it.pais == "UY" }
                 Categoria.ARGENTINA -> ordenadas.filter { it.pais == "AR" }
                 Categoria.TODAS -> ordenadas
@@ -124,9 +137,9 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
             }
         }
     }
-    val resultados = remember(ordenadas, favoritos, historial, busqueda) {
+    val resultados = remember(ordenadas, favoritos, historial, canales, busqueda) {
         if (busqueda.isBlank()) emptyList()
-        else Buscador.buscar((ordenadas + favoritos + historial).distinctBy { it.id }, busqueda)
+        else Buscador.buscar((ordenadas + canales + favoritos + historial).distinctBy { it.id }, busqueda)
     }
 
     val volver: () -> Unit = {
@@ -137,6 +150,40 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
         }
     }
     BackHandler(enabled = busqueda.isNotEmpty() || categoria != null) { volver() }
+
+    if (agregando) {
+        PantallaAgregar(
+            onVolver = { agregando = false },
+            onAgregado = { e ->
+                // Queda a la vista en su categoría
+                agregando = false
+                busqueda = ""
+                categoria = if (e.banda == Banda.YT) Categoria.EN_VIVO else Categoria.AGREGADAS
+            },
+        )
+        return
+    }
+
+    quitar?.let { e ->
+        AlertDialog(
+            onDismissRequest = { quitar = null },
+            title = { Text("¿Quitar ${e.nombre}?", fontSize = 22.sp, fontWeight = FontWeight.Bold) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (Repositorio.esCanalGuardado(e.id)) Repositorio.quitarCanal(e.id) else Repositorio.quitarPropia(e.id)
+                        quitar = null
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp),
+                ) { Text("Quitar", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Retro.acento) }
+            },
+            dismissButton = {
+                TextButton(onClick = { quitar = null }, modifier = Modifier.heightIn(min = 56.dp)) {
+                    Text("Cancelar", fontSize = 20.sp)
+                }
+            },
+        )
+    }
 
     if (elegirPais) {
         ElegirPais(
@@ -150,14 +197,18 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     }
 
     val fila: @Composable (Emisora, Boolean) -> Unit = { e, siempreSalud ->
+        val esCanal = canales.any { it.id == e.id }
+        val agregada = esCanal || propias.any { it.id == e.id }
         FilaEmisora(
             e = e,
             sonando = e.id == actual?.id,
             favorita = favoritos.any { it.id == e.id },
-            estado = Salud.de(salud, e.id),
-            siempreSalud = siempreSalud,
+            // Canales: verde = en vivo ahora (según el vigía), gris = no
+            estado = if (e.id in vivos) EstadoRadio(true, System.currentTimeMillis()) else Salud.de(salud, e.id),
+            siempreSalud = siempreSalud || esCanal,
             onTocar = { onElegir(e) },
             onFavorita = { Repositorio.alternarFavorita(e) },
+            onMantener = if (agregada) ({ quitar = e }) else null,
         )
     }
 
@@ -204,7 +255,7 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
 
         val cat = categoria
         when {
-            cargando && todas.isEmpty() && (busqueda.isNotBlank() || cat == null || cat !in setOf(Categoria.FAVORITAS, Categoria.HISTORIAL)) ->
+            cargando && todas.isEmpty() && (busqueda.isNotBlank() || cat == null || cat !in setOf(Categoria.FAVORITAS, Categoria.HISTORIAL, Categoria.EN_VIVO, Categoria.AGREGADAS)) ->
                 Box(Modifier.fillMaxWidth().padding(30.dp), Alignment.Center) {
                     CircularProgressIndicator(color = Retro.linea)
                 }
@@ -223,6 +274,7 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                 if (aviso != null && todas.isEmpty()) Vacio(aviso!!, reintentar = true)
                 GrillaCategorias(
                     cantidades = porCategoria.mapValues { it.value.size },
+                    onAgregar = { agregando = true },
                     cargandoCat = buildSet {
                         if ("UY" in cargandoExtra && "UY" in faltan) add(Categoria.URUGUAY)
                         if ("AR" in cargandoExtra && "AR" in faltan) add(Categoria.ARGENTINA)
@@ -242,15 +294,27 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                         when (cat) {
                             Categoria.FAVORITAS -> "Todavía no hay favoritas. Tocá la estrella de una radio para guardarla."
                             Categoria.HISTORIAL -> "Todavía no sonó ninguna radio."
+                            Categoria.EN_VIVO -> "Todavía no hay canales de YouTube. Tocá Agregar en Categorías."
+                            Categoria.AGREGADAS -> "Todavía no agregaste radios. Tocá Agregar en Categorías."
                             Categoria.URUGUAY, Categoria.ARGENTINA ->
                                 if (cargandoExtra.isNotEmpty()) "Cargando radios de ${cat.titulo}…"
                                 else "No se pudo bajar la lista de radios de ${cat.titulo}. ¿Hay internet?"
                             else -> aviso ?: "No hay radios de ${cat.titulo} en la lista."
                         },
-                        reintentar = aviso != null && cat !in setOf(Categoria.FAVORITAS, Categoria.HISTORIAL),
+                        reintentar = aviso != null && cat !in setOf(Categoria.FAVORITAS, Categoria.HISTORIAL, Categoria.EN_VIVO, Categoria.AGREGADAS),
                     )
                     cat == Categoria.HISTORIAL -> LazyColumn(Modifier.weight(1f)) {
                         items(lista, key = { it.id }) { e -> fila(e, false) }
+                    }
+                    cat == Categoria.EN_VIVO || cat == Categoria.AGREGADAS -> Column(Modifier.weight(1f)) {
+                        Text(
+                            "Mantené apretado para quitar.",
+                            color = Retro.textoSuave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                        )
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(lista, key = { it.id }) { e -> fila(e, cat == Categoria.EN_VIVO) }
+                        }
                     }
                     else -> LazyColumn(Modifier.weight(1f)) {
                         Banda.entries.forEach { banda ->
@@ -284,16 +348,40 @@ private fun Vacio(texto: String, reintentar: Boolean = false) {
 
 /** Botones grandes de categoría: acostado entran todos en dos filas. */
 @Composable
-private fun GrillaCategorias(cantidades: Map<Categoria, Int>, cargandoCat: Set<Categoria>, onElegir: (Categoria) -> Unit, modifier: Modifier = Modifier) {
+private fun GrillaCategorias(
+    cantidades: Map<Categoria, Int>,
+    cargandoCat: Set<Categoria>,
+    onElegir: (Categoria) -> Unit,
+    onAgregar: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columnas = (maxWidth / 125.dp).toInt().coerceIn(2, 6)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Categoria.entries.chunked(columnas).forEach { filaCats ->
+            // "Agregar" va justo después de "Agregadas" (null = el botón Agregar)
+            val botones: List<Categoria?> = Categoria.entries.flatMap { if (it == Categoria.AGREGADAS) listOf(it, null) else listOf(it) }
+            botones.chunked(columnas).forEach { filaCats ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     filaCats.forEach { c ->
+                        if (c == null) {
+                            Column(
+                                Modifier.weight(1f).heightIn(min = 72.dp).clip(RoundedCornerShape(6.dp))
+                                    .background(Retro.botonOscuro)
+                                    .border(1.5.dp, Retro.linea, RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onAgregar)
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text("Agregar", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("canal o radio", color = Retro.textoSuave, fontSize = 14.sp, maxLines = 1)
+                            }
+                            return@forEach
+                        }
                         val n = cantidades[c] ?: 0
                         Column(
                             Modifier.weight(1f).heightIn(min = 72.dp).clip(RoundedCornerShape(6.dp))
@@ -306,7 +394,8 @@ private fun GrillaCategorias(cantidades: Map<Categoria, Int>, cargandoCat: Set<C
                         ) {
                             Text(c.titulo, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (c in cargandoCat && n == 0) "Cargando…" else if (n == 1) "1 radio" else "$n radios", color = Retro.textoSuave, fontSize = 14.sp, maxLines = 1)
+                            val cosa = if (c == Categoria.EN_VIVO) (if (n == 1) "canal" else "canales") else (if (n == 1) "radio" else "radios")
+                            Text(if (c in cargandoCat && n == 0) "Cargando…" else "$n $cosa", color = Retro.textoSuave, fontSize = 14.sp, maxLines = 1)
                         }
                     }
                     // Completa la última fila para que los botones no se estiren
@@ -398,6 +487,7 @@ private fun ListaFavoritas(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FilaEmisora(
     e: Emisora,
@@ -409,6 +499,8 @@ private fun FilaEmisora(
     onFavorita: () -> Unit,
     numero: Int? = null,
     levantada: Boolean = false,
+    /** Mantener apretado (canales y radios agregadas: "¿Quitar?"). */
+    onMantener: (() -> Unit)? = null,
 ) {
     val caida = estado?.anda == false
     Row(
@@ -422,7 +514,7 @@ private fun FilaEmisora(
                 },
             )
             .then(if (levantada) Modifier.border(2.dp, Retro.acento) else Modifier)
-            .clickable(onClick = onTocar)
+            .combinedClickable(onClick = onTocar, onLongClick = onMantener)
             .padding(start = if (numero != null) 6.dp else 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -438,8 +530,8 @@ private fun FilaEmisora(
             contentAlignment = Alignment.Center,
         ) {
             val color = if (e.tieneSenal) Retro.digito else Retro.sinSenal
-            if (e.banda == Banda.WEB) {
-                Text("WEB", color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            if (e.banda == Banda.WEB || e.banda == Banda.YT) {
+                Text(if (e.banda == Banda.YT) "EN VIVO" else "WEB", color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             } else {
                 Row(verticalAlignment = Alignment.Bottom) {
                     // Entra "108.9 FM" y "1600 AM" sin partir la unidad
@@ -471,7 +563,7 @@ private fun FilaEmisora(
             val detalle = listOf(
                 e.ciudad,
                 if (!e.tieneSenal) "no transmite por internet" else "",
-                if (caida && e.tieneSenal) "no anda ahora" else "",
+                if (caida && e.tieneSenal) (if (e.banda == Banda.YT) "sin vivo ahora" else "no anda ahora") else "",
             ).filter { it.isNotBlank() }.joinToString(" · ")
             if (detalle.isNotBlank()) Text(detalle, color = Retro.textoSuave, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

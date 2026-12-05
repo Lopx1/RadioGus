@@ -27,8 +27,11 @@ fun rangoDial(banda: Banda, cantidadWeb: Int): ClosedFloatingPointRange<Float> =
     Banda.WEB, Banda.YT -> 0f..maxOf(1, cantidadWeb - 1).toFloat()
 }
 
+/** WEB y YT no tienen frecuencia: el dial es la lista en orden (Nº 1, 2, 3…). */
+fun esDeLista(b: Banda): Boolean = b == Banda.WEB || b == Banda.YT
+
 fun posicionEnDial(e: Emisora, lista: List<Emisora>): Float =
-    if (e.banda == Banda.WEB) lista.indexOfFirst { it.id == e.id }.coerceAtLeast(0).toFloat()
+    if (esDeLista(e.banda)) lista.indexOfFirst { it.id == e.id }.coerceAtLeast(0).toFloat()
     else (e.frecuencia ?: 0.0).toFloat()
 
 /** La radio de [lista] más cerca de [valor] (solo las que se pueden escuchar). */
@@ -50,6 +53,8 @@ fun Dial(
     escalaNumeros: Float = 1f,
     /** Lugar libre a cada costado de la escala (ahí van las flechas ‹ ›). */
     margenLados: Dp = 22.dp,
+    /** Ids que se dibujan apagados (en gris): canales de YouTube que no están en vivo. */
+    apagadas: Set<String> = emptySet(),
 ) {
     val medidor = rememberTextMeasurer()
     val rango = rangoDial(banda, emisoras.size)
@@ -97,7 +102,7 @@ fun Dial(
             .coerceAtLeast(8.dp.toPx())
         val estilo = TextStyle(color = Retro.digito, fontSize = letra.toSp(), fontWeight = FontWeight.Bold)
         val altoNumero = medidor.measure("88", estilo).size.height.toFloat()
-        val numerosAbajo = banda != Banda.WEB
+        val numerosAbajo = !esDeLista(banda)
 
         // Rayitas de largo razonable; todo el conjunto queda centrado en la caja
         val largoMax = 18.dp.toPx()
@@ -166,11 +171,11 @@ fun Dial(
         }
 
         // Puntitos de las radios: celestes si se pueden escuchar
-        if (banda != Banda.WEB || emisoras.size <= 150) {
+        if (!esDeLista(banda) || emisoras.size <= 150) {
             val radio = 2.5.dp.toPx()
             emisoras.forEach { e ->
                 val centro = Offset(x(posicionEnDial(e, emisoras)), yPuntos)
-                if (e.tieneSenal) drawCircle(Retro.linea, radio, centro)
+                if (e.tieneSenal && e.id !in apagadas) drawCircle(Retro.linea, radio, centro)
                 else drawCircle(Retro.sinSenal, radio * 0.8f, centro, style = Stroke(1.2.dp.toPx()))
             }
         }

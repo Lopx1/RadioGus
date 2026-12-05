@@ -111,6 +111,10 @@ object Buscador {
 enum class Categoria(val titulo: String) {
     HISTORIAL("Historial"),
     FAVORITAS("Favoritas"),
+    /** Canales de YouTube guardados (banda EN VIVO). */
+    EN_VIVO("En vivo"),
+    /** Radios propias agregadas por enlace. */
+    AGREGADAS("Agregadas"),
     URUGUAY("Uruguay"),
     ARGENTINA("Argentina"),
     NOTICIAS("Noticias"),

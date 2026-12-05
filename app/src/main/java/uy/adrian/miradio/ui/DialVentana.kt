@@ -54,11 +54,13 @@ fun DialVentana(
     modifier: Modifier = Modifier,
     escalaNumeros: Float = 1f,
     margenLados: Dp = 0.dp,
+    /** Ids que se dibujan apagados (en gris): canales de YouTube que no están en vivo. */
+    apagadas: Set<String> = emptySet(),
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         // Todo el ancho del bloque; de alto hasta la mitad del ancho, así no queda una ventana cuadrada
         val altoVentana = minOf(maxHeight, maxWidth / 2.0f)
-        VentanaEscala(banda, emisoras, valor, onMover, onSoltar, escalaNumeros, margenLados, Modifier.fillMaxWidth().height(altoVentana))
+        VentanaEscala(banda, emisoras, valor, onMover, onSoltar, escalaNumeros, margenLados, apagadas, Modifier.fillMaxWidth().height(altoVentana))
     }
 }
 
@@ -79,6 +81,9 @@ private fun valorDeFraccion(banda: Banda, t: Float, rango: ClosedFloatingPointRa
     return if (banda == Banda.AM) rango.start * exp(f * ln(rango.endInclusive / rango.start))
     else rango.start + f * (rango.endInclusive - rango.start)
 }
+
+/** Rótulo de la fila en el vidrio. */
+private fun nombreFila(b: Banda): String = if (b == Banda.YT) "EN VIVO" else b.name
 
 private data class Marca(val valor: Float, val texto: String?)
 
@@ -112,6 +117,7 @@ private fun VentanaEscala(
     onSoltar: (Float) -> Unit,
     escalaNumeros: Float,
     margenLados: Dp,
+    apagadas: Set<String>,
     modifier: Modifier,
 ) {
     val medidor = rememberTextMeasurer()
@@ -148,7 +154,7 @@ private fun VentanaEscala(
                 }
             },
     ) {
-        dibujarVentana(medidor, banda, emisoras, valor, rango, escalaNumeros, limites, margenLados.toPx())
+        dibujarVentana(medidor, banda, emisoras, valor, rango, escalaNumeros, limites, margenLados.toPx(), apagadas)
     }
 }
 
@@ -161,6 +167,7 @@ private fun DrawScope.dibujarVentana(
     escalaNumeros: Float,
     limites: FloatArray,
     reservaLados: Float,
+    apagadas: Set<String>,
 ) {
     val w = size.width
     val h = size.height
@@ -201,13 +208,13 @@ private fun DrawScope.dibujarVentana(
     val ix1 = minOf(vx0 + vAncho - pad, w - reservaLados).coerceAtLeast(ix0 + 1f)
     val iy0 = vy0 + pad * 0.6f
     val iy1 = vy0 + vAlto - pad * 0.6f
-    val filas = if (banda == Banda.WEB) listOf(Banda.WEB) else listOf(Banda.FM, Banda.AM)
+    val filas = if (esDeLista(banda)) listOf(banda) else listOf(Banda.FM, Banda.AM)
     val altoFila = (iy1 - iy0) / filas.size
 
     // Rótulos chicos pegados a los bordes, para que la escala use casi todo el vidrio
-    val nombres = filas.map { it.name }
-    val unidades = if (banda == Banda.WEB) emptyList() else listOf("MHz", "kHz")
-    val textoMasAncho = if (banda == Banda.WEB) emisoras.size.coerceAtLeast(1).toString() else "108"
+    val nombres = filas.map { nombreFila(it) }
+    val unidades = if (esDeLista(banda)) emptyList() else listOf("MHz", "kHz")
+    val textoMasAncho = if (esDeLista(banda)) emisoras.size.coerceAtLeast(1).toString() else "108"
 
     // Letra: la que entre en el alto de la fila; si los números no caben a lo ancho, se achica
     // (saltear números queda como último recurso, más abajo)
@@ -229,7 +236,7 @@ private fun DrawScope.dibujarVentana(
         val margenInterno = letra * 0.3f
         x0 = ix0 + anchoIzq + mitadNumero + margenInterno
         x1 = (ix1 - anchoDer - mitadNumero - margenInterno).coerceAtLeast(x0 + 1f)
-        if (banda == Banda.WEB) break
+        if (esDeLista(banda)) break
         var factor = 1f
         listOf(escalaFm(), escalaAm()).zip(listOf(Banda.FM, Banda.AM)).forEach { (escala, fila) ->
             val r = rangoDial(fila, 0)
@@ -338,7 +345,7 @@ private fun DrawScope.dibujarVentana(
         }
 
         // Nombre de la banda a la izquierda y unidad a la derecha
-        val nombre = medidor.measure(fila.name, estiloBanda.copy(color = if (activa) Retro.acento else Retro.digito.copy(alpha = 0.28f)))
+        val nombre = medidor.measure(nombreFila(fila), estiloBanda.copy(color = if (activa) Retro.acento else Retro.digito.copy(alpha = 0.28f)))
         val centroFila = (by + yBase) / 2f
         drawText(nombre, topLeft = Offset(ix0, centroFila - nombre.size.height / 2f))
         val unidad = when (fila) {
@@ -352,13 +359,13 @@ private fun DrawScope.dibujarVentana(
         }
 
         // Puntitos de las radios, solo en la fila encendida
-        if (activa && (fila != Banda.WEB || emisoras.size <= 150)) {
+        if (activa && (!esDeLista(fila) || emisoras.size <= 150)) {
             val radio = 1.4.dp.toPx()
             emisoras.forEach { e ->
                 val px = x(posicionEnDial(e, emisoras))
                 if (px < x0 - 1f || px > x1 + 1f) return@forEach
                 val centro = Offset(px, yPuntos)
-                if (e.tieneSenal) drawCircle(Retro.linea, radio, centro)
+                if (e.tieneSenal && e.id !in apagadas) drawCircle(Retro.linea, radio, centro)
                 else drawCircle(Retro.sinSenal, radio, centro, style = Stroke(0.8.dp.toPx()))
             }
         }

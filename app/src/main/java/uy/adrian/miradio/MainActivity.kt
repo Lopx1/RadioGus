@@ -49,6 +49,9 @@ import com.google.common.util.concurrent.ListenableFuture
 import uy.adrian.miradio.audio.Reproductor
 import uy.adrian.miradio.audio.SonidoSintonia
 import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.data.VigiaVivos
+import uy.adrian.miradio.ui.Agregar
+import uy.adrian.miradio.ui.DialogoCompartido
 import uy.adrian.miradio.ui.DialogoUsarArchivo
 import uy.adrian.miradio.ui.EfectosDeAuto
 import uy.adrian.miradio.ui.EstadoAudio
@@ -148,6 +151,11 @@ class MainActivity : ComponentActivity() {
                 EfectosDeAuto(audio.quiereSonar)
                 // "¿Usar el diseño y las favoritas de este archivo?" (WhatsApp o Ajustes)
                 DialogoUsarArchivo()
+                // "¿Agregar el canal X?" (enlace compartido desde YouTube u otra app): al guardar, abre su banda
+                DialogoCompartido { e ->
+                    Repositorio.cambiarBanda(e.banda)
+                    pantalla = "radio"
+                }
                 }
             }
         }
@@ -183,6 +191,11 @@ class MainActivity : ComponentActivity() {
 
     /** Archivo de radio que llegó desde AbrirArchivoActivity: queda esperando el "¿Usar…?". */
     private fun recibirArchivo(i: Intent?) {
+        i?.getStringExtra(AbrirArchivoActivity.EXTRA_ENLACE)?.let { enlace ->
+            i.removeExtra(AbrirArchivoActivity.EXTRA_ENLACE)
+            Agregar.compartido.value = enlace
+            return
+        }
         val texto = i?.getStringExtra(Compartir.EXTRA_TEXTO) ?: return
         i.removeExtra(Compartir.EXTRA_TEXTO)
         Compartir.leer(texto)?.let { Compartir.pendiente.value = it }
@@ -191,6 +204,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         runCatching { Consumo.muestrear(this) }
+        // Canales de YouTube: cuáles están en vivo, solo mientras la app está a la vista
+        VigiaVivos.arrancar(lifecycleScope)
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val f = MediaController.Builder(this, token).buildAsync()
         futuro = f
@@ -207,6 +222,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // Si se va al fondo en medio de un arrastre, la estática se apaga y la radio vuelve a su volumen
         SonidoSintonia.callar()
+        VigiaVivos.detener()
         runCatching { Consumo.muestrear(this) }
         controller?.removeListener(escucha)
         controller = null
