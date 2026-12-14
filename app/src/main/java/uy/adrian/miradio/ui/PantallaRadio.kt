@@ -210,6 +210,27 @@ fun PantallaRadio(
             cartel = null
         }
     }
+    // Control remoto: qué perilla o dial está "agarrado" con OK (‹ › hacen lo suyo; si no, solo mueven el foco).
+    // Se suelta solo a los 6 s sin tocar nada (agarreVez reinicia el plazo), con Atrás, al editar o al perder el foco.
+    var agarrado by remember { mutableStateOf<Bloque?>(null) }
+    var agarreVez by remember { mutableStateOf(0) }
+    LaunchedEffect(agarrado, agarreVez) {
+        if (agarrado != null) {
+            delay(6_000)
+            agarrado = null
+        }
+    }
+    LaunchedEffect(editando) { if (editando) agarrado = null }
+    BackHandler(enabled = agarrado != null && !editando) { agarrado = null }
+    // Aviso de arriba (4 s): dos OK cortos seguidos en una perilla o el dial
+    var avisoPausa by remember { mutableStateOf(false) }
+    var avisoPausaVez by remember { mutableStateOf(0) }
+    LaunchedEffect(avisoPausaVez) {
+        if (avisoPausa) {
+            delay(4_000)
+            avisoPausa = false
+        }
+    }
     // Recorrido con el control remoto (qué bloque, qué paso) y si es un aparato sin pantalla táctil
     val estadoEdicion = remember { EstadoEdicion() }
     val tv = remember { ControlRemoto.sinTactil(context) }
@@ -405,6 +426,19 @@ fun PantallaRadio(
         else -> aviso ?: "En pausa"
     }
 
+    // Agarrar con OK: lo mismo para el dial y las dos perillas
+    @Composable
+    fun Modifier.agarreBloque(b: Bloque, izquierda: () -> Boolean, derecha: () -> Boolean): Modifier = agarreTv(
+        agarrada = agarrado == b,
+        onAgarrar = { agarrado = b; agarreVez++ },
+        onSoltar = { if (agarrado == b) agarrado = null },
+        onIzquierda = izquierda,
+        onDerecha = derecha,
+        onOkLargo = { Reproductor.playPausa(context, player) },
+        onDosOk = { avisoPausa = true; avisoPausaVez++ },
+        onTecla = { agarreVez++ },
+    )
+
     @Composable
     fun contenido(b: Bloque) {
         when (b) {
@@ -439,14 +473,11 @@ fun PantallaRadio(
                 val franja = minOf(48.dp, maxWidth * 0.2f)
                 Box(
                     Modifier.fillMaxSize()
-                        // Control remoto: ‹ › cambian de radio y OK pone pausa o play (arriba/abajo pasan a otro bloque)
+                        // Control remoto: OK agarra (‹ › cambian de radio, OK suelta) y OK mantenido pone pausa o play.
+                        // Sin agarrar, las flechas solo mueven el foco a otro bloque
                         .focusRequester(focoDial)
                         .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
-                        .teclasTv(
-                            onIzquierda = { saltarCon(-1); true },
-                            onDerecha = { saltarCon(1); true },
-                            onOk = { Reproductor.playPausa(context, player); true },
-                        )
+                        .agarreBloque(Bloque.DIAL, izquierda = { saltarCon(-1); true }, derecha = { saltarCon(1); true })
                         // Canal de YouTube: la flecha hacia el video (arriba o abajo, según dónde esté el dial) pasa al
                         // video y la contraria vuelve al dial (si no, el foco sigue de largo)
                         .onKeyEvent { ev ->
@@ -455,10 +486,12 @@ fun PantallaRadio(
                             val haciaDial = if (videoArriba) Key.DirectionDown else Key.DirectionUp
                             when {
                                 ev.key == haciaVideo && paginaDial.currentPage == 0 -> {
+                                    agarrado = null
                                     alcancePager.launch { paginaDial.animateScrollToPage(1) }
                                     true
                                 }
                                 ev.key == haciaDial && paginaDial.currentPage == 1 -> {
+                                    agarrado = null
                                     alcancePager.launch { paginaDial.animateScrollToPage(0) }
                                     true
                                 }
@@ -497,41 +530,44 @@ fun PantallaRadio(
                     } else contenidoDial()
                     FlechaSalto(-1, { saltarCon(-1) }, Modifier.align(Alignment.CenterStart).width(franja).fillMaxHeight())
                     FlechaSalto(1, { saltarCon(1) }, Modifier.align(Alignment.CenterEnd).width(franja).fillMaxHeight())
+                    if (agarrado == Bloque.DIAL) EtiquetaAgarre("‹ › sintonizar · OK soltar", Modifier.align(Alignment.BottomCenter))
                 }
             }
-            Bloque.BOTONES -> PerillaVolumen(
-                player, audio.quiereSonar, audio.error,
-                Modifier.fillMaxSize()
-                    // Control remoto: ‹ › bajan y suben el volumen, OK pone pausa o play
-                    .focusRequester(focoVolumen)
-                    .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
-                    .teclasTv(
-                        onIzquierda = { Reproductor.volumen(context, subir = false); true },
-                        onDerecha = { Reproductor.volumen(context, subir = true); true },
-                        onOk = { Reproductor.playPausa(context, player); true },
-                    )
-                    .focusable(enabled = !editando)
-                    .clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
-                escala = diseno.letra(Letra.BOTONES_ICONOS, acostado),
-                tipo = diseno.perilla,
-            )
+            Bloque.BOTONES -> Box(Modifier.fillMaxSize()) {
+                PerillaVolumen(
+                    player, audio.quiereSonar, audio.error,
+                    Modifier.fillMaxSize()
+                        // Control remoto: OK agarra (‹ › bajan y suben el volumen, OK suelta); OK mantenido pone pausa o play
+                        .focusRequester(focoVolumen)
+                        .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
+                        .agarreBloque(
+                            Bloque.BOTONES,
+                            izquierda = { Reproductor.volumen(context, subir = false); true },
+                            derecha = { Reproductor.volumen(context, subir = true); true },
+                        )
+                        .focusable(enabled = !editando)
+                        .clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
+                    escala = diseno.letra(Letra.BOTONES_ICONOS, acostado),
+                    tipo = diseno.perilla,
+                )
+                if (agarrado == Bloque.BOTONES) EtiquetaAgarre("‹ › volumen · OK soltar", Modifier.align(Alignment.BottomCenter))
+            }
             // Solo existe en las cajas del modo Perilla; gira por el mismo camino que el dial (estática, vibración)
-            Bloque.SINTONIA -> PerillaSintonia(
-                banda, deLaBanda, aguja, mover, soltar,
-                Modifier.fillMaxSize()
-                    // Control remoto: igual que el dial
-                    .focusRequester(focoSintonia)
-                    .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
-                    .teclasTv(
-                        onIzquierda = { saltarCon(-1); true },
-                        onDerecha = { saltarCon(1); true },
-                        onOk = { Reproductor.playPausa(context, player); true },
-                    )
-                    .focusable(enabled = !editando)
-                    .clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
-                escala = diseno.letra(Letra.SINTONIA_PERILLA, acostado),
-                tipo = diseno.perilla,
-            )
+            Bloque.SINTONIA -> Box(Modifier.fillMaxSize()) {
+                PerillaSintonia(
+                    banda, deLaBanda, aguja, mover, soltar,
+                    Modifier.fillMaxSize()
+                        // Control remoto: igual que el dial
+                        .focusRequester(focoSintonia)
+                        .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
+                        .agarreBloque(Bloque.SINTONIA, izquierda = { saltarCon(-1); true }, derecha = { saltarCon(1); true })
+                        .focusable(enabled = !editando)
+                        .clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
+                    escala = diseno.letra(Letra.SINTONIA_PERILLA, acostado),
+                    tipo = diseno.perilla,
+                )
+                if (agarrado == Bloque.SINTONIA) EtiquetaAgarre("‹ › sintonizar · OK soltar", Modifier.align(Alignment.BottomCenter))
+            }
             Bloque.MEMORIAS -> Memorias(
                 favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO, acostado), diseno.letra(Letra.MEMORIAS_NOMBRE, acostado),
                 focoPrimera = focoMemorias,
@@ -728,6 +764,21 @@ fun PantallaRadio(
             }
         }
 
+        // Aviso de pausa: dos OK cortos seguidos en una perilla o el dial
+        if (avisoPausa) {
+            Box(
+                Modifier.align(Alignment.TopCenter).zIndex(11.5f).padding(16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Retro.panel)
+                    .border(2.dp, Retro.linea, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 28.dp, vertical = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Mantené OK para pausar", color = Retro.texto, fontSize = tam(26f), fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center, lineHeight = tam(32f))
+            }
+        }
+
         // Aviso de un canal guardado que empezó a transmitir: tocarlo lo pone
         cartelVivo?.let { e ->
             Box(
@@ -748,6 +799,18 @@ fun PantallaRadio(
             }
         }
     }
+}
+
+/** Cartelito pegado al borde de abajo de un bloque agarrado con OK: qué hacen las flechas y cómo soltarlo. */
+@Composable
+private fun EtiquetaAgarre(texto: String, modifier: Modifier = Modifier) {
+    Text(
+        texto, color = Retro.texto, fontSize = tam(14f), fontWeight = FontWeight.Bold,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+        modifier = modifier.padding(bottom = 8.dp, start = 10.dp, end = 10.dp)
+            .clip(RoundedCornerShape(8.dp)).background(Retro.panel.copy(alpha = 0.92f))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    )
 }
 
 /**
@@ -1021,7 +1084,7 @@ private enum class Esquina(val alineacion: Alignment, val izquierda: Boolean, va
 
 /** Latido suave (0,45 a 1) mientras [activo]; si no, queda en 1 sin gastar cuadros. */
 @Composable
-private fun pulsoEdicion(activo: Boolean): State<Float> {
+internal fun pulsoEdicion(activo: Boolean): State<Float> {
     if (!activo) return remember { mutableStateOf(1f) }
     val t = rememberInfiniteTransition(label = "pulsoEdicion")
     return t.animateFloat(0.45f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "pulso")
