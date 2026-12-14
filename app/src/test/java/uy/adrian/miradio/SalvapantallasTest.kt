@@ -5,7 +5,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import uy.adrian.miradio.data.estiloSalvapantallas
 import uy.adrian.miradio.data.modoSalvapantallas
-import uy.adrian.miradio.ui.ordenBloques
+import uy.adrian.miradio.ui.anchoSegmentos
+import uy.adrian.miradio.ui.anchoSegmentosMaximo
+import uy.adrian.miradio.ui.puntoDeFuga
+import uy.adrian.miradio.ui.curva
+import uy.adrian.miradio.ui.xDeMuestra
 import uy.adrian.miradio.ui.numeroDeReacomodo
 import uy.adrian.miradio.ui.posicionLissajous
 import uy.adrian.miradio.ui.reboteDvd
@@ -121,10 +125,41 @@ class SalvapantallasTest {
     }
 
     @Test
-    fun ordenDeBloquesCambiaYSiempreTraeTodo() {
-        val ordenes = (0..3).map { ordenBloques(it) }
-        assertEquals(4, ordenes.toSet().size)
-        ordenes.forEach { assertEquals(setOf('H', 'C', 'N'), it.toSet()) }
-        assertEquals(ordenBloques(0), ordenBloques(4))
+    fun horaEnSegmentosConElUnoAngosto() {
+        // "11:08" ya no deja el hueco del 1 de DSEG7: ocupa menos que "00:00" y nunca más
+        assertTrue(anchoSegmentos("11:08") < anchoSegmentos("00:08"))
+        assertEquals(anchoSegmentosMaximo("00:00"), anchoSegmentos("00:00"), 1e-6f)
+        listOf("11:11", "12:34", "20:00", "09:59").forEach { assertTrue(anchoSegmentos(it) <= anchoSegmentosMaximo("00:00") + 1e-6f) }
+        assertEquals(anchoSegmentos("10"), anchoSegmentos("01"), 1e-6f)
+    }
+
+    @Test
+    fun puntoDeFugaPaseaSinSalirse() {
+        var minX = 1f; var maxX = 0f
+        var t = 0.0
+        while (t < 600.0) {
+            val p = puntoDeFuga(t, 0.17f)
+            assertTrue(p.x in 0.3f..0.7f && p.y in 0.3f..0.7f)
+            minX = minOf(minX, p.x); maxX = maxOf(maxX, p.x)
+            t += 0.5
+        }
+        // Se mueve de verdad (el centro blanco no queda quieto)
+        assertTrue(maxX - minX > 0.2f)
+    }
+
+    @Test
+    fun ondasGravesALaIzquierdaYAgudosALaDerecha() {
+        val ys = FloatArray(17 * 8 + 1)
+        val graves = FloatArray(16).also { it[1] = 0.3f }
+        curva(graves, 500f, 1000f, 400f, ys)
+        val arriba = ys.indices.minByOrNull { ys[it] }!!
+        // Sube (y menor) y del lado izquierdo; las puntas quedan en el medio
+        assertTrue(ys[arriba] < 400f && xDeMuestra(arriba, ys.size - 1, 17) < 0.25f)
+        assertEquals(500f, ys[0], 0.01f)
+        assertEquals(500f, ys[ys.size - 1], 0.01f)
+        val agudos = FloatArray(16).also { it[14] = -0.3f }
+        curva(agudos, 500f, 1000f, 400f, ys)
+        val abajo = ys.indices.maxByOrNull { ys[it] }!!
+        assertTrue(ys[abajo] > 600f && xDeMuestra(abajo, ys.size - 1, 17) > 0.75f)
     }
 }

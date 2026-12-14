@@ -64,8 +64,6 @@ object Prefs {
 
     /** Radio flotante: recuadro con la hora y lo que suena sobre otras apps, como Waze o Maps (de entrada, sí). */
     const val FLOTANTE = "flotante"
-    /** Barras de la radio clásica en el salvapantallas: "barras" (LED) o "linea". */
-    const val ESTILO_GRANDE = "estilo_grande"
     /** Vieja: cuándo aparece la pantalla grande ("siempre", "tele" o "nunca"). Solo se lee para migrar a [SALVAPANTALLAS]. */
     const val PANTALLA_GRANDE = "pantalla_grande"
     /** Salvapantallas: "no", "si" (corrimiento chico) o "movimiento" (de entrada; recorre toda la pantalla). */

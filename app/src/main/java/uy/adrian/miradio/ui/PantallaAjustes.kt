@@ -125,7 +125,6 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     var modoVoz by remember { mutableStateOf(prefs.getBoolean(Prefs.MODO_VOZ, false)) }
     // Radio flotante: prendida en Ajustes y permiso "Mostrar sobre otras apps" (se vuelve a leer al volver a la app)
     var flotante by remember { mutableStateOf(prefs.getBoolean(Prefs.FLOTANTE, true)) }
-    var estiloGrande by remember { mutableStateOf(prefs.getString(Prefs.ESTILO_GRANDE, "barras") ?: "barras") }
     var salvapantallas by remember { mutableStateOf(Prefs.leerSalvapantallas(prefs)) }
     var salvaEstilo by remember { mutableStateOf(estiloSalvapantallas(prefs.getString(Prefs.SALVA_ESTILO, "clasica"))) }
     var pantallaGrandeSeg by remember { mutableIntStateOf(prefs.getInt(Prefs.PANTALLA_GRANDE_SEG, 20)) }
@@ -332,22 +331,15 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             }
                         }
                     }
-                    if (salvaEstilo == "clasica") {
-                        Spacer(Modifier.height(10.dp))
-                        Text("Barras de la radio clásica", color = Retro.texto, fontSize = 16.sp)
-                        FlowRow(
-                            Modifier.padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf("barras" to "Barras", "linea" to "Línea").forEach { (clave, titulo) ->
-                                OpcionRetro(titulo, elegida = estiloGrande == clave) {
-                                    estiloGrande = clave
-                                    prefs.edit().putString(Prefs.ESTILO_GRANDE, clave).apply()
-                                }
-                            }
-                        }
-                        NotaChica("Usa los colores del visor.")
-                    }
+                    NotaChica(
+                        when (salvaEstilo) {
+                            "tunel" -> "Túnel: un viaje de luces y colores que salta con la música."
+                            "ondas" -> "Ondas: una cinta de hilos de colores que se mueve con la música."
+                            "reloj" -> "Reloj grande: la hora bien grande, con la fecha, el clima y la radio."
+                            "noche" -> "Noche: el reloj en rojo oscuro y con poca luz, para el dormitorio."
+                            else -> "Radio clásica: la radio que suena, la hora, el clima y las barras, con los colores del visor."
+                        },
+                    )
                     Spacer(Modifier.height(10.dp))
                     Text("Clima en el salvapantallas", color = Retro.texto, fontSize = 16.sp)
                     FlowRow(

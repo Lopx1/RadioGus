@@ -14,6 +14,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import uy.adrian.miradio.ui.PantallaGrande
 import uy.adrian.miradio.ui.PantallaGrandePedido
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -142,9 +145,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 BackHandler(enabled = pantalla != "radio") { pantalla = "radio" }
+                // Con el salvapantallas ya entero encima, la radio de abajo no se dibuja (en la tele la placa
+                // de video no da para dibujar las dos pantallas en cada cuadro)
+                var radioTapada by remember { mutableStateOf(false) }
                 Box(Modifier.fillMaxSize()) {
                 // Android 15 dibuja detrás de las barras: dejamos el espacio
-                Box(Modifier.fillMaxSize().background(Retro.barra).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (radioTapada) 0f else 1f }.background(Retro.barra).safeDrawingPadding()) {
                 when (pantalla) {
                     "emisoras" -> PantallaEmisoras(
                         onVolver = { pantalla = "radio" },
@@ -210,6 +216,9 @@ class MainActivity : ComponentActivity() {
                     if (!grande) soltandoTrasPedido = false
                 }
                 AnimatedVisibility(grande, enter = fadeIn(tween(400)), exit = fadeOut(tween(400))) {
+                    val entera = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
+                    SideEffect { radioTapada = entera }
+                    DisposableEffect(Unit) { onDispose { radioTapada = false } }
                     PantallaGrande(Modifier.fillMaxSize())
                 }
                 // Pantalla prendida y modo noche (según Ajustes); la capa no toma toques

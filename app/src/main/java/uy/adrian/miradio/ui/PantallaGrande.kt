@@ -90,8 +90,8 @@ import java.util.Locale
 
 /**
  * Salvapantallas (antes "pantalla grande"): mientras suena y nadie toca nada, muestra uno de estos estilos:
- * radio clásica (logo, frecuencia enorme, nombre, lo que suena, hora, clima, velocidad y barras o línea que
- * se mueven con el sonido), túnel, ondas, reloj grande o noche. Se mira de lejos y de reojo. La saca el
+ * radio clásica (logo, frecuencia enorme, nombre, lo que suena, hora, clima, velocidad y barras que se
+ * mueven con el sonido), túnel, ondas, reloj grande o noche. Se mira de lejos y de reojo. La saca el
  * primer toque o la primera tecla (lo maneja MainActivity). Con el diseño de pantalla apaisada o parada.
  *
  * Modo "si": todo se corre unos dp cada minuto. Modo "movimiento" (anti quemado): todo recorre la pantalla
@@ -141,21 +141,21 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
     // La radio guardada de antes puede no traer el logo: se busca en la lista cargada
     val lista by Repositorio.emisoras.collectAsState()
     val logo = emisora?.avatar ?: emisora?.let { e -> lista.firstOrNull { it.id == e.id }?.avatar }
-    val estilo = remember { prefs.getString(Prefs.ESTILO_GRANDE, "barras") ?: "barras" }
     val hora by produceState(horaAhora()) {
         while (true) {
             delay(5_000)
             value = horaAhora()
         }
     }
+    val fecha = remember(hora) { fechaAhora() }
     val c = Contenido(
         emisora = emisora,
         titulo = sonandoAhora?.takeIf { it.isNotBlank() },
         logo = imagenDeUrl(logo),
         hora = hora,
+        fecha = fecha,
         clima = if (mostrarClima) clima else null,
         kmh = kmh,
-        estilo = estilo,
     )
 
     // Modo "si", para cuidar la pantalla: todo se corre unos dp cada minuto, con una animación lenta
@@ -217,7 +217,7 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
                 when (estiloSalva) {
                     "reloj" -> SalvaReloj(c, noche = false, movimiento = movimiento, variante = variante, tiempo = tiempo)
                     "noche" -> SalvaReloj(c, noche = true, movimiento = movimiento, variante = variante, tiempo = tiempo)
-                    "ondas" -> SalvaOndas(c, movimiento, variante, tiempo)
+                    "ondas" -> SalvaOndas(c, movimiento, tiempo)
                     "tunel" -> SalvaTunel(c, movimiento, variante, tiempo)
                     else -> Clasica(c, movimiento, variante, tiempo)
                 }
@@ -234,11 +234,11 @@ internal class Contenido(
     val titulo: String?,
     val logo: ImageBitmap?,
     val hora: String,
+    /** "Lunes 14 de diciembre" (la usa el reloj grande). */
+    val fecha: String,
     val clima: DatosClima?,
     /** Velocidad en km/h solo si es de 5 para arriba y hay permiso; si no, null (no se muestra nada). */
     val kmh: Int?,
-    /** Barras de la radio clásica: "barras" (LED) o "linea". */
-    val estilo: String,
 )
 
 /**
@@ -283,7 +283,7 @@ private fun BoxWithConstraintsScope.ClasicaEn(c: Contenido, movimiento: Boolean,
 private fun Apaisada(c: Contenido, k: Float, espejo: Boolean, arriba: Boolean, sinApagados: Boolean) {
     Column(Modifier.fillMaxSize()) {
         if (arriba) {
-            VisorEspectro(c, Modifier.fillMaxWidth().height((120f * k).dp), sinApagados)
+            VisorEspectro(Modifier.fillMaxWidth().height((120f * k).dp), sinApagados)
             Spacer(Modifier.height((16f * k).dp))
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -307,10 +307,7 @@ private fun Apaisada(c: Contenido, k: Float, espejo: Boolean, arriba: Boolean, s
                     horizontalAlignment = borde, verticalArrangement = Arrangement.Center,
                 ) {
                     val conVelocidad = c.kmh != null
-                    TextoQueEntra(
-                        c.hora, (if (conVelocidad) 56f else 72f) * k, 24f, Retro.texto, Modifier.fillMaxWidth(),
-                        fontFamily = Segmentos, alineacion = bordeTexto,
-                    )
+                    HoraQueEntra(c.hora, (if (conVelocidad) 56f else 72f) * k, Retro.texto, if (espejo) Alignment.CenterStart else Alignment.CenterEnd)
                     if (c.kmh != null) {
                         Spacer(Modifier.height((6f * k).dp))
                         BloqueVelocidad(c.kmh, 96f * k, k, enFila = false, alineacion = bordeTexto)
@@ -346,7 +343,7 @@ private fun Apaisada(c: Contenido, k: Float, espejo: Boolean, arriba: Boolean, s
         }
         if (!arriba) {
             Spacer(Modifier.height((16f * k).dp))
-            VisorEspectro(c, Modifier.fillMaxWidth().height((120f * k).dp), sinApagados)
+            VisorEspectro(Modifier.fillMaxWidth().height((120f * k).dp), sinApagados)
         }
     }
 }
@@ -360,10 +357,7 @@ private fun Parada(c: Contenido, k: Float, espejo: Boolean, arriba: Boolean, sin
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val hora: @Composable () -> Unit = {
                 Box(Modifier.weight(1f), contentAlignment = if (espejo) Alignment.CenterEnd else Alignment.CenterStart) {
-                    TextoQueEntra(
-                        c.hora, 56f * k, 24f, Retro.texto, Modifier, fontFamily = Segmentos,
-                        alineacion = if (espejo) TextAlign.End else TextAlign.Start,
-                    )
+                    HoraQueEntra(c.hora, 56f * k, Retro.texto, if (espejo) Alignment.CenterEnd else Alignment.CenterStart)
                 }
             }
             val lado: @Composable () -> Unit = {
@@ -387,7 +381,7 @@ private fun Parada(c: Contenido, k: Float, espejo: Boolean, arriba: Boolean, sin
     }
     Column(Modifier.fillMaxSize()) {
         if (arriba) {
-            VisorEspectro(c, Modifier.fillMaxWidth().height((90f * k).dp), sinApagados)
+            VisorEspectro(Modifier.fillMaxWidth().height((90f * k).dp), sinApagados)
             Spacer(Modifier.height((8f * k).dp))
         } else cabecera()
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -406,7 +400,7 @@ private fun Parada(c: Contenido, k: Float, espejo: Boolean, arriba: Boolean, sin
             cabecera()
         } else {
             Spacer(Modifier.height((8f * k).dp))
-            VisorEspectro(c, Modifier.fillMaxWidth().height((90f * k).dp), sinApagados)
+            VisorEspectro(Modifier.fillMaxWidth().height((90f * k).dp), sinApagados)
         }
     }
 }
@@ -554,11 +548,10 @@ private fun ClimaLinea(clima: DatosClima, k: Float) {
     }
 }
 
-/** Las barras o la línea del espectro, según el estilo elegido en Ajustes. */
+/** Las barras del espectro (en movimiento, sin los LED apagados de fondo). */
 @Composable
-private fun VisorEspectro(c: Contenido, modifier: Modifier, sinApagados: Boolean) {
-    val niveles = rememberNiveles()
-    if (c.estilo == "linea") Linea(niveles, modifier) else Barras(niveles, modifier, sinApagados)
+private fun VisorEspectro(modifier: Modifier, sinApagados: Boolean) {
+    Barras(rememberNiveles(), modifier, sinApagados)
 }
 
 /** sp que no crece con el tamaño de letra del sistema: acá el tamaño ya sale de la pantalla. */
@@ -687,58 +680,6 @@ private fun Barras(v: Niveles, modifier: Modifier, sinApagados: Boolean = false)
     }
 }
 
-/**
- * Línea que se mueve: una curva suave que pasa por el nivel de cada zona (graves a la izquierda,
- * agudos a la derecha), con brillo y el área de abajo apenas pintada.
- */
-@Composable
-private fun Linea(v: Niveles, modifier: Modifier) {
-    val n = Espectro.BARRAS
-    val color = Retro.digito
-    Canvas(modifier) {
-        if (v.cuadro < 0L) return@Canvas
-        val margen = size.height * 0.06f
-        val util = size.height - 2 * margen
-        // Puntos: uno por zona, más los extremos pegados abajo
-        val xs = FloatArray(n + 2)
-        val ys = FloatArray(n + 2)
-        xs[0] = 0f; ys[0] = size.height - margen
-        for (i in 0 until n) {
-            xs[i + 1] = size.width * (i + 0.5f) / n
-            ys[i + 1] = size.height - margen - v.alto[i] * util
-        }
-        xs[n + 1] = size.width; ys[n + 1] = size.height - margen
-        val curva = Path().apply {
-            moveTo(xs[0], ys[0])
-            for (k in 0 until n + 1) {
-                // Curva por puntos medios: pasa suave sin pasarse de los picos
-                val mx = (xs[k] + xs[k + 1]) / 2f
-                val my = (ys[k] + ys[k + 1]) / 2f
-                quadraticBezierTo(xs[k], ys[k], mx, my)
-            }
-            lineTo(xs[n + 1], ys[n + 1])
-        }
-        val area = Path().apply {
-            addPath(curva)
-            lineTo(size.width, size.height)
-            lineTo(0f, size.height)
-            close()
-        }
-        drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.30f), Color.Transparent)))
-        // Brillo: la misma línea más gruesa y transparente abajo
-        drawPath(curva, color.copy(alpha = 0.18f), style = Stroke(width = 18f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(curva, color.copy(alpha = 0.35f), style = Stroke(width = 9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(curva, color, style = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        // Picos: puntitos blancos que caen despacio
-        for (i in 0 until n) {
-            if (v.pico[i] > 0.02f) {
-                drawCircle(Color.White.copy(alpha = 0.8f), radius = 5f,
-                    center = Offset(xs[i + 1], size.height - margen - v.pico[i] * util))
-            }
-        }
-    }
-}
-
 /** Baja la imagen de la radio (chica, una vez por URL). null mientras baja o si no hay. */
 @Composable
 private fun imagenDeUrl(url: String?): ImageBitmap? {
@@ -763,6 +704,9 @@ private fun imagenDeUrl(url: String?): ImageBitmap? {
 }
 
 private fun horaAhora(): String = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+
+private fun fechaAhora(): String =
+    SimpleDateFormat("EEEE d 'de' MMMM", Locale("es", "UY")).format(Date()).replaceFirstChar { it.uppercase() }
 
 /** Pedido de abrir la pantalla grande ya (mantener apretado el visor). MainActivity mira [pedidos]. */
 object PantallaGrandePedido {
