@@ -15,6 +15,9 @@ import uy.adrian.miradio.ui.MIN_H
 import uy.adrian.miradio.ui.MIN_W
 import uy.adrian.miradio.ui.TipoDial
 import uy.adrian.miradio.ui.acomodar
+import uy.adrian.miradio.ui.estirarHacia
+import uy.adrian.miradio.ui.estiraPorArriba
+import uy.adrian.miradio.ui.estiraPorIzquierda
 import uy.adrian.miradio.ui.imantarEstirar
 import uy.adrian.miradio.ui.imantarMover
 import uy.adrian.miradio.ui.normalizar
@@ -257,5 +260,76 @@ class AcomodoTest {
         // El borde que no se mueve no se pega
         val r2 = imantarEstirar(Caja(0.51f, 0.4f, 0.2f, 0.2f), izquierda = false, arriba = false, otras = listOf(otra))
         assertEquals(0.51f, r2.caja.x, tol)
+    }
+
+    @Test
+    fun estirarHaciaLaFlechaDesdeArribaYLaIzquierda() {
+        val c = Caja(0.1f, 0.1f, 0.3f, 0.2f)
+        val a = estirarHacia(c, 0.04f, 0.04f, porIzquierda = false, porArriba = false)
+        assertEquals(0.1f, a.x, tol); assertEquals(0.1f, a.y, tol)
+        assertEquals(0.34f, a.w, tol); assertEquals(0.24f, a.h, tol)
+        val b = estirarHacia(c, -0.04f, -0.04f, porIzquierda = false, porArriba = false)
+        assertEquals(0.26f, b.w, tol); assertEquals(0.16f, b.h, tol)
+    }
+
+    @Test
+    fun estirarHaciaLaFlechaDesdeAbajoYLaDerecha() {
+        val c = Caja(0.6f, 0.6f, 0.3f, 0.3f)
+        // Flecha arriba / izquierda: agranda y el borde de abajo / derecha queda fijo
+        val a = estirarHacia(c, -0.04f, -0.04f, porIzquierda = true, porArriba = true)
+        assertEquals(0.56f, a.x, tol); assertEquals(0.34f, a.w, tol)
+        assertEquals(0.56f, a.y, tol); assertEquals(0.34f, a.h, tol)
+        assertEquals(0.9f, a.x + a.w, tol); assertEquals(0.9f, a.y + a.h, tol)
+        // Flecha abajo / derecha: achica desde el borde de arriba / izquierdo
+        val b = estirarHacia(c, 0.04f, 0.04f, porIzquierda = true, porArriba = true)
+        assertEquals(0.64f, b.x, tol); assertEquals(0.26f, b.w, tol)
+        assertEquals(0.64f, b.y, tol); assertEquals(0.26f, b.h, tol)
+        assertEquals(0.9f, b.x + b.w, tol); assertEquals(0.9f, b.y + b.h, tol)
+    }
+
+    @Test
+    fun losLadosSeDecidenPorLaMitadDelCentro() {
+        assertFalse(estiraPorIzquierda(Caja(0.1f, 0f, 0.3f, 0.2f)))
+        assertTrue(estiraPorIzquierda(Caja(0.6f, 0f, 0.3f, 0.2f)))
+        assertFalse(estiraPorArriba(Caja(0f, 0.1f, 0.3f, 0.2f)))
+        assertTrue(estiraPorArriba(Caja(0f, 0.6f, 0.3f, 0.2f)))
+    }
+
+    @Test
+    fun estirarHaciaNoCambiaDeLadoAlCruzarElCentro() {
+        // Con los lados fijos, un bloque que crece desde la izquierda sigue creciendo aunque su centro pase de 0.5
+        var c = Caja(0f, 0f, 0.3f, 0.3f)
+        repeat(10) { c = estirarHacia(c, 0.04f, 0.04f, porIzquierda = false, porArriba = false) }
+        assertEquals(0f, c.x, tol); assertEquals(0f, c.y, tol)
+        assertEquals(0.7f, c.w, tol); assertEquals(0.7f, c.h, tol)
+    }
+
+    @Test
+    fun estirarHaciaRespetaMinimosYLimites() {
+        // Abajo a la derecha: agranda hacia arriba y a la izquierda hasta el área
+        var c = Caja(0.6f, 0.6f, 0.4f, 0.4f)
+        repeat(30) { c = estirarHacia(c, -0.04f, -0.04f, porIzquierda = true, porArriba = true) }
+        assertEquals(0f, c.x, tol); assertEquals(0f, c.y, tol)
+        assertEquals(1f, c.w, tol); assertEquals(1f, c.h, tol)
+        // Achicando no baja del mínimo y el borde fijo queda
+        var d = Caja(0.6f, 0.6f, 0.4f, 0.4f)
+        repeat(30) { d = estirarHacia(d, 0.04f, 0.04f, porIzquierda = true, porArriba = true) }
+        assertEquals(MIN_W, d.w, tol); assertEquals(MIN_H, d.h, tol)
+        assertEquals(1f, d.x + d.w, tol); assertEquals(1f, d.y + d.h, tol)
+        // Arriba a la izquierda: llega al área completa y achica hasta el mínimo
+        var e = Caja(0f, 0f, 0.3f, 0.3f)
+        repeat(30) { e = estirarHacia(e, 0.04f, 0.04f, porIzquierda = false, porArriba = false) }
+        assertEquals(1f, e.w, tol); assertEquals(1f, e.h, tol)
+        repeat(30) { e = estirarHacia(e, -0.04f, -0.04f, porIzquierda = false, porArriba = false) }
+        assertEquals(0f, e.x, tol); assertEquals(0f, e.y, tol)
+        assertEquals(MIN_W, e.w, tol); assertEquals(MIN_H, e.h, tol)
+    }
+
+    @Test
+    fun estirarHaciaSoloTocaUnEje() {
+        val c = Caja(0.6f, 0.1f, 0.3f, 0.2f)
+        val a = estirarHacia(c, -0.04f, 0f, porIzquierda = true, porArriba = false)
+        assertEquals(0.56f, a.x, tol); assertEquals(0.34f, a.w, tol)
+        assertEquals(0.1f, a.y, tol); assertEquals(0.2f, a.h, tol)
     }
 }

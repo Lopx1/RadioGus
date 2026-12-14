@@ -234,6 +234,34 @@ object YouTube {
         null
     }
 
+    /**
+     * Bloqueante (llamar desde Dispatchers.IO). Prueba si el vivo del canal trae imagen. null si
+     * sí (o si no se pudo decidir con seguridad); si no, un texto corto con el motivo. No toca
+     * conVideo, ultimoVideo ni las URL resueltas: no afecta lo que suena.
+     */
+    fun probarVideo(canalId: String): String? {
+        val (info, _) = try {
+            infoDelVivo(canalId)
+        } catch (e: Exception) {
+            registrar("probarVideo($canalId)", e)
+            return "No se pudo preguntar a YouTube"
+        } ?: return "No está en vivo ahora: el video no se puede probar"
+        return try {
+            val conSonido = info.videoStreams.any {
+                it.isUrl && !it.isVideoOnly && it.deliveryMethod == DeliveryMethod.HLS
+            }
+            if (conSonido) return null
+            val maestro = info.hlsUrl?.takeIf { it.isNotBlank() }
+                ?: return "Este vivo no trae imagen (solo audio)"
+            val texto = DescargadorYT.get(maestro).takeIf { it.responseCode() == 200 }?.responseBody()
+                ?: return null
+            if (leerMaestroHls(texto, maestro).variantes.isEmpty()) "Este vivo no trae imagen (solo audio)" else null
+        } catch (e: Exception) {
+            registrar("probarVideo($canalId)", e)
+            "No se pudo preguntar a YouTube"
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Reproducción: la URL "yt://<canalId>" se traduce a la del vivo recién al cargar (FuenteYT)
 

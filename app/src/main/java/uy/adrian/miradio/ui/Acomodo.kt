@@ -250,12 +250,42 @@ private fun repartir(norm: Map<Bloque, Caja>, jefe: Bloque): Map<Bloque, Caja> {
 fun moverPaso(c: Caja, dx: Float, dy: Float): Caja =
     c.copy(x = (c.x + dx).entre(0f, 1f - c.w), y = (c.y + dy).entre(0f, 1f - c.h))
 
+/** Si conviene estirar esta caja por su borde izquierdo (su centro está en la mitad derecha del área). */
+fun estiraPorIzquierda(c: Caja): Boolean = c.cx >= 0.5f
+
+/** Si conviene estirar esta caja por su borde de arriba (su centro está en la mitad de abajo del área). */
+fun estiraPorArriba(c: Caja): Boolean = c.cy >= 0.5f
+
 /**
- * Estira (o achica) la caja desde su esquina de abajo a la derecha. Si ya está contra el borde del área y
- * crece, se corre hacia adentro en vez de quedarse trabada. Nunca baja de [MIN_W] x [MIN_H]: el mismo
- * mínimo que con el dedo.
+ * Paso del control remoto: la caja crece hacia la flecha. [dx] y [dy] son la flecha apretada (más es derecha / abajo).
+ * Los lados se deciden afuera (con [estiraPorIzquierda] y [estiraPorArriba], al entrar al paso, para que no cambien
+ * a mitad del paso). Con [porIzquierda] el borde derecho queda fijo y la flecha izquierda agranda; si no, el borde
+ * izquierdo queda fijo y la flecha derecha agranda. Igual en vertical con [porArriba]. La flecha contraria achica.
+ * Nunca baja de [MIN_W] x [MIN_H] ni se sale del área.
  */
-fun estirarPaso(c: Caja, dw: Float, dh: Float): Caja = normalizar(c.copy(w = c.w + dw, h = c.h + dh))
+fun estirarHacia(c: Caja, dx: Float, dy: Float, porIzquierda: Boolean, porArriba: Boolean): Caja {
+    val n = normalizar(c)
+    var x = n.x; var y = n.y; var w = n.w; var h = n.h
+    if (dx != 0f) {
+        if (porIzquierda) {
+            val derecha = n.x + n.w
+            w = (n.w - dx).entre(minOf(MIN_W, derecha), derecha)
+            x = derecha - w
+        } else {
+            w = (n.w + dx).entre(minOf(MIN_W, 1f - n.x), 1f - n.x)
+        }
+    }
+    if (dy != 0f) {
+        if (porArriba) {
+            val abajo = n.y + n.h
+            h = (n.h - dy).entre(minOf(MIN_H, abajo), abajo)
+            y = abajo - h
+        } else {
+            h = (n.h + dy).entre(minOf(MIN_H, 1f - n.y), 1f - n.y)
+        }
+    }
+    return Caja(x, y, w, h)
+}
 
 /** Estira desde una esquina (con el dedo): la esquina opuesta queda quieta y no baja del mínimo. */
 fun estirarCaja(c: Caja, izquierda: Boolean, arriba: Boolean, dx: Float, dy: Float): Caja {

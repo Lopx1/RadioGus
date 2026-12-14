@@ -66,7 +66,16 @@ class EstadoEdicion {
     /** Cuál de los botones − + del cartel tiene el foco (en el paso de letra). */
     var boton by mutableIntStateOf(0)
 
+    /**
+     * Lados por los que crece el bloque en el paso tamaño, decididos al entrar al paso (no cambian hasta salir):
+     * [tamanoIzq] es el borde izquierdo (queda fijo el derecho), [tamanoArriba] el de arriba (queda fijo el de abajo).
+     */
+    var tamanoIzq by mutableStateOf(false)
+    var tamanoArriba by mutableStateOf(false)
+
     fun reiniciar() {
+        tamanoIzq = false
+        tamanoArriba = false
         bloque = null
         modo = MODO_NADA
         boton = 0

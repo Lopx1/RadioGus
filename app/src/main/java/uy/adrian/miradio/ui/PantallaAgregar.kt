@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -130,18 +132,32 @@ fun DialogoConfirmarAgregar(r: ResultadoAgregar, onAgregar: () -> Unit, onCancel
         is ResultadoAgregar.Radio -> r.e to "¿Agregar la radio ${r.e.nombre}?"
         is ResultadoAgregar.Error -> return
     }
+    // Aviso suave: si el vivo del canal no trae imagen. Nunca frena el agregado.
+    var aviso by remember(e.id) { mutableStateOf<String?>(null) }
+    if (r is ResultadoAgregar.Canal) {
+        LaunchedEffect(e.id) {
+            val canalId = YouTube.canalId(e) ?: return@LaunchedEffect
+            aviso = runCatching { withContext(Dispatchers.IO) { YouTube.probarVideo(canalId) } }.getOrNull()
+        }
+    }
     AlertDialog(
         onDismissRequest = onCancelar,
         title = { Text(titulo, fontSize = 22.sp, fontWeight = FontWeight.Bold) },
         text = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Inicial(e.nombre, 48)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    if (r is ResultadoAgregar.Canal) "Se agrega a la banda EN VIVO y a la categoría En vivo."
-                    else "Se agrega a la banda WEB y a la categoría Agregadas.",
-                    color = Retro.textoSuave, fontSize = 16.sp,
-                )
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Inicial(e.nombre, 48)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        if (r is ResultadoAgregar.Canal) "Se agrega a la banda EN VIVO y a la categoría En vivo."
+                        else "Se agrega a la banda WEB y a la categoría Agregadas.",
+                        color = Retro.textoSuave, fontSize = 16.sp,
+                    )
+                }
+                aviso?.let {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Aviso: $it", color = Retro.textoSuave, fontSize = 15.sp)
+                }
             }
         },
         confirmButton = {

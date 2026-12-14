@@ -4,7 +4,7 @@ import androidx.media3.common.C
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateOf
 import android.content.Context
-import android.view.SurfaceView
+import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import uy.adrian.miradio.EstadoApp
@@ -40,32 +41,49 @@ private const val VIDEO_MAX_BPS = 1_300_000
 
 /**
  * El video del canal de YouTube que suena, dentro del bloque del dial (se llega deslizando hacia
- * arriba o abajo). La imagen la dibuja el reproductor del servicio en una SurfaceView.
+ * arriba o abajo). La imagen la dibuja el reproductor del servicio en una TextureView (una
+ * SurfaceView dentro del pager podía quedar tapada y se veía negro).
  */
 @Composable
 fun VideoVivo(player: Player?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val vista = remember { SurfaceView(context) }
-    // Proporción del video (ancho / alto); 0 = todavía no llegó imagen
+    val vista = remember { TextureView(context) }
+    // Proporción del video (ancho / alto); 0 = todavía no llegó el tamaño
     var proporcion by remember { mutableFloatStateOf(0f) }
+    // true cuando el reproductor ya dibujó al menos un cuadro de la emisora actual
+    var hayImagen by remember { mutableStateOf(false) }
 
     DisposableEffect(player) {
         val p = player
+        hayImagen = false
         val escucha = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 proporcion = if (videoSize.width > 0 && videoSize.height > 0) {
                     videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
                 } else 0f
             }
+
+            override fun onRenderedFirstFrame() {
+                hayImagen = true
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Otra emisora (o la misma vuelta a sintonizar): esperar su primer cuadro
+                hayImagen = false
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_IDLE) hayImagen = false
+            }
         }
         if (p != null) {
-            p.setVideoSurfaceView(vista)
+            p.setVideoTextureView(vista)
             p.addListener(escucha)
             escucha.onVideoSizeChanged(p.videoSize)
         }
         onDispose {
             p?.removeListener(escucha)
-            p?.clearVideoSurfaceView(vista)
+            p?.clearVideoTextureView(vista)
         }
     }
 
@@ -74,8 +92,8 @@ fun VideoVivo(player: Player?, modifier: Modifier = Modifier) {
             factory = { vista },
             modifier = if (proporcion > 0f) Modifier.aspectRatio(proporcion) else Modifier.fillMaxSize(),
         )
-        if (proporcion <= 0f) {
-            // Si a los 12 s no hay imagen, decir por qué (para saber qué arreglar)
+        if (!hayImagen) {
+            // Si a los 12 s no hay primer cuadro, decir por qué (para saber qué arreglar)
             var demora by remember { mutableStateOf(false) }
             LaunchedEffect(player) {
                 demora = false

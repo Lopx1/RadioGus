@@ -206,6 +206,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // si se desconectan los auriculares, pausa
             .setWakeMode(C.WAKE_MODE_NETWORK)  // sigue con la pantalla apagada
             .build()
+        uy.adrian.miradio.audio.Medidor.enlazar(player)
         // Barras de la pantalla grande: les avisa qué ms está saliendo por el parlante
         val reloj = object : Runnable {
             override fun run() {
@@ -630,6 +631,7 @@ class PlaybackService : MediaSessionService() {
         runCatching { unregisterReceiver(receptorCargador) }
         transmision?.liberar()
         transmision = null
+        uy.adrian.miradio.audio.Medidor.soltar()
         soltarWakeLock()
         arranquePendiente = false
         sonando = false

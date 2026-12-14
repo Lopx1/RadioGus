@@ -24,7 +24,7 @@ import uy.adrian.miradio.ui.PASO_TV
 import uy.adrian.miradio.ui.TipoDial
 import uy.adrian.miradio.ui.acomodar
 import uy.adrian.miradio.ui.ayudaEdicion
-import uy.adrian.miradio.ui.estirarPaso
+import uy.adrian.miradio.ui.estirarHacia
 import uy.adrian.miradio.ui.imantarMover
 import uy.adrian.miradio.ui.medidaCartel
 import uy.adrian.miradio.ui.moverPaso
@@ -58,17 +58,17 @@ class EdicionDisenoTest {
     }
 
     @Test
-    fun estirarPasoUsaElMismoMinimoQueElDedo() {
+    fun estirarHaciaUsaElMismoMinimoQueElDedo() {
         var c = Caja(0.1f, 0.1f, 0.2f, 0.15f)
-        repeat(20) { c = estirarPaso(c, -PASO_TV, -PASO_TV) }
+        repeat(20) { c = estirarHacia(c, -PASO_TV, -PASO_TV, porIzquierda = false, porArriba = false) }
         assertEquals(MIN_W, c.w, tol)
         assertEquals(MIN_H, c.h, tol)
-        // Contra el borde derecho crece corriéndose hacia adentro y nunca se sale
-        val borde = estirarPaso(Caja(0.8f, 0.2f, 0.2f, 0.2f), PASO_TV, 0f)
+        // Contra el borde derecho crece hacia la izquierda con el borde derecho fijo, y nunca se sale
+        val borde = estirarHacia(Caja(0.8f, 0.2f, 0.2f, 0.2f), -PASO_TV, 0f, porIzquierda = true, porArriba = false)
         assertEquals(0.24f, borde.w, tol)
         assertEquals(1f, borde.x + borde.w, tol)
         // Una caja que ya ocupaba todo el ancho no explota
-        val toda = estirarPaso(Caja(0f, 0f, 1f, 1f), PASO_TV, PASO_TV)
+        val toda = estirarHacia(Caja(0f, 0f, 1f, 1f), PASO_TV, PASO_TV, porIzquierda = false, porArriba = false)
         assertEquals(1f, toda.w, tol)
     }
 
@@ -81,7 +81,7 @@ class EdicionDisenoTest {
             cajas = acomodar(cajas + (Bloque.VISOR to imantarMover(nueva, cajas.filterKeys { it != Bloque.VISOR }.values, IMAN_TV).caja), Bloque.VISOR)
         }
         repeat(6) {
-            val nueva = estirarPaso(cajas.getValue(Bloque.DIAL), PASO_TV, -PASO_TV)
+            val nueva = estirarHacia(cajas.getValue(Bloque.DIAL), PASO_TV, -PASO_TV, porIzquierda = false, porArriba = false)
             cajas = acomodar(cajas + (Bloque.DIAL to nueva), Bloque.DIAL)
         }
         val lista = cajas.values.toList()

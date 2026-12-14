@@ -122,7 +122,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
+import uy.adrian.miradio.audio.Medidor
 import uy.adrian.miradio.audio.Reproductor
+import uy.adrian.miradio.audio.textoKbps
 import uy.adrian.miradio.audio.SonidoSintonia
 import uy.adrian.miradio.audio.Vibracion
 import uy.adrian.miradio.audio.Velocidad
@@ -178,6 +180,8 @@ fun PantallaRadio(
     LaunchedEffect(esCanalYT) { if (!esCanalYT && paginaDial.currentPage != 0) paginaDial.scrollToPage(0) }
     ModoVideoDial(verVideo = esCanalYT && paginaDial.settledPage == 1, player = player, sonando = audio.quiereSonar)
     val stream by Repositorio.streamActual.collectAsState()
+    // Lo que el reproductor baja de verdad (promedio de 5 s); null hasta la primera medición
+    val kbpsMedido by Medidor.kbps.collectAsState()
     val favoritos by Repositorio.favoritos.collectAsState()
     val aviso by Repositorio.aviso.collectAsState()
     val cargandoLista by Repositorio.cargando.collectAsState()
@@ -191,6 +195,9 @@ fun PantallaRadio(
     val config = LocalConfiguration.current
     val acostado = config.screenWidthDp > config.screenHeightDp
     var editando by DisenoStore.editando
+    // El video del vivo está del lado de la pantalla que tiene más lugar: si el dial está en la mitad de arriba,
+    // el video queda ARRIBA (flecha arriba o deslizar hacia abajo); si no, ABAJO
+    val videoArriba = diseno.cajas(acostado)[Bloque.DIAL]?.let { it.y + it.h / 2f < 0.5f } ?: false
     var confirmarReinicio by rememberSaveable { mutableStateOf(false) }
     var elegirDiseno by rememberSaveable { mutableStateOf(false) }
     // Cartel grande que dura 2 segundos (memorias). Cada vez que se muestra, el plazo vuelve a empezar.
@@ -388,7 +395,9 @@ fun PantallaRadio(
         audio.cargando && audio.quiereSonar -> "Conectando…"
         audio.quiereSonar -> buildString {
             append("● EN VIVO")
-            stream?.bitrate?.takeIf { it > 0 }?.let { append(" · $it kbps") }
+            // Lo medido si ya hay; si no, el valor guardado de la emisora
+            val kbps = kbpsMedido?.takeIf { it > 0 } ?: stream?.bitrate?.takeIf { it > 0 }
+            kbps?.let { append(" · ${textoKbps(it)}") }
             Red.tipo(context).takeIf { it.isNotBlank() }?.let { append(" · $it") }
         }
         else -> aviso ?: "En pausa"
@@ -436,15 +445,18 @@ fun PantallaRadio(
                             onDerecha = { saltarCon(1); true },
                             onOk = { Reproductor.playPausa(context, player); true },
                         )
-                        // Canal de YouTube: abajo pasa al video y arriba vuelve al dial (si no, el foco sigue de largo)
+                        // Canal de YouTube: la flecha hacia el video (arriba o abajo, según dónde esté el dial) pasa al
+                        // video y la contraria vuelve al dial (si no, el foco sigue de largo)
                         .onKeyEvent { ev ->
                             if (!esCanalYT || ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                            val haciaVideo = if (videoArriba) Key.DirectionUp else Key.DirectionDown
+                            val haciaDial = if (videoArriba) Key.DirectionDown else Key.DirectionUp
                             when {
-                                ev.key == Key.DirectionDown && paginaDial.currentPage == 0 -> {
+                                ev.key == haciaVideo && paginaDial.currentPage == 0 -> {
                                     alcancePager.launch { paginaDial.animateScrollToPage(1) }
                                     true
                                 }
-                                ev.key == Key.DirectionUp && paginaDial.currentPage == 1 -> {
+                                ev.key == haciaDial && paginaDial.currentPage == 1 -> {
                                     alcancePager.launch { paginaDial.animateScrollToPage(0) }
                                     true
                                 }
@@ -473,9 +485,10 @@ fun PantallaRadio(
                                 diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja, apagadas = apagadas)
                         }
                     }
-                    // Canal de YouTube: deslizando arriba/abajo se pasa del dial al video del vivo
+                    // Canal de YouTube: deslizando arriba/abajo se pasa del dial al video del vivo. Con el dial en la
+                    // mitad de arriba el video está arriba: el pager va al revés y su página entra desde arriba
                     if (esCanalYT) {
-                        VerticalPager(paginaDial, Modifier.fillMaxSize()) { pagina ->
+                        VerticalPager(paginaDial, Modifier.fillMaxSize(), reverseLayout = videoArriba) { pagina ->
                             if (pagina == 0) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { contenidoDial() }
                             else VideoVivo(player, Modifier.fillMaxSize())
                         }
@@ -1049,7 +1062,16 @@ private fun BoxScope.MarcoEdicion(
         fin(bloque to "mover")
     }
     fun estirarTv(dw: Float, dh: Float) {
-        mover(estirarPaso(cajaViva(), dw, dh), Esquina.ABAJO_DER, IMAN_TV)
+        // Crece hacia la flecha, por los lados que se fijaron al entrar al paso tamaño
+        val izq = estado.tamanoIzq
+        val arr = estado.tamanoArriba
+        val esquina = when {
+            izq && arr -> Esquina.ARRIBA_IZQ
+            izq -> Esquina.ABAJO_IZQ
+            arr -> Esquina.ARRIBA_DER
+            else -> Esquina.ABAJO_DER
+        }
+        mover(estirarHacia(cajaViva(), dw, dh, izq, arr), esquina, IMAN_TV)
         fin(bloque to "estirar")
     }
 
@@ -1112,6 +1134,12 @@ private fun BoxScope.MarcoEdicion(
                             KeyEventType.KeyUp -> {
                                 if (okAbajo[0] && !okLargo[0]) {
                                     estado.modo = if (tv) minOf(estado.modo + 1, MODO_LETRA) else (estado.modo + 1) % MODO_LETRA
+                                    if (estado.modo == MODO_TAMANO) {
+                                        // Los lados por los que crece quedan fijos hasta salir del paso
+                                        val c = cajaViva()
+                                        estado.tamanoIzq = estiraPorIzquierda(c)
+                                        estado.tamanoArriba = estiraPorArriba(c)
+                                    }
                                 }
                                 okAbajo[0] = false
                                 okLargo[0] = false
