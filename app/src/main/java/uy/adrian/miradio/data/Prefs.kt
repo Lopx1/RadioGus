@@ -96,9 +96,9 @@ object Prefs {
     /** Radios propias agregadas por enlace (banda WEB), mismo formato JSON que favoritos. */
     const val PROPIAS = "propias"
 
-    /** Modo del salvapantallas ya resuelto (con la migración de la pref vieja). */
-    fun leerSalvapantallas(p: SharedPreferences): String =
-        modoSalvapantallas(p.getString(SALVAPANTALLAS, null), p.getString(PANTALLA_GRANDE, null))
+    /** Modo del salvapantallas ya resuelto (con la migración de la pref vieja); de fábrica depende de si es la tele. */
+    fun leerSalvapantallas(p: SharedPreferences, esTele: Boolean): String =
+        modoSalvapantallas(p.getString(SALVAPANTALLAS, null), p.getString(PANTALLA_GRANDE, null), esTele)
 
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)
@@ -155,12 +155,14 @@ object Prefs {
 
 /**
  * Modo del salvapantallas: [nuevo] es la pref nueva (null si nunca se eligió) y [viejo] la de antes
- * ("siempre", "tele" o "nunca"). Sin elección nueva: "nunca" pasa a "no" y todo lo demás a "movimiento".
+ * ("siempre", "tele" o "nunca"). Sin elección nueva: "nunca" pasa a "no"; si no, de fábrica es "movimiento"
+ * en la tele (anti quemado) y "si" (quieto) en el teléfono.
  */
-fun modoSalvapantallas(nuevo: String?, viejo: String?): String =
+fun modoSalvapantallas(nuevo: String?, viejo: String?, esTele: Boolean = true): String =
     if (nuevo == "no" || nuevo == "si" || nuevo == "movimiento") nuevo
     else if (viejo == "nunca") "no"
-    else "movimiento"
+    else if (esTele) "movimiento"
+    else "si"
 
 /** Estilo del salvapantallas válido: lo desconocido o vacío es la radio clásica. */
 fun estiloSalvapantallas(valor: String?): String =

@@ -104,7 +104,7 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember { Prefs.of(context) }
 
-    val movimiento = remember { Prefs.leerSalvapantallas(prefs) == "movimiento" }
+    val movimiento = remember { Prefs.leerSalvapantallas(prefs, ControlRemoto.sinTactil(context)) == "movimiento" }
     val estiloSalva = remember { estiloSalvapantallas(prefs.getString(Prefs.SALVA_ESTILO, "clasica")) }
 
     // Las barras solo se calculan mientras esta pantalla está a la vista y el estilo las usa

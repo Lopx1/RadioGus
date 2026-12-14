@@ -4,10 +4,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import uy.adrian.miradio.data.tipoDeCodigo
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -107,11 +110,26 @@ internal fun SalvaCirculo(c: Contenido, movimiento: Boolean, tiempo: () -> Doubl
                     }
                 }
             }
+            // Todo el centro tiene que entrar dentro del anillo (radio 0,27 del diámetro): con velocidad, ella manda
+            val kmh = c.kmh
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                HoraSegmentos(c.hora, diametro * 0.1f, Retro.digito)
-                Spacer(Modifier.height((diametro * 0.025f).dp))
+                if (kmh != null) {
+                    val tamKmh = minOf(diametro * 0.12f, diametro * 0.4f / anchoVelocidad(kmh.toString().length))
+                    VelocidadSegmentos(kmh, tamKmh, Retro.digito, Retro.textoSuave)
+                    Spacer(Modifier.height((diametro * 0.015f).dp))
+                }
+                HoraSegmentos(c.hora, diametro * (if (kmh != null) 0.07f else 0.1f), Retro.digito)
+                c.clima?.let { cl ->
+                    Spacer(Modifier.height((diametro * 0.015f).dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconoClima(tipoDeCodigo(cl.ahoraCodigo), cl.esDeDia, Retro.digito, Modifier.size((diametro * 0.06f).dp))
+                        Spacer(Modifier.width((diametro * 0.012f).dp))
+                        Temperatura(cl.ahoraTemp, diametro * 0.05f, Retro.texto)
+                    }
+                }
+                Spacer(Modifier.height((diametro * 0.015f).dp))
                 Text(
-                    c.emisora?.nombre.orEmpty(), color = Color.White.copy(alpha = 0.8f), fontSize = (diametro * 0.035f / fs).sp,
+                    c.emisora?.nombre.orEmpty(), color = Color.White.copy(alpha = 0.8f), fontSize = (diametro * 0.032f / fs).sp,
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.widthIn(max = (diametro * 0.4f).dp),
                 )

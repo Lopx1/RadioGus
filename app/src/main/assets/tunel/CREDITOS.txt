@@ -14,20 +14,20 @@ Motor: projectM (libprojectM 4.1.8)
 Presets (de la colección "Cream of the Crop" de Jason Fletcher / ISOSCELES,
 https://github.com/projectM-visualizer/presets-cream-of-the-crop).
 Según esa colección, los presets de MilkDrop se publicaron libremente sin licencia específica;
-cada autor conserva sus derechos. Autores según el nombre de cada preset:
+cada autor conserva sus derechos. Autores según el nombre de cada preset (y su carpeta en la colección):
 
-  - "Rovastar & Malte - Circle Of Deeper Meaning" (Rovastar y Malte) - Waveform/Wire Mirror
-  - "EVET - Transfiguered Bliss 1" (EVET) - Waveform/Wire Mirror
-  - "Bmelgren & Rovastar - Schisathing Coalescence 2" (Bmelgren y Rovastar) - Waveform/Wire Mirror
-  - "427" (autor sin nombre en el archivo) - Waveform/Wire Mirror
-  - "Starz in MilkHDFX - Stahlregen & Aderrasi + EoS + Geiss + Unchained + Zylot + Flexi + Martin + AdamFX F"
-    (Stahlregen, Aderrasi, EoS, Geiss, Unchained, Zylot, Flexi, Martin, AdamFX) - Waveform/Wire Mirror
-  - "Serge + martin - crystal palace007c" (Serge y Martin) - Waveform/Wire Tunnel
-  - "fishbrain and flexi - box of tricks 04 --- Isosceles edit" (fishbrain y Flexi, edición de Isosceles) - Geometric/Wire Spiral
-  - "Zylot - Spiral" (Zylot) - Geometric/Wire Spiral
-  - "Aderrasi - Spillswirl ap3+ roam2 more preaching to less choir" (Aderrasi) - Geometric/Wire Spiral
-  - "suksma - negative infinity for not flinching flexi" (suksma, Flexi) - Hypnotic/Polar Mirror
+  - "Fvese - The Tunnel (Final Stage Mix)" (Fvese) - Fractal/Nested Pyramid
+  - "EVET - Roach Wormhole" (EVET) - Fractal/Nested Circle
+  - "martin - stormy sea [flexi's spiral log zoom]" (martin, Flexi) - Fractal/Nested Spiral
+  - "martin - tunnel race" (martin) - Geometric/Tunnel Spheres
+  - "Rovastar - Twilight Tunnel" (Rovastar) - Fractal/Nested Square
+  - "A Tribute to Martin - bombyx mori - Ft Flexi - AdamFX - StahlRegen - Krash - Rovastar - Hd in Milk S"
+    (Martin, Flexi, AdamFX, StahlRegen, Krash, Rovastar) - Fractal/Core Tunnel
 
-Texturas sky.jpg y worms.jpg: Milkdrop Texture Pack
+Cambios de Mi Radio sobre los presets: al final de las ecuaciones por cuadro de cada uno se agrega una línea
+(ui/TunelPreset.kt) para que el zoom avance siempre hacia adelante, y la imagen ya dibujada se vuelve a mostrar
+ampliada, corrida despacio y con un limitador de destellos (app/src/main/cpp/tunel_jni.cpp). Los archivos .milk no se tocan.
+
+Textura worms.jpg: Milkdrop Texture Pack
   https://github.com/projectM-visualizer/presets-milkdrop-texture-pack
-  (texturas publicadas originalmente con MilkDrop, de Nullsoft / Ryan Geiss).
+  (textura publicada originalmente con MilkDrop, de Nullsoft / Ryan Geiss).

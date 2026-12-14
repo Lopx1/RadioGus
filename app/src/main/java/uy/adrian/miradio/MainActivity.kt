@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // Salvapantallas: si suena y nadie toca nada un rato (según Ajustes: no, si o movimiento; en celu y tele por igual)
                 val prefs = remember { Prefs.of(this@MainActivity) }
-                val modoPorDefecto = remember { Prefs.leerSalvapantallas(prefs) }
+                val modoPorDefecto = remember { Prefs.leerSalvapantallas(prefs, esTele) }
                 val modoGrande by prefTexto(prefs, Prefs.SALVAPANTALLAS, modoPorDefecto)
                 val segundosGrande by prefEntera(prefs, Prefs.PANTALLA_GRANDE_SEG, 20)
                 val editando by DisenoStore.editando

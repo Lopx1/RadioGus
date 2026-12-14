@@ -92,11 +92,11 @@ private fun leerPresets(context: Context): Pair<List<Pair<String, String>>, File
     val dePrueba = prueba?.listFiles { f -> f.name.endsWith(".milk") }?.sortedBy { it.name }.orEmpty()
     if (dePrueba.isNotEmpty()) {
         Log.i(TAG, "Usando ${dePrueba.size} presets de prueba")
-        return dePrueba.map { it.name to it.readText(Charsets.ISO_8859_1) } to prueba
+        return dePrueba.map { it.name to conAvanceAdelante(it.readText(Charsets.ISO_8859_1)) } to prueba
     }
     val nombres = context.assets.list("tunel/presets").orEmpty().filter { it.endsWith(".milk") }.shuffled()
     return nombres.map { n ->
-        n to context.assets.open("tunel/presets/$n").use { it.readBytes().toString(Charsets.ISO_8859_1) }
+        n to conAvanceAdelante(context.assets.open("tunel/presets/$n").use { it.readBytes().toString(Charsets.ISO_8859_1) })
     } to null
 }
 

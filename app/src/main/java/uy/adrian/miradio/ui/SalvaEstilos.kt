@@ -123,6 +123,27 @@ internal fun HoraQueEntra(texto: String, maxDp: Float, color: Color, alineacion:
     }
 }
 
+/** Ancho (en tamaños de letra) del bloque de [VelocidadSegmentos] con [digitos] dígitos: números más "km/h". */
+internal fun anchoVelocidad(digitos: Int): Float = anchoSegmentosMaximo("0".repeat(digitos.coerceAtLeast(2))) + 0.76f
+
+/**
+ * La velocidad en 7 segmentos de [tamDp] dp de alto y, al lado y abajo, "km/h" chico. Ocupa el ancho de sus
+ * dígitos (2 como mínimo), así no baila al pasar de una cifra a otra más que lo justo.
+ */
+@Composable
+internal fun VelocidadSegmentos(kmh: Int, tamDp: Float, colorNumero: Color, colorUnidad: Color) {
+    val fs = LocalDensity.current.fontScale
+    val texto = kmh.toString()
+    Row(verticalAlignment = Alignment.Bottom) {
+        HoraSegmentos(texto, tamDp, colorNumero, patron = "0".repeat(texto.length.coerceAtLeast(2)))
+        Spacer(Modifier.width((tamDp * 0.1f).dp))
+        Text(
+            "km/h", color = colorUnidad, fontSize = (tamDp * 0.3f / fs).sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            modifier = Modifier.padding(bottom = (tamDp * 0.02f).dp),
+        )
+    }
+}
+
 // ---------- Reloj grande y Noche ----------
 
 /**
@@ -142,12 +163,23 @@ internal fun SalvaReloj(c: Contenido, noche: Boolean, movimiento: Boolean, varia
         val vertical = h > w * 1.1f
         // En movimiento la hora deja lugar para recorrer la pantalla también de costado
         val maxAncho = w * (if (movimiento) 0.8f else 0.92f)
-        val tam = if (vertical) minOf(maxAncho / anchoSegmentosMaximo("00"), h * 0.27f)
+        // Con velocidad (lo más importante en el auto) la hora cede lugar para que ella vaya grande abajo
+        val kmh = c.kmh
+        val cede = if (kmh == null) 1f else if (vertical) 0.82f else 0.74f
+        val tam = cede * if (vertical) minOf(maxAncho / anchoSegmentosMaximo("00"), h * 0.27f)
         else minOf(maxAncho / anchoSegmentosMaximo("00:00"), h * (if (movimiento) 0.42f else 0.48f))
         val letra = (tam * (if (vertical) 0.16f else 0.2f)).coerceIn(18f, 52f)
         val icono = letra * 1.35f
         val infoArriba = movimiento && variante % 2 == 1
         val modificador = if (movimiento) Modifier.recorrer(Recorrido.REBOTE, tiempo) else Modifier.align(Alignment.Center)
+        val colUnidad = if (noche) ROJO_NOCHE_SUAVE else Retro.textoSuave
+        val velocidad: @Composable () -> Unit = {
+            if (kmh != null) {
+                val digitos = kmh.toString().length
+                val tamKmh = minOf(tam * (if (vertical) 0.62f else 0.56f), maxAncho / anchoVelocidad(digitos))
+                VelocidadSegmentos(kmh, tamKmh, colHora, colUnidad)
+            }
+        }
         val nombre: @Composable (Float) -> Unit = { parte ->
             Text(
                 c.emisora?.nombre.orEmpty(), color = colSuave, fontSize = (letra * 0.85f / fs).sp,
@@ -189,6 +221,10 @@ internal fun SalvaReloj(c: Contenido, noche: Boolean, movimiento: Boolean, varia
             } else {
                 HoraSegmentos(c.hora, tam, colHora)
             }
+            if (kmh != null) {
+                Spacer(Modifier.height((tam * 0.08f).dp))
+                velocidad()
+            }
             if (!infoArriba) {
                 Spacer(Modifier.height((tam * 0.14f).dp))
                 info()
@@ -210,9 +246,10 @@ internal fun escalaChica(w: Float, h: Float): Float =
 @Composable
 internal fun BloqueChico(c: Contenido, k: Float, enFila: Boolean, modifier: Modifier) {
     val fs = LocalDensity.current.fontScale
+    val kmh = c.kmh
     val fondo = modifier.clip(RoundedCornerShape((16f * k).dp)).background(Color.Black.copy(alpha = 0.55f))
         .padding(horizontal = (20f * k).dp, vertical = (12f * k).dp)
-    val hora: @Composable () -> Unit = { HoraSegmentos(c.hora, 58f * k, Retro.digito) }
+    val hora: @Composable (Float) -> Unit = { tam -> HoraSegmentos(c.hora, tam * k, Retro.digito) }
     val clima: @Composable () -> Unit = {
         c.clima?.let { cl ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -222,32 +259,64 @@ internal fun BloqueChico(c: Contenido, k: Float, enFila: Boolean, modifier: Modi
             }
         }
     }
-    val nombre: @Composable () -> Unit = {
+    val nombre: @Composable (Float) -> Unit = { ancho ->
         Text(
             c.emisora?.nombre.orEmpty(), color = Color.White.copy(alpha = 0.88f), fontSize = (24f * k / fs).sp,
             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = (320f * k).dp),
+            modifier = Modifier.widthIn(max = (ancho * k).dp),
         )
     }
-    if (enFila) {
+    // La velocidad va primero y bien grande; para que todo entre en la franja de las ondas, hora y nombre se achican
+    val velocidad: @Composable (Float) -> Unit = { tam ->
+        if (kmh != null) VelocidadSegmentos(kmh, tam * k, Retro.digito, Retro.textoSuave)
+    }
+    if (kmh != null) {
+        if (enFila) {
+            Row(fondo, verticalAlignment = Alignment.CenterVertically) {
+                velocidad(66f)
+                Spacer(Modifier.width((24f * k).dp))
+                hora(48f)
+                if (c.clima != null) {
+                    Spacer(Modifier.width((24f * k).dp))
+                    clima()
+                }
+                Spacer(Modifier.width((24f * k).dp))
+                nombre(200f)
+            }
+        } else {
+            Column(fondo, horizontalAlignment = Alignment.CenterHorizontally) {
+                velocidad(64f)
+                Spacer(Modifier.height((6f * k).dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    hora(46f)
+                    if (c.clima != null) {
+                        Spacer(Modifier.width((16f * k).dp))
+                        clima()
+                    }
+                }
+                Spacer(Modifier.height((4f * k).dp))
+                nombre(300f)
+            }
+        }
+    } else if (enFila) {
         Row(fondo, verticalAlignment = Alignment.CenterVertically) {
-            hora()
+            hora(58f)
             if (c.clima != null) {
                 Spacer(Modifier.width((26f * k).dp))
                 clima()
             }
             Spacer(Modifier.width((26f * k).dp))
-            nombre()
+            nombre(320f)
         }
     } else {
         Column(fondo, horizontalAlignment = Alignment.CenterHorizontally) {
-            hora()
+            hora(58f)
             if (c.clima != null) {
                 Spacer(Modifier.height((8f * k).dp))
                 clima()
             }
             Spacer(Modifier.height((6f * k).dp))
-            nombre()
+            nombre(320f)
         }
     }
 }

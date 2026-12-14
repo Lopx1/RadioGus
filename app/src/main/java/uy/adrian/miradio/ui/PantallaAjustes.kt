@@ -125,7 +125,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     var modoVoz by remember { mutableStateOf(prefs.getBoolean(Prefs.MODO_VOZ, false)) }
     // Radio flotante: prendida en Ajustes y permiso "Mostrar sobre otras apps" (se vuelve a leer al volver a la app)
     var flotante by remember { mutableStateOf(prefs.getBoolean(Prefs.FLOTANTE, true)) }
-    var salvapantallas by remember { mutableStateOf(Prefs.leerSalvapantallas(prefs)) }
+    var salvapantallas by remember { mutableStateOf(Prefs.leerSalvapantallas(prefs, ControlRemoto.sinTactil(context))) }
     var salvaEstilo by remember { mutableStateOf(estiloSalvapantallas(prefs.getString(Prefs.SALVA_ESTILO, "clasica"))) }
     var pantallaGrandeSeg by remember { mutableIntStateOf(prefs.getInt(Prefs.PANTALLA_GRANDE_SEG, 20)) }
     var climaMostrar by remember { mutableStateOf(prefs.getBoolean(Prefs.CLIMA_MOSTRAR, true)) }

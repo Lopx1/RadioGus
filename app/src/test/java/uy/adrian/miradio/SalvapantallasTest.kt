@@ -30,6 +30,10 @@ class SalvapantallasTest {
         assertEquals("movimiento", modoSalvapantallas(null, "siempre"))
         assertEquals("movimiento", modoSalvapantallas(null, "tele"))
         assertEquals("movimiento", modoSalvapantallas(null, null))
+        // En el teléfono, de fábrica queda quieto; lo elegido se respeta igual
+        assertEquals("si", modoSalvapantallas(null, null, esTele = false))
+        assertEquals("no", modoSalvapantallas(null, "nunca", esTele = false))
+        assertEquals("movimiento", modoSalvapantallas("movimiento", null, esTele = false))
         // La elección nueva manda sobre la vieja
         assertEquals("si", modoSalvapantallas("si", "nunca"))
         assertEquals("no", modoSalvapantallas("no", "siempre"))
