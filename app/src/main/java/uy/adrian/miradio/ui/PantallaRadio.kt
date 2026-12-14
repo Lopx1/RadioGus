@@ -1,5 +1,11 @@
 package uy.adrian.miradio.ui
 
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import uy.adrian.miradio.data.YouTube
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.pager.VerticalPager
@@ -1249,8 +1255,33 @@ private fun MemoriaBoton(
     onTocar: () -> Unit,
     onMantener: () -> Unit,
 ) {
+    // Control remoto: mantener apretado OK (más de medio segundo) guarda la memoria, como el dedo
+    var okDesde by remember { mutableLongStateOf(0L) }
+    var okMantenido by remember { mutableStateOf(false) }
     Column(
         Modifier.width(ancho).height(alto)
+            .onPreviewKeyEvent { ev ->
+                val esOk = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
+                if (!esOk) return@onPreviewKeyEvent false
+                when (ev.type) {
+                    KeyEventType.KeyDown -> {
+                        if (ev.nativeKeyEvent.repeatCount == 0) {
+                            okDesde = ev.nativeKeyEvent.eventTime
+                            okMantenido = false
+                            false
+                        } else {
+                            if (!okMantenido && ev.nativeKeyEvent.eventTime - okDesde >= 500L) {
+                                okMantenido = true
+                                onMantener()
+                            }
+                            true
+                        }
+                    }
+                    // Si ya se guardó, soltar OK no tiene que poner la memoria a sonar
+                    KeyEventType.KeyUp -> okMantenido.also { okMantenido = false }
+                    else -> false
+                }
+            }
             .clip(RoundedCornerShape(5.dp))
             .background(if (elegida) Retro.memoriaElegida else Retro.memoria)
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))

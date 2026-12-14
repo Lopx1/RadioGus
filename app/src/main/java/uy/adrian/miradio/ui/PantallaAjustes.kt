@@ -124,6 +124,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     var modoVoz by remember { mutableStateOf(prefs.getBoolean(Prefs.MODO_VOZ, false)) }
     // Radio flotante: prendida en Ajustes y permiso "Mostrar sobre otras apps" (se vuelve a leer al volver a la app)
     var flotante by remember { mutableStateOf(prefs.getBoolean(Prefs.FLOTANTE, true)) }
+    var estiloGrande by remember { mutableStateOf(prefs.getString(Prefs.ESTILO_GRANDE, "barras") ?: "barras") }
     var permisoFlotante by remember { mutableStateOf(puedeFlotar(context)) }
     val ciclo = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(ciclo) {
@@ -280,6 +281,21 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             }
                         }
                     }
+
+                    Spacer(Modifier.height(18.dp))
+                    Text("Pantalla grande de la tele", color = Retro.texto, fontSize = 16.sp)
+                    FlowRow(
+                        Modifier.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("barras" to "Barras", "linea" to "Línea").forEach { (clave, titulo) ->
+                            OpcionRetro(titulo, elegida = estiloGrande == clave) {
+                                estiloGrande = clave
+                                prefs.edit().putString(Prefs.ESTILO_GRANDE, clave).apply()
+                            }
+                        }
+                    }
+                    NotaChica("Usa los colores del visor. Aparece en la tele cuando suena y no se toca el control por 20 segundos.")
 
                     Espacio()
                     Opciones(columnas) {

@@ -92,6 +92,7 @@ object Combinar {
                 streams = streams,
                 rbUuid = coincidencias.firstOrNull()?.uuid,
                 tags = coincidencias.flatMap { it.listaTags() }.distinct(),
+                avatar = coincidencias.firstNotNullOfOrNull { it.logo },
             )
         }
         salida += sueltas(rb.filter { it.uuid !in usados }, "UY")
@@ -134,6 +135,7 @@ object Combinar {
                 streams = grupo.map { it.aStream() }.distinctBy { it.url },
                 rbUuid = primera.uuid,
                 tags = grupo.flatMap { it.listaTags() }.distinct(),
+                avatar = grupo.firstNotNullOfOrNull { it.logo },
             )
         }
 

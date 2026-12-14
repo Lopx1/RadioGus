@@ -1,5 +1,11 @@
 package uy.adrian.miradio.ui
 
+import uy.adrian.miradio.data.Prefs
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -76,7 +82,15 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
         }
     }
 
-    val imagen = imagenDeUrl(emisora?.avatar)
+    // La radio guardada de antes puede no traer el logo: se busca en la lista cargada
+    val lista by Repositorio.emisoras.collectAsState()
+    val logo = emisora?.avatar ?: emisora?.let { e -> lista.firstOrNull { it.id == e.id }?.avatar }
+    val imagen = imagenDeUrl(logo)
+    val context = LocalContext.current
+    val estilo = remember { Prefs.of(context).getString(Prefs.ESTILO_GRANDE, "barras") ?: "barras" }
+    // Colores del skin elegido en Ajustes (los mismos del visor)
+    val principal = Retro.digito
+    val fondoTema = Retro.visor
     val hora by produceState(horaAhora()) {
         while (true) {
             delay(5_000)
@@ -86,7 +100,9 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
 
     Box(
         modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF0B0B0B), Color(0xFF1A1A1A), Color(0xFF080808))),
+            Brush.verticalGradient(
+                listOf(lerp(fondoTema, Color.Black, 0.75f), lerp(fondoTema, Color.Black, 0.55f), lerp(fondoTema, Color.Black, 0.85f)),
+            ),
         ),
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 36.dp)) {
@@ -102,7 +118,7 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
                     } else {
                         Text(
                             emisora?.nombre?.trim()?.firstOrNull()?.uppercase() ?: "",
-                            color = Retro.acento, fontSize = 120.sp, fontWeight = FontWeight.Bold,
+                            color = principal, fontSize = 120.sp, fontWeight = FontWeight.Bold,
                         )
                     }
                 }
@@ -112,18 +128,18 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
                     val frecuencia = e?.frecuenciaTexto().orEmpty()
                     if (frecuencia.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text(frecuencia, color = Retro.acento, fontFamily = Segmentos, fontSize = 110.sp, maxLines = 1)
+                            Text(frecuencia, color = principal, fontFamily = Segmentos, fontSize = 110.sp, maxLines = 1)
                             Spacer(Modifier.width(16.dp))
                             Text(
                                 if (e?.banda == Banda.AM) "AM" else "FM",
-                                color = Retro.acento, fontSize = 40.sp, fontWeight = FontWeight.Bold,
+                                color = principal, fontSize = 40.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(bottom = 14.dp),
                             )
                         }
                     } else {
                         Text(
                             e?.etiqueta()?.uppercase().orEmpty(),
-                            color = Retro.acento, fontSize = 48.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                            color = principal, fontSize = 48.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                         )
                     }
                     Spacer(Modifier.height(12.dp))
@@ -142,23 +158,27 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
                 )
             }
             Spacer(Modifier.height(28.dp))
-            Barras(Modifier.fillMaxWidth().height(200.dp))
+            val niveles = rememberNiveles()
+            if (estilo == "linea") Linea(niveles, Modifier.fillMaxWidth().height(200.dp))
+            else Barras(niveles, Modifier.fillMaxWidth().height(200.dp))
         }
     }
 }
 
-/**
- * Barras de LED: cada una hecha de cuadraditos (verde abajo, ámbar al medio, rojo arriba) con una
- * rayita de pico que cae despacio. Sube rápido y baja suave, como los equipos de antes.
- */
-@Composable
-private fun Barras(modifier: Modifier) {
-    val n = Espectro.BARRAS
-    val alto = remember { FloatArray(n) }
-    val pico = remember { FloatArray(n) }
-    val picoEspera = remember { FloatArray(n) }
-    var cuadro by remember { mutableLongStateOf(0L) }
+/** Alturas animadas de cada barra (0..1) y sus picos, compartidas por los estilos. */
+private class Niveles(n: Int) {
+    val alto = FloatArray(n)
+    val pico = FloatArray(n)
+    val picoEspera = FloatArray(n)
+    /** Cambia en cada cuadro: leerlo al dibujar hace que se redibuje. */
+    var cuadro by mutableLongStateOf(0L)
+}
 
+/** Sigue a [Espectro.niveles] cuadro a cuadro: sube rápido y baja suave, como los equipos de antes. */
+@Composable
+private fun rememberNiveles(): Niveles {
+    val n = Espectro.BARRAS
+    val v = remember { Niveles(n) }
     LaunchedEffect(Unit) {
         var antes = 0L
         while (true) {
@@ -167,28 +187,35 @@ private fun Barras(modifier: Modifier) {
                 antes = ahora
                 for (i in 0 until n) {
                     val objetivo = Espectro.niveles[i]
-                    // Sube casi al instante, baja a ~1,6 barras por segundo
-                    alto[i] = if (objetivo > alto[i]) alto[i] + (objetivo - alto[i]) * 0.6f
-                    else maxOf(objetivo, alto[i] - 1.6f * dt)
-                    if (alto[i] >= pico[i]) {
-                        pico[i] = alto[i]
-                        picoEspera[i] = 0.5f
-                    } else if (picoEspera[i] > 0f) {
-                        picoEspera[i] -= dt
+                    v.alto[i] = if (objetivo > v.alto[i]) v.alto[i] + (objetivo - v.alto[i]) * 0.6f
+                    else maxOf(objetivo, v.alto[i] - 1.6f * dt)
+                    if (v.alto[i] >= v.pico[i]) {
+                        v.pico[i] = v.alto[i]
+                        v.picoEspera[i] = 0.5f
+                    } else if (v.picoEspera[i] > 0f) {
+                        v.picoEspera[i] -= dt
                     } else {
-                        pico[i] = maxOf(alto[i], pico[i] - 0.5f * dt)
+                        v.pico[i] = maxOf(v.alto[i], v.pico[i] - 0.5f * dt)
                     }
                 }
-                cuadro = ahora
+                v.cuadro = ahora
             }
         }
     }
+    return v
+}
 
-    val verde = Color(0xFF43A047)
-    val ambar = Retro.acento
-    val rojo = Retro.rojo
+/**
+ * Barras de LED: cuadraditos del color del visor que, arriba de todo, pasan al color de la aguja;
+ * una rayita blanca marca el pico y cae despacio.
+ */
+@Composable
+private fun Barras(v: Niveles, modifier: Modifier) {
+    val n = Espectro.BARRAS
+    val bajo = Retro.digito
+    val alto = Retro.aguja
     Canvas(modifier) {
-        if (cuadro < 0L) return@Canvas // leer el cuadro hace que se redibuje en cada uno
+        if (v.cuadro < 0L) return@Canvas // leer el cuadro hace que se redibuje en cada uno
         val segmentos = 18
         val hueco = size.width * 0.012f
         val anchoBarra = (size.width - hueco * (n - 1)) / n
@@ -196,24 +223,20 @@ private fun Barras(modifier: Modifier) {
         val separacion = altoSeg * 0.22f
         for (i in 0 until n) {
             val x = i * (anchoBarra + hueco)
-            val prendidos = (alto[i] * segmentos).toInt()
+            val prendidos = (v.alto[i] * segmentos).toInt()
             for (s in 0 until segmentos) {
                 val y = size.height - (s + 1) * altoSeg
                 val f = s / (segmentos - 1f)
-                val color = when {
-                    f < 0.6f -> verde
-                    f < 0.85f -> ambar
-                    else -> rojo
-                }
+                val color = if (f < 0.8f) bajo else alto
                 drawRoundRect(
-                    color = if (s < prendidos) color else lerp(color, Color.Black, 0.85f),
+                    color = if (s < prendidos) color else color.copy(alpha = 0.12f),
                     topLeft = Offset(x, y + separacion / 2),
                     size = Size(anchoBarra, altoSeg - separacion),
                     cornerRadius = CornerRadius(3f, 3f),
                 )
             }
-            val sPico = (pico[i] * segmentos).toInt().coerceIn(0, segmentos - 1)
-            if (pico[i] > 0.02f) {
+            val sPico = (v.pico[i] * segmentos).toInt().coerceIn(0, segmentos - 1)
+            if (v.pico[i] > 0.02f) {
                 val y = size.height - (sPico + 1) * altoSeg
                 drawRoundRect(
                     color = Color.White.copy(alpha = 0.85f),
@@ -221,6 +244,58 @@ private fun Barras(modifier: Modifier) {
                     size = Size(anchoBarra, (altoSeg - separacion) * 0.35f),
                     cornerRadius = CornerRadius(3f, 3f),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Línea que se mueve: una curva suave que pasa por el nivel de cada zona (graves a la izquierda,
+ * agudos a la derecha), con brillo y el área de abajo apenas pintada.
+ */
+@Composable
+private fun Linea(v: Niveles, modifier: Modifier) {
+    val n = Espectro.BARRAS
+    val color = Retro.digito
+    Canvas(modifier) {
+        if (v.cuadro < 0L) return@Canvas
+        val margen = size.height * 0.06f
+        val util = size.height - 2 * margen
+        // Puntos: uno por zona, más los extremos pegados abajo
+        val xs = FloatArray(n + 2)
+        val ys = FloatArray(n + 2)
+        xs[0] = 0f; ys[0] = size.height - margen
+        for (i in 0 until n) {
+            xs[i + 1] = size.width * (i + 0.5f) / n
+            ys[i + 1] = size.height - margen - v.alto[i] * util
+        }
+        xs[n + 1] = size.width; ys[n + 1] = size.height - margen
+        val curva = Path().apply {
+            moveTo(xs[0], ys[0])
+            for (k in 0 until n + 1) {
+                // Curva por puntos medios: pasa suave sin pasarse de los picos
+                val mx = (xs[k] + xs[k + 1]) / 2f
+                val my = (ys[k] + ys[k + 1]) / 2f
+                quadraticBezierTo(xs[k], ys[k], mx, my)
+            }
+            lineTo(xs[n + 1], ys[n + 1])
+        }
+        val area = Path().apply {
+            addPath(curva)
+            lineTo(size.width, size.height)
+            lineTo(0f, size.height)
+            close()
+        }
+        drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.30f), Color.Transparent)))
+        // Brillo: la misma línea más gruesa y transparente abajo
+        drawPath(curva, color.copy(alpha = 0.18f), style = Stroke(width = 18f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(curva, color.copy(alpha = 0.35f), style = Stroke(width = 9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(curva, color, style = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // Picos: puntitos blancos que caen despacio
+        for (i in 0 until n) {
+            if (v.pico[i] > 0.02f) {
+                drawCircle(Color.White.copy(alpha = 0.8f), radius = 5f,
+                    center = Offset(xs[i + 1], size.height - margen - v.pico[i] * util))
             }
         }
     }

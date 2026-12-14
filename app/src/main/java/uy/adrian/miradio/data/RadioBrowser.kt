@@ -67,6 +67,8 @@ data class RbStation(
     val estado: String,
     /** Géneros separados por coma, tal como vienen ("news,talk,tango"). */
     val tags: String = "",
+    /** Logo de la radio (URL), si Radio Browser lo tiene. */
+    val logo: String? = null,
 ) {
     fun listaTags(): List<String> =
         tags.split(',').map { Texto.normalizar(it) }.filter { it.isNotBlank() }
@@ -138,6 +140,8 @@ class RadioBrowser(private val cacheDir: File) {
                 pais = o.optString("countrycode", codigo),
                 estado = o.optString("state", ""),
                 tags = o.optString("tags", ""),
+                logo = o.optString("favicon").trim()
+                    .takeIf { (it.startsWith("https://") || it.startsWith("http://")) && Red.esUrlPublica(it) },
             )
         }
     }

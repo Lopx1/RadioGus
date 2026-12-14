@@ -64,6 +64,8 @@ object Prefs {
 
     /** Radio flotante: recuadro con la hora y lo que suena sobre otras apps, como Waze o Maps (de entrada, sí). */
     const val FLOTANTE = "flotante"
+    /** Pantalla grande de la tele: "barras" (LED) o "linea". */
+    const val ESTILO_GRANDE = "estilo_grande"
     /** Ya se explicó el permiso de la radio flotante (se pregunta una sola vez). */
     const val FLOTANTE_PREGUNTADO = "flotante_preguntado"
     /** Posición del recuadro flotante en píxeles, esquina de arriba a la izquierda (-1 = la de fábrica). */

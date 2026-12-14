@@ -22,9 +22,9 @@ object Espectro {
     const val BARRAS = 16
     private const val HZ_MIN = 50.0
     private const val HZ_MAX = 12_000.0
-    /** Rango que se dibuja: -55 dB = barra vacía, -12 dB = llena. */
-    private const val PISO_DB = -55f
-    private const val TECHO_DB = -12f
+    /** Rango que se dibuja: -48 dB = barra vacía, -6 dB = llena (antes casi siempre estaban llenas). */
+    private const val PISO_DB = -48f
+    private const val TECHO_DB = -6f
     /** Cuántas mediciones por segundo (una por cuadro de pantalla, más o menos). */
     private const val POR_SEGUNDO = 40
 
