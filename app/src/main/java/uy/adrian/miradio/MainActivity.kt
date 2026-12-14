@@ -12,6 +12,14 @@ import android.view.MotionEvent
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableLongStateOf
 import uy.adrian.miradio.ui.PantallaGrande
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.collectAsState
+import uy.adrian.miradio.ui.DisenoStore
+import uy.adrian.miradio.ui.prefEntera
+import uy.adrian.miradio.ui.prefTexto
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -72,8 +80,6 @@ import uy.adrian.miradio.ui.TemaRadio
 class MainActivity : ComponentActivity() {
     private companion object {
         const val REVISION_CADA_MS = 10 * 60_000L
-        /** Cuánto sin tocar el control hasta que aparece la pantalla grande en la tele. */
-        const val PANTALLA_GRANDE_MS = 20_000L
         /** Cuándo empezó la última revisión de radios (elapsedRealtime; 0 = nunca en este proceso). */
         var ultimaRevision = 0L
     }
@@ -85,8 +91,11 @@ class MainActivity : ComponentActivity() {
     // ---------- Pantalla grande de la tele ----------
     /** Última vez que se tocó la pantalla o una tecla (elapsedRealtime): cuenta para la pantalla grande. */
     private var ultimaActividad by mutableLongStateOf(SystemClock.elapsedRealtime())
-    /** true mientras la pantalla grande está a la vista: la primera tecla solo la saca. */
+    /** true mientras la pantalla grande está a la vista: la primera tecla o toque solo la saca. */
     private var grandeALaVista = false
+    /** true desde el toque que cerró la pantalla grande hasta que se levanta el dedo: no llega a lo de abajo. */
+    private var toqueCerroGrande = false
+    private val esTele by lazy { ControlRemoto.sinTactil(this) }
 
     private val escucha = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = actualizar(player)
@@ -163,26 +172,36 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 }
-                // Tele: si suena y nadie toca el control un rato, la pantalla grande con las barras
-                val esTele = remember { ControlRemoto.sinTactil(this@MainActivity) }
+                // Pantalla grande: si suena y nadie toca nada un rato (según Ajustes: siempre, solo en la tele o nunca)
+                val prefs = remember { Prefs.of(this@MainActivity) }
+                val modoGrande by prefTexto(prefs, Prefs.PANTALLA_GRANDE, "siempre")
+                val segundosGrande by prefEntera(prefs, Prefs.PANTALLA_GRANDE_SEG, 20)
+                val editando by DisenoStore.editando
+                val compartido by Agregar.compartido.collectAsState()
+                // Un cartel abierto (usar archivo, canal compartido) no se tapa con la pantalla grande
+                val hayCartel = Compartir.pendiente.value != null || compartido != null
+                val permitida = modoGrande == "siempre" || (modoGrande == "tele" && esTele)
                 var grande by remember { mutableStateOf(false) }
                 val viendoVideo = ControlRemoto.viendoVideo
-                LaunchedEffect(esTele, audio.quiereSonar, pantalla, ultimaActividad, viendoVideo) {
+                LaunchedEffect(permitida, segundosGrande, audio.quiereSonar, pantalla, ultimaActividad, viendoVideo, editando, hayCartel) {
                     grande = false
-                    // Mirando el video de YouTube no se tapa con la pantalla grande
-                    if (esTele && audio.quiereSonar && pantalla == "radio" && !viendoVideo) {
-                        delay(PANTALLA_GRANDE_MS)
+                    // Mirando el video de YouTube o editando el diseño no se tapa con la pantalla grande
+                    if (permitida && audio.quiereSonar && pantalla == "radio" && !viendoVideo && !editando && !hayCartel) {
+                        delay(segundosGrande * 1_000L)
                         grande = true
                     }
                 }
                 SideEffect { grandeALaVista = grande }
-                if (grande) PantallaGrande(Modifier.fillMaxSize())
+                AnimatedVisibility(grande, enter = fadeIn(tween(400)), exit = fadeOut(tween(400))) {
+                    PantallaGrande(Modifier.fillMaxSize())
+                }
                 // Pantalla prendida y modo noche (según Ajustes); la capa no toma toques
-                EfectosDeAuto(audio.quiereSonar)
+                EfectosDeAuto(audio.quiereSonar, pantallaGrandeALaVista = grande)
                 // "¿Usar el diseño y las memorias de este archivo?" (WhatsApp o Ajustes)
                 DialogoUsarArchivo()
                 // Radio flotante: explica y pide el permiso una sola vez, la primera vez que suena con la app a la vista
-                DialogoRadioFlotante(sonando = audio.quiereSonar)
+                // En la tele no: ahí no hay Waze ni Maps
+                if (!esTele) DialogoRadioFlotante(sonando = audio.quiereSonar)
                 // "¿Agregar el canal X?" (enlace compartido desde YouTube u otra app): al guardar, abre su banda
                 DialogoCompartido { e ->
                     Repositorio.cambiarBanda(e.banda)
@@ -287,7 +306,19 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) ultimaActividad = SystemClock.elapsedRealtime()
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            ultimaActividad = SystemClock.elapsedRealtime()
+            // Con la pantalla grande a la vista, el primer toque solo la cierra (en la tele las teclas, arriba)
+            if (grandeALaVista && !esTele) {
+                grandeALaVista = false
+                toqueCerroGrande = true
+                return true
+            }
+        }
+        if (toqueCerroGrande) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) toqueCerroGrande = false
+            return true
+        }
         return super.dispatchTouchEvent(ev)
     }
 

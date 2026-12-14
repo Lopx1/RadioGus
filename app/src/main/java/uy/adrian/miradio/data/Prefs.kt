@@ -66,6 +66,18 @@ object Prefs {
     const val FLOTANTE = "flotante"
     /** Pantalla grande de la tele: "barras" (LED) o "linea". */
     const val ESTILO_GRANDE = "estilo_grande"
+    /** Cuándo aparece la pantalla grande: "siempre" (de entrada), "tele" o "nunca". */
+    const val PANTALLA_GRANDE = "pantalla_grande"
+    /** Segundos sin tocar nada hasta que aparece la pantalla grande: 20 (de entrada), 60 o 180. */
+    const val PANTALLA_GRANDE_SEG = "pantalla_grande_seg"
+    /** Clima en la pantalla grande (de entrada, sí). */
+    const val CLIMA_MOSTRAR = "clima_mostrar"
+    /** Ciudad elegida para el clima ("" = la del teléfono) y sus coordenadas. */
+    const val CLIMA_CIUDAD = "clima_ciudad"
+    const val CLIMA_LAT = "clima_lat"
+    const val CLIMA_LON = "clima_lon"
+    /** Último clima bajado, en JSON (lo maneja Clima). */
+    const val CLIMA_CACHE = "clima_cache"
     /** Ya se explicó el permiso de la radio flotante (se pregunta una sola vez). */
     const val FLOTANTE_PREGUNTADO = "flotante_preguntado"
     /** Posición del recuadro flotante en píxeles, esquina de arriba a la izquierda (-1 = la de fábrica). */

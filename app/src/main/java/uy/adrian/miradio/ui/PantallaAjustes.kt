@@ -125,6 +125,11 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     // Radio flotante: prendida en Ajustes y permiso "Mostrar sobre otras apps" (se vuelve a leer al volver a la app)
     var flotante by remember { mutableStateOf(prefs.getBoolean(Prefs.FLOTANTE, true)) }
     var estiloGrande by remember { mutableStateOf(prefs.getString(Prefs.ESTILO_GRANDE, "barras") ?: "barras") }
+    var pantallaGrande by remember { mutableStateOf(prefs.getString(Prefs.PANTALLA_GRANDE, "siempre") ?: "siempre") }
+    var pantallaGrandeSeg by remember { mutableIntStateOf(prefs.getInt(Prefs.PANTALLA_GRANDE_SEG, 20)) }
+    var climaMostrar by remember { mutableStateOf(prefs.getBoolean(Prefs.CLIMA_MOSTRAR, true)) }
+    var climaCiudad by remember { mutableStateOf(prefs.getString(Prefs.CLIMA_CIUDAD, "").orEmpty()) }
+    var dialogoCiudad by remember { mutableStateOf(false) }
     var permisoFlotante by remember { mutableStateOf(puedeFlotar(context)) }
     val ciclo = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(ciclo) {
@@ -283,7 +288,33 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     }
 
                     Spacer(Modifier.height(18.dp))
-                    Text("Pantalla grande de la tele", color = Retro.texto, fontSize = 16.sp)
+                    Text("Pantalla grande", color = Retro.texto, fontSize = 16.sp)
+                    FlowRow(
+                        Modifier.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("siempre" to "Siempre", "tele" to "Solo en la tele", "nunca" to "Nunca").forEach { (clave, titulo) ->
+                            OpcionRetro(titulo, elegida = pantallaGrande == clave) {
+                                pantallaGrande = clave
+                                prefs.edit().putString(Prefs.PANTALLA_GRANDE, clave).apply()
+                            }
+                        }
+                    }
+                    Text("Aparece después de", color = Retro.texto, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
+                    FlowRow(
+                        Modifier.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(20 to "20 s", 60 to "1 min", 180 to "3 min").forEach { (seg, titulo) ->
+                            OpcionRetro(titulo, elegida = pantallaGrandeSeg == seg) {
+                                pantallaGrandeSeg = seg
+                                prefs.edit().putInt(Prefs.PANTALLA_GRANDE_SEG, seg).apply()
+                            }
+                        }
+                    }
+                    NotaChica("Aparece cuando suena la radio y no se toca nada. Un toque o una tecla la saca. En el teléfono, si está cargando, la pantalla no se apaga mientras se ve.")
+                    Spacer(Modifier.height(10.dp))
+                    Text("Estilo de la pantalla grande", color = Retro.texto, fontSize = 16.sp)
                     FlowRow(
                         Modifier.padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -295,7 +326,38 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             }
                         }
                     }
-                    NotaChica("Usa los colores del visor. Aparece en la tele cuando suena y no se toca el control por 20 segundos.")
+                    NotaChica("Usa los colores del visor.")
+                    Spacer(Modifier.height(10.dp))
+                    Text("Clima en la pantalla grande", color = Retro.texto, fontSize = 16.sp)
+                    FlowRow(
+                        Modifier.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(true to "Sí", false to "No").forEach { (valor, titulo) ->
+                            OpcionRetro(titulo, elegida = climaMostrar == valor) {
+                                climaMostrar = valor
+                                prefs.edit().putBoolean(Prefs.CLIMA_MOSTRAR, valor).apply()
+                            }
+                        }
+                    }
+                    if (climaMostrar) {
+                        Text("Ciudad del clima", color = Retro.texto, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
+                        Spacer(Modifier.height(8.dp))
+                        OpcionRetro(
+                            "Ciudad del clima", Modifier.heightIn(min = 56.dp), conLuz = false,
+                            detalle = climaCiudad.ifBlank { "Automática" },
+                        ) { dialogoCiudad = true }
+                        NotaChica("Automática usa la ubicación del teléfono si diste el permiso (en \"En el auto\"); si no, Montevideo.")
+                    }
+                    if (dialogoCiudad) {
+                        DialogoCiudadClima(
+                            onCerrar = { dialogoCiudad = false },
+                            alElegir = { c ->
+                                climaCiudad = c?.etiqueta().orEmpty()
+                                dialogoCiudad = false
+                            },
+                        )
+                    }
 
                     Espacio()
                     Opciones(columnas) {

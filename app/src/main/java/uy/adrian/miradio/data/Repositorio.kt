@@ -58,13 +58,12 @@ object Repositorio {
     const val UY_AR = "UY+AR"
     private const val MAX_HISTORIAL = 10
 
-    /** País donde está el teléfono: red celular, después el chip, después el idioma del sistema; si no, Uruguay. */
+    /** País donde está el teléfono: red celular, después el chip; si no hay ninguno (tele, tablet), Uruguay. */
     private fun paisDelTelefono(context: Context): Pais {
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
         val codigo = listOfNotNull(
             runCatching { tm?.networkCountryIso }.getOrNull(),
             runCatching { tm?.simCountryIso }.getOrNull(),
-            java.util.Locale.getDefault().country,
         ).map { it.trim().uppercase() }.firstOrNull { it.length == 2 } ?: "UY"
         val nombre = java.util.Locale("", codigo).getDisplayCountry(java.util.Locale("es"))
             .takeIf { it.isNotBlank() && it != codigo } ?: if (codigo == "UY") "Uruguay" else codigo
