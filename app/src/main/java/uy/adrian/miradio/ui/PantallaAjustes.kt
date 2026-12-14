@@ -241,14 +241,14 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     Opciones(columnas) {
                         OpcionRetro(
                             "Editar la pantalla", Modifier.heightIn(min = 56.dp), conLuz = false,
-                            detalle = "Mové y cambiá el tamaño de cada bloque. Tocá Listo para terminar.", icono = Icons.Filled.Edit,
+                            detalle = "Mové y cambiá el tamaño de cada bloque. Tocá Listo para terminar o Cancelar para descartar.", icono = Icons.Filled.Edit,
                         ) {
-                            DisenoStore.editando.value = true
+                            DisenoStore.empezarEdicion()
                             onVolver()
                         }
                         OpcionRetro(
                             "Restablecer diseño", Modifier.heightIn(min = 56.dp), conLuz = false,
-                            detalle = "Vuelve al diseño original, en vertical y en horizontal.", icono = Icons.Filled.RestartAlt,
+                            detalle = "Vuelve todo al diseño original: Dial y Perilla, en vertical y en horizontal, con los tamaños de letra.", icono = Icons.Filled.RestartAlt,
                         ) { confirmarReinicio = true }
                     }
 
@@ -626,14 +626,11 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
         AlertDialog(
             onDismissRequest = { confirmarReinicio = false },
             title = { Text("¿Restablecer el diseño?") },
-            text = { Text("Se descartan los cambios de diseño en vertical y en horizontal.") },
+            text = { Text("Se descartan todos los cambios de lugares y de tamaños de letra: Dial y Perilla, en vertical y en horizontal. Los colores y el tipo de perilla no cambian.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmarReinicio = false
-                    DisenoStore.guardar(
-                        prefs,
-                        diseno.reiniciado(horizontal = true).reiniciado(horizontal = false),
-                    )
+                    DisenoStore.guardar(prefs, diseno.reiniciadoTodo())
                 }, modifier = Modifier.focoTv()) { Text("Restablecer") }
             },
             dismissButton = { TextButton(onClick = { confirmarReinicio = false }, modifier = Modifier.focoTv()) { Text("Cancelar") } },

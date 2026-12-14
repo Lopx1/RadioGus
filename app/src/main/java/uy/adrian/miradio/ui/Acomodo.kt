@@ -12,8 +12,14 @@ import kotlin.math.hypot
 const val MIN_W = 0.14f
 const val MIN_H = 0.10f
 
-/** Distancia a la que un borde se pega a otro al arrastrar (proporción del área). */
+/** Distancia a la que un borde se pega a otro al arrastrar con el dedo (proporción del área). */
 const val IMAN = 0.02f
+
+/** Lo que se mueve o estira un bloque por cada flecha del control remoto (proporción del área). */
+const val PASO_TV = 0.04f
+
+/** Imán con el control remoto: menos de la mitad del paso, así un paso nunca queda "atrapado" por el imán. */
+const val IMAN_TV = 0.01f
 
 /** Tolerancia para decir que dos cajas se tocan sin encimarse. */
 private const val EPS = 1e-4f
@@ -236,6 +242,38 @@ private fun repartir(norm: Map<Bloque, Caja>, jefe: Bloque): Map<Bloque, Caja> {
         else Caja(f.x + f.w * i / n, f.y, f.w / n, f.h)
     }
     return salida
+}
+
+// ---------------------------------------------------------------- Pasos del control remoto
+
+/** Mueve la caja [dx], [dy] (sin salirse del área). El imán y el acomodo se aplican después, afuera. */
+fun moverPaso(c: Caja, dx: Float, dy: Float): Caja =
+    c.copy(x = (c.x + dx).entre(0f, 1f - c.w), y = (c.y + dy).entre(0f, 1f - c.h))
+
+/**
+ * Estira (o achica) la caja desde su esquina de abajo a la derecha. Si ya está contra el borde del área y
+ * crece, se corre hacia adentro en vez de quedarse trabada. Nunca baja de [MIN_W] x [MIN_H]: el mismo
+ * mínimo que con el dedo.
+ */
+fun estirarPaso(c: Caja, dw: Float, dh: Float): Caja = normalizar(c.copy(w = c.w + dw, h = c.h + dh))
+
+/** Estira desde una esquina (con el dedo): la esquina opuesta queda quieta y no baja del mínimo. */
+fun estirarCaja(c: Caja, izquierda: Boolean, arriba: Boolean, dx: Float, dy: Float): Caja {
+    var x = c.x; var y = c.y; var w = c.w; var h = c.h
+    // "entre" en vez de coerceIn: si la caja vino más chica que el mínimo, no explota
+    if (izquierda) {
+        val nx = (c.x + dx).entre(0f, c.x + c.w - MIN_W)
+        w = c.x + c.w - nx; x = nx
+    } else {
+        w = (c.w + dx).entre(minOf(MIN_W, 1f - c.x), 1f - c.x)
+    }
+    if (arriba) {
+        val ny = (c.y + dy).entre(0f, c.y + c.h - MIN_H)
+        h = c.y + c.h - ny; y = ny
+    } else {
+        h = (c.h + dy).entre(minOf(MIN_H, 1f - c.y), 1f - c.y)
+    }
+    return Caja(x, y, w, h)
 }
 
 // ---------------------------------------------------------------- Imán

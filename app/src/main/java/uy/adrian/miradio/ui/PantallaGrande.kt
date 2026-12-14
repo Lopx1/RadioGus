@@ -382,11 +382,11 @@ private fun ClimaActual(clima: DatosClima, k: Float, alineacion: Alignment.Horiz
     }
 }
 
-/** "28°": los números en 7 segmentos y el grado en letra común. */
+/** "28°" en letra común gruesa (en 7 segmentos el 1 dejaba un hueco y se leía "2 1"). */
 @Composable
 private fun Temperatura(valor: Int, sp: Float, color: Color) {
     Row(verticalAlignment = Alignment.Top) {
-        Text("$valor", color = color, fontFamily = Segmentos, fontSize = sp.aSp(), maxLines = 1)
+        Text("$valor", color = color, fontSize = (sp * 0.95f).aSp(), fontWeight = FontWeight.Bold, maxLines = 1)
         Text("\u00B0", color = color, fontSize = (sp * 0.6f).aSp(), fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
@@ -404,7 +404,7 @@ private fun ClimaDias(clima: DatosClima, k: Float) {
 private fun DiaChico(titulo: String, codigo: Int, max: Int, min: Int, k: Float) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(titulo, color = Retro.textoSuave, fontSize = (16f * k).aSp(), maxLines = 1)
-        IconoClima(tipoDeCodigo(codigo), true, Retro.digito, Modifier.size((38f * k).dp))
+        IconoClima(tipoDeCodigo(codigo), true, Retro.digito, Modifier.size((54f * k).dp))
         Text("$max\u00B0 / $min\u00B0", color = Retro.texto, fontSize = (19f * k).aSp(), fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
@@ -628,3 +628,12 @@ private fun imagenDeUrl(url: String?): ImageBitmap? {
 }
 
 private fun horaAhora(): String = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+
+/** Pedido de abrir la pantalla grande ya (mantener apretado el visor). MainActivity mira [pedidos]. */
+object PantallaGrandePedido {
+    var pedidos by mutableIntStateOf(0)
+        private set
+    /** El último pedido que ya se atendió (sobrevive a girar la pantalla). */
+    var atendidos = 0
+    fun mostrar() { pedidos++ }
+}

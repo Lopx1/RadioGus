@@ -66,18 +66,22 @@ internal fun diferenciaCorta(d: Float): Float {
 
 // ---------------------------------------------------------------- Medidas y rótulo de abajo
 
-/** Lado del lienzo cuadrado de la perilla y tamaño de la letra de su rótulo (en sp). */
-internal class MedidasPerilla(val lado: Dp, val letra: Float)
+/**
+ * Lado del lienzo cuadrado de la perilla, tamaño de la letra de su rótulo (en sp) y si el rótulo se muestra.
+ * En un bloque tan chico que no entran perilla y rótulo, queda solo la perilla (chica pero entera).
+ */
+internal class MedidasPerilla(val lado: Dp, val letra: Float, val conRotulo: Boolean = true)
 
 /**
  * Las medidas de una perilla con su rótulo abajo, iguales para sintonía y volumen: la letra es
- * (12 × [escala]) sp y solo si [texto] no entra en el ancho se achica. El texto se mide una sola vez
- * (no en cada cuadro del giro).
+ * (12 × [escala]) sp, sin pasar de lo que deja el alto del bloque, y solo si [texto] no entra en el ancho se
+ * achica. El texto se mide una sola vez (no en cada cuadro del giro). Con la letra al máximo la perilla no
+ * desaparece ni se sale del bloque: antes se saca el rótulo.
  */
 @Composable
 internal fun BoxWithConstraintsScope.medidasPerilla(medidor: TextMeasurer, texto: String, escala: Float): MedidasPerilla {
     val densidad = LocalDensity.current
-    val letraBase = (12 * escala).coerceAtLeast(9f)
+    val letraBase = (12 * escala).coerceAtMost(maxHeight.value * 0.2f).coerceAtLeast(9f)
     val anchoTexto = remember(medidor, texto, letraBase) {
         medidor.measure(
             texto,
@@ -87,8 +91,13 @@ internal fun BoxWithConstraintsScope.medidasPerilla(medidor: TextMeasurer, texto
     val anchoDisponible = with(densidad) { maxWidth.toPx() } * 0.95f
     val letra = if (anchoTexto > anchoDisponible && anchoTexto > 0) letraBase * anchoDisponible / anchoTexto else letraBase
     val altoTexto = with(densidad) { (letraBase * 1.5f).sp.toDp() }
-    val lado = minOf(maxWidth, maxHeight - altoTexto - 4.dp).coerceAtLeast(40.dp)
-    return MedidasPerilla(lado, letra)
+    val ladoConRotulo = minOf(maxWidth, maxHeight - altoTexto - 4.dp)
+    return if (ladoConRotulo >= 36.dp) {
+        MedidasPerilla(ladoConRotulo, letra)
+    } else {
+        // No entra el rótulo: solo la perilla, del tamaño que dé el bloque
+        MedidasPerilla(minOf(maxWidth, maxHeight).coerceAtLeast(16.dp), letra, conRotulo = false)
+    }
 }
 
 /** El rótulo de abajo de una perilla ("SINTONÍA", "VOLUMEN"), con la letra de [medidasPerilla]. */

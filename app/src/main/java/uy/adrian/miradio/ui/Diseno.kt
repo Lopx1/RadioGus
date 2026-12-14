@@ -250,6 +250,19 @@ data class Diseno(
     /** Vuelve a como venía solo la posición indicada (lugares del modo en uso y tamaños). */
     fun reiniciado(horizontal: Boolean) =
         con(horizontal, cajasDeFabrica(dial, horizontal), if (horizontal) LETRAS_FABRICA_H else emptyMap())
+
+    /**
+     * Vuelve TODO el diseño a como venía: los lugares de los dos modos (Dial y Perilla), en vertical y en
+     * horizontal, y los tamaños de letra. No toca los colores ni el tipo de perilla.
+     */
+    fun reiniciadoTodo() = copy(
+        horizontal = CAJAS_HORIZONTAL,
+        vertical = CAJAS_VERTICAL,
+        knobH = CAJAS_KNOB_HORIZONTAL,
+        knobV = CAJAS_KNOB_VERTICAL,
+        letrasH = LETRAS_FABRICA_H,
+        letrasV = emptyMap(),
+    )
 }
 
 /** Lo que se puede agrandar o achicar adentro de los bloques. */
@@ -268,6 +281,33 @@ object DisenoStore {
 
     /** Si la pantalla principal está en modo "acomodar" (se entra desde Ajustes). */
     val editando = mutableStateOf(false)
+
+    /** Cómo estaba todo al entrar a editar: "Cancelar" vuelve a esto. Null fuera de la edición. */
+    var foto: Diseno? = null
+        private set
+
+    /** Entra al modo edición sacando una foto del diseño (lugares y letras de todo; los colores no cambian al editar). */
+    fun empezarEdicion() {
+        olvidarDeshacer()
+        foto = estado.value
+        editando.value = true
+    }
+
+    /** Si lo que se ve ahora es distinto de la foto del principio. */
+    fun hayCambiosDeEdicion(): Boolean = foto?.let { it != estado.value } ?: false
+
+    /** "Listo": lo hecho ya está guardado; solo se sale. */
+    fun terminarEdicion() {
+        editando.value = false
+        foto = null
+        olvidarDeshacer()
+    }
+
+    /** "Cancelar": vuelve a la foto del principio y sale. */
+    fun cancelarEdicion(p: SharedPreferences) {
+        foto?.let { guardar(p, it) }
+        terminarEdicion()
+    }
 
     fun cargar(p: SharedPreferences) {
         estado.value = Diseno(
@@ -335,7 +375,7 @@ object DisenoStore {
     private const val MAX_DESHACER = 30
     private val pilaH = mutableStateListOf<Paso>()
     private val pilaV = mutableStateListOf<Paso>()
-    private var ultimaLetra: Pair<Letra, Boolean>? = null
+    private var ultimaLetra: Pair<Any, Boolean>? = null
     private var cuandoLetra = 0L
 
     private fun pila(horizontal: Boolean) = if (horizontal) pilaH else pilaV
@@ -351,11 +391,14 @@ object DisenoStore {
     }
 
     /** Como [anotar], pero tocar varias veces seguidas − o + de la misma letra cuenta como un solo paso. */
-    fun anotarLetra(l: Letra, horizontal: Boolean) {
+    fun anotarLetra(l: Letra, horizontal: Boolean) = anotarSeguido(l, horizontal)
+
+    /** Igual, para cualquier gesto repetido (las flechas del control remoto sobre un bloque, por ejemplo). */
+    fun anotarSeguido(clave: Any, horizontal: Boolean) {
         val ahora = System.currentTimeMillis()
-        val seguida = ultimaLetra == (l to horizontal) && ahora - cuandoLetra < 1500
+        val seguida = ultimaLetra == (clave to horizontal) && ahora - cuandoLetra < 1500
         if (!seguida) anotar(horizontal)
-        ultimaLetra = l to horizontal
+        ultimaLetra = clave to horizontal
         cuandoLetra = ahora
     }
 

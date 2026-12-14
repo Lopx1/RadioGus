@@ -12,6 +12,7 @@ import android.view.MotionEvent
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableLongStateOf
 import uy.adrian.miradio.ui.PantallaGrande
+import uy.adrian.miradio.ui.PantallaGrandePedido
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -95,6 +96,8 @@ class MainActivity : ComponentActivity() {
     private var grandeALaVista = false
     /** true desde el toque que cerró la pantalla grande hasta que se levanta el dedo: no llega a lo de abajo. */
     private var toqueCerroGrande = false
+    /** true desde que se pidió la pantalla grande con OK mantenido hasta soltar esa tecla (el soltar no la cierra). */
+    private var soltandoTrasPedido = false
     private val esTele by lazy { ControlRemoto.sinTactil(this) }
 
     private val escucha = object : Player.Listener {
@@ -191,7 +194,20 @@ class MainActivity : ComponentActivity() {
                         grande = true
                     }
                 }
-                SideEffect { grandeALaVista = grande }
+                // Mantener apretado el visor la abre al instante (aunque no suene)
+                val pedidos = PantallaGrandePedido.pedidos
+                LaunchedEffect(pedidos) {
+                    // Al girar la pantalla se vuelve a crear todo: un pedido ya atendido no la abre de nuevo
+                    if (pedidos > PantallaGrandePedido.atendidos) {
+                        PantallaGrandePedido.atendidos = pedidos
+                        soltandoTrasPedido = esTele
+                        grande = true
+                    }
+                }
+                SideEffect {
+                    grandeALaVista = grande
+                    if (!grande) soltandoTrasPedido = false
+                }
                 AnimatedVisibility(grande, enter = fadeIn(tween(400)), exit = fadeOut(tween(400))) {
                     PantallaGrande(Modifier.fillMaxSize())
                 }
@@ -289,6 +305,9 @@ class MainActivity : ComponentActivity() {
 
     /** Cualquier tecla cuenta como actividad; con la pantalla grande a la vista, la primera solo la saca. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // OK mantenido sobre el visor abre la pantalla grande: las repeticiones de esa misma tecla no la cierran
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 && grandeALaVista) return true
+        if (event.action == KeyEvent.ACTION_UP && grandeALaVista && soltandoTrasPedido) { soltandoTrasPedido = false; return true }
         if (event.action == KeyEvent.ACTION_DOWN) {
             ultimaActividad = SystemClock.elapsedRealtime()
             val pasaDeLargo = event.keyCode in setOf(

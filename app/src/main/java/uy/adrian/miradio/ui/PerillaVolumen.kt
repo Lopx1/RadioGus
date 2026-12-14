@@ -179,7 +179,7 @@ fun PerillaVolumen(
                         onDrawBehind { dibujo(volumen) }
                     },
             )
-            RotuloPerilla("VOLUMEN", medidas.letra)
+            if (medidas.conRotulo) RotuloPerilla("VOLUMEN", medidas.letra)
         }
     }
 }

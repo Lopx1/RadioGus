@@ -116,7 +116,7 @@ fun PerillaSintonia(
                         }
                     },
             )
-            RotuloPerilla("SINTONÍA", medidas.letra)
+            if (medidas.conRotulo) RotuloPerilla("SINTONÍA", medidas.letra)
         }
     }
 }
