@@ -207,14 +207,40 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)  // sigue con la pantalla apagada
             .build()
         uy.adrian.miradio.audio.Medidor.enlazar(player)
-        // Barras de la pantalla grande: les avisa qué ms está saliendo por el parlante
+        // Barras de la pantalla grande: les avisa qué ms está saliendo por el parlante, contados desde
+        // el último arranque del audio (el mismo cero que usa el Nivelador para sus cuadros). Se usa la
+        // posición dentro del período (no la de la ventana): en un vivo HLS (canales de YouTube) la
+        // ventana se corre y currentPosition casi no avanza; la del período sí es continua.
+        val ventana = androidx.media3.common.Timeline.Window()
         val reloj = object : Runnable {
+            var epocaVista = 0
+            var baseMs = 0L
+
+            fun posicionPeriodo(): Long {
+                var pos = player.currentPosition
+                val t = player.currentTimeline
+                if (!t.isEmpty && player.currentMediaItemIndex < t.windowCount) {
+                    val extra = t.getWindow(player.currentMediaItemIndex, ventana).positionInFirstPeriodMs
+                    if (extra != C.TIME_UNSET) pos += extra
+                }
+                return pos
+            }
+
             override fun run() {
-                if (uy.adrian.miradio.audio.Espectro.mirando && player.isPlaying) {
-                    uy.adrian.miradio.audio.Espectro.sonandoMs = player.currentPosition
-                    uy.adrian.miradio.audio.Espectro.sonandoEn = android.os.SystemClock.uptimeMillis()
+                val esp = uy.adrian.miradio.audio.Espectro
+                val ahora = android.os.SystemClock.uptimeMillis()
+                if (esp.epoca != epocaVista) {
+                    // El audio arrancó de nuevo (radio nueva, salto, cambio de calidad): ahí empieza la cuenta.
+                    // Si ya estaba sonando, se descuenta lo que pasó desde el arranque hasta este chequeo.
+                    epocaVista = esp.epoca
+                    val desde = if (player.isPlaying) (ahora - esp.epocaEn).coerceIn(0L, 200L) else 0L
+                    baseMs = posicionPeriodo() - desde
+                }
+                if (esp.mirando && player.isPlaying) {
+                    esp.sonandoMs = (posicionPeriodo() - baseMs).coerceAtLeast(0L)
+                    esp.sonandoEn = ahora
                 } else {
-                    uy.adrian.miradio.audio.Espectro.sonandoMs = -1L
+                    esp.sonandoMs = -1L
                 }
                 handler.postDelayed(this, 100)
             }

@@ -41,6 +41,8 @@ data class VivoYT(
     val urlAudio: String,
     val soloAudio: Boolean,
     val esHls: Boolean,
+    /** Si no es null, el maestro HLS ya recortado al tope de datos: se sirve en lugar de bajar urlAudio. */
+    val maestroLocal: String? = null,
 )
 
 /** El canal no está en vivo. Es FileNotFoundException para que el reproductor no reintente la carga. */
@@ -270,7 +272,7 @@ object YouTube {
     /** Cuánto vale una URL de vivo ya resuelta (YouTube las firma y vencen en unas horas). */
     private const val VENCE_MS = 30 * 60_000L
 
-    private class Resuelta(val url: String, val cuando: Long, val conVideo: Boolean)
+    private class Resuelta(val url: String, val cuando: Long, val conVideo: Boolean, val maestroLocal: String?)
 
     /**
      * true mientras se mira el video del vivo en el dial: los vivos se piden con imagen (variante
@@ -311,13 +313,20 @@ object YouTube {
             resueltas.remove(canalId)
             throw NoEstaEnVivo()
         }
-        resueltas[canalId] = Resuelta(vivo.urlAudio, System.currentTimeMillis(), video)
+        resueltas[canalId] = Resuelta(vivo.urlAudio, System.currentTimeMillis(), video, vivo.maestroLocal)
         return vivo.urlAudio
     }
 
     /** Si [url] es una URL de vivo ya resuelta, el canal al que pertenece. */
     fun canalDeUrlResuelta(url: String): String? =
         resueltas.entries.firstOrNull { it.value.url == url }?.key
+
+    /**
+     * Si [url] es el maestro HLS de un vivo pedido con video, el texto ya recortado a [TOPE_VIDEO_BPS]
+     * (FuenteYT lo sirve desde memoria: así el reproductor no puede elegir una variante más pesada).
+     */
+    fun maestroLocalDe(url: String): String? =
+        resueltas.values.firstOrNull { it.url == url && it.maestroLocal != null }?.maestroLocal
 
     /** Olvida la URL resuelta del canal (falló o venció): la próxima carga la vuelve a pedir. */
     fun olvidarVivo(canalId: String) {
@@ -431,15 +440,48 @@ object YouTube {
         val texto = DescargadorYT.get(maestro).takeIf { it.responseCode() == 200 }?.responseBody()
             ?: return VivoYT(videoId, info.name, maestro, soloAudio = false, esHls = true)
         val variantes = leerMaestroHls(texto, maestro).variantes
-        // Las variantes de YouTube traen el audio adentro (sin grupo aparte) o en un grupo: el maestro
-        // entero resuelve los dos casos, así que si hay grupos de audio se usa el maestro tal cual
-        val conAudioAparte = variantes.any { it.grupoAudio != null }
-        if (conAudioAparte || variantes.isEmpty()) {
+        if (variantes.isEmpty()) {
             return VivoYT(videoId, info.name, maestro, soloAudio = false, esHls = true)
         }
-        val elegida = variantes.filter { it.anchoBanda <= 1_300_000 }.maxByOrNull { it.anchoBanda }
-            ?: variantes.minByOrNull { it.anchoBanda }!!
-        return VivoYT(videoId, info.name, elegida.url, soloAudio = false, esHls = true)
+        // Se recorta el maestro (sin las variantes que pasan el tope) y FuenteYT lo sirve desde memoria.
+        // Antes se pasaba entero (con 720p/1080p, hasta 4,5 Mbps) y el tope dependía de setMaxVideoBitrate
+        // desde la pantalla, que no llegaba a aplicarse. Se mantienen los grupos de audio aparte.
+        val recortado = recortarMaestro(texto, TOPE_VIDEO_BPS)
+        ultimoVideo = "maestro HLS (tope ${TOPE_VIDEO_BPS / 1000} kbps)"
+        return VivoYT(videoId, info.name, maestro, soloAudio = false, esHls = true, maestroLocal = recortado)
+    }
+
+    /** Tope de datos del video en el dial (video + audio): alrededor de 480p. */
+    const val TOPE_VIDEO_BPS = 1_300_000L
+
+    /**
+     * Deja del maestro HLS solo las variantes con BANDWIDTH <= [tope]; si ninguna entra, la más
+     * chica. El resto (EXT-X-MEDIA de audio, cabeceras) queda igual.
+     */
+    internal fun recortarMaestro(texto: String, tope: Long): String {
+        val lineas = texto.lines()
+        val reBw = Regex("""(?<![-A-Z])BANDWIDTH=(\d+)""")
+        fun bw(linea: String) = reBw.find(linea)?.groupValues?.get(1)?.toLongOrNull() ?: Long.MAX_VALUE
+        fun esVariante(linea: String) = linea.trim().startsWith("#EXT-X-STREAM-INF:")
+        val anchos = lineas.filter(::esVariante).map(::bw)
+        if (anchos.isEmpty()) return texto
+        val limite = if (anchos.any { it <= tope }) tope else anchos.min()
+        val salida = ArrayList<String>(lineas.size)
+        var i = 0
+        while (i < lineas.size) {
+            val linea = lineas[i]
+            if (esVariante(linea)) {
+                // La variante es la línea de atributos más la URI que sigue (puede haber # o vacías en el medio)
+                var j = i + 1
+                while (j < lineas.size && (lineas[j].isBlank() || lineas[j].trim().startsWith("#"))) j++
+                if (bw(linea) <= limite) for (k in i..minOf(j, lineas.lastIndex)) salida += lineas[k]
+                i = j + 1
+            } else {
+                salida += linea
+                i++
+            }
+        }
+        return salida.joinToString("\n")
     }
 
     /** Una variante del maestro HLS (video+audio). */

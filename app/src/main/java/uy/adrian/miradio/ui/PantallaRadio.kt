@@ -395,8 +395,10 @@ fun PantallaRadio(
         audio.cargando && audio.quiereSonar -> "Conectando…"
         audio.quiereSonar -> buildString {
             append("● EN VIVO")
-            // Lo medido si ya hay; si no, el valor guardado de la emisora
-            val kbps = kbpsMedido?.takeIf { it > 0 } ?: stream?.bitrate?.takeIf { it > 0 }
+            // Lo medido si ya hay; si no, el valor guardado de la emisora (en canales de YouTube no:
+            // el guardado es fijo y no es real, sobre todo con video)
+            val kbps = kbpsMedido?.takeIf { it > 0 }
+                ?: if (YouTube.esYT(actual)) null else stream?.bitrate?.takeIf { it > 0 }
             kbps?.let { append(" · ${textoKbps(it)}") }
             Red.tipo(context).takeIf { it.isNotBlank() }?.let { append(" · $it") }
         }

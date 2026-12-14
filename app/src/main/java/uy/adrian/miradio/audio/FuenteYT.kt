@@ -3,6 +3,7 @@ package uy.adrian.miradio.audio
 import android.net.Uri
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -43,7 +44,17 @@ object FuenteYT {
         override fun addTransferListener(transferListener: TransferListener) =
             de.addTransferListener(transferListener)
 
+        /** De dónde se está leyendo ahora: la red ([de]) o el maestro recortado en memoria. */
+        private var actual: DataSource = de
+
         override fun open(dataSpec: DataSpec): Long {
+            // Maestro HLS de un vivo con video: se sirve ya recortado al tope de datos (480p), sin red
+            YouTube.maestroLocalDe(dataSpec.uri.toString())?.let { texto ->
+                val local = ByteArrayDataSource(texto.toByteArray(Charsets.UTF_8))
+                actual = local
+                return local.open(dataSpec)
+            }
+            actual = de
             try {
                 return de.open(dataSpec)
             } catch (e: IOException) {
@@ -57,9 +68,13 @@ object FuenteYT {
             }
         }
 
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = de.read(buffer, offset, length)
-        override fun getUri(): Uri? = de.uri
-        override fun getResponseHeaders(): Map<String, List<String>> = de.responseHeaders
-        override fun close() = de.close()
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = actual.read(buffer, offset, length)
+        override fun getUri(): Uri? = actual.uri
+        override fun getResponseHeaders(): Map<String, List<String>> = actual.responseHeaders
+        override fun close() {
+            val a = actual
+            actual = de
+            a.close()
+        }
     }
 }

@@ -33,11 +33,19 @@ object Espectro {
     @Volatile var mirando = false
 
     /**
-     * Posición de lo que suena por el parlante (ms del reproductor) y cuándo se tomó
+     * Posición de lo que suena por el parlante (ms desde el último arranque del audio) y cuándo se tomó
      * ([SystemClock.uptimeMillis]); -1 = no está sonando. La escribe el servicio de audio.
      */
     @Volatile var sonandoMs = -1L
     @Volatile var sonandoEn = 0L
+
+    /**
+     * Cuenta cuántas veces arrancó de cero el audio ([configurar]) y cuándo fue la última ([SystemClock.uptimeMillis]).
+     * El servicio la mira para anotar en qué posición del reproductor empezó esa cuenta, así [sonandoMs] queda en
+     * los mismos ms que las medidas aunque la posición del reproductor no arranque en 0 (vivos HLS).
+     */
+    @Volatile var epoca = 0
+    @Volatile var epocaEn = 0L
 
     /** Nivel de cada barra de 0 a 1, de graves (0) a agudos. */
     val niveles = FloatArray(BARRAS)
@@ -87,6 +95,8 @@ object Espectro {
             porVentana = (tasa / POR_SEGUNDO).coerceAtLeast(1)
         }
         reiniciar()
+        epocaEn = SystemClock.uptimeMillis()
+        epoca++
     }
 
     private fun reiniciar() {

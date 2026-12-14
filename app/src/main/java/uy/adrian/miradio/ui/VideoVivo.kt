@@ -37,7 +37,7 @@ import uy.adrian.miradio.data.Repositorio
 import uy.adrian.miradio.data.YouTube
 
 /** Tope de datos del video en el dial: alrededor de 480p. */
-private const val VIDEO_MAX_BPS = 1_300_000
+private const val VIDEO_MAX_BPS = YouTube.TOPE_VIDEO_BPS.toInt()
 
 /**
  * El video del canal de YouTube que suena, dentro del bloque del dial (se llega deslizando hacia
@@ -127,15 +127,18 @@ fun ModoVideoDial(verVideo: Boolean, player: Player?, sonando: Boolean, context:
     val quiere = verVideo && aLaVista
     SideEffect { ControlRemoto.viendoVideo = verVideo }
     LaunchedEffect(quiere, player) {
-        if (YouTube.conVideo == quiere) return@LaunchedEffect
-        YouTube.conVideo = quiere
+        // El tope se aplica siempre que llega el reproductor (el MediaController puede conectarse
+        // después de que conVideo ya cambió, o el servicio puede haberse recreado sin el tope)
         player?.let { p ->
             runCatching {
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                    .setMaxVideoBitrate(if (quiere) VIDEO_MAX_BPS else Int.MAX_VALUE)
-                    .build()
+                val b = p.trackSelectionParameters.buildUpon()
+                if (quiere) b.setMaxVideoBitrate(VIDEO_MAX_BPS).setMaxVideoSize(854, 480)
+                else b.setMaxVideoBitrate(Int.MAX_VALUE).setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                p.trackSelectionParameters = b.build()
             }
         }
+        if (YouTube.conVideo == quiere) return@LaunchedEffect
+        YouTube.conVideo = quiere
         val e = Repositorio.actual.value
         if (sonando && e != null && YouTube.esYT(e)) Reproductor.tocar(context, player, e)
     }

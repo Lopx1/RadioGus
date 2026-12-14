@@ -117,6 +117,46 @@ class YouTubeTest {
         assertEquals("https://x.test/itag/233/a.m3u8", YouTube.leerMaestroHls(conAudio, "https://x.test/m.m3u8").audioMasLiviano())
     }
 
+    @Test fun recortarMaestroAlTopeDeDatos() {
+        // Maestro real de un vivo de YouTube (Todo Noticias), con las URL acortadas
+        val maestro = """
+            #EXTM3U
+            #EXT-X-INDEPENDENT-SEGMENTS
+            #EXT-X-MEDIA:URI="https://x.test/itag/233/a.m3u8",TYPE=AUDIO,GROUP-ID="233",NAME="Default",DEFAULT=YES
+            #EXT-X-MEDIA:URI="https://x.test/itag/234/a.m3u8",TYPE=AUDIO,GROUP-ID="234",NAME="Default",DEFAULT=YES
+            #EXT-X-STREAM-INF:BANDWIDTH=507418,CODECS="avc1.4D4015,mp4a.40.5",RESOLUTION=426x240,AUDIO="233"
+            https://x.test/itag/133/v.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=962461,CODECS="avc1.4D401E,mp4a.40.2",RESOLUTION=640x360,AUDIO="234"
+            https://x.test/itag/134/v.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=1282517,CODECS="avc1.4D401F,mp4a.40.2",RESOLUTION=854x480,AUDIO="234"
+            https://x.test/itag/135/v.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=2447970,CODECS="avc1.4D401F,mp4a.40.2",RESOLUTION=1280x720,AUDIO="234"
+            https://x.test/itag/136/v.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=4561186,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="234"
+            https://x.test/itag/137/v.m3u8
+        """.trimIndent()
+        val r = YouTube.recortarMaestro(maestro, YouTube.TOPE_VIDEO_BPS)
+        val variantes = YouTube.leerMaestroHls(r, "https://x.test/m.m3u8").variantes
+        assertEquals(listOf(507418L, 962461L, 1282517L), variantes.map { it.anchoBanda })
+        assertEquals("https://x.test/itag/135/v.m3u8", variantes.maxByOrNull { it.anchoBanda }?.url)
+        assertEquals(2, YouTube.leerMaestroHls(r, "https://x.test/m.m3u8").audios.size) // los audios quedan
+        assertTrue(r.startsWith("#EXTM3U"))
+        assertTrue("1080p tendría que haberse ido", "4561186" !in r && "itag/137" !in r)
+
+        // Si ninguna entra en el tope, queda la más chica
+        val soloGrandes = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=2447970,RESOLUTION=1280x720
+            b.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=4561186,RESOLUTION=1920x1080
+            a.m3u8
+        """.trimIndent()
+        val g = YouTube.leerMaestroHls(YouTube.recortarMaestro(soloGrandes, 1_300_000), "https://x.test/m.m3u8").variantes
+        assertEquals(listOf(2447970L), g.map { it.anchoBanda })
+        // Sin variantes: igual
+        assertEquals("#EXTM3U", YouTube.recortarMaestro("#EXTM3U", 1_300_000))
+    }
+
     private fun bajar(url: String, max: Int): Pair<Int, ByteArray> {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000

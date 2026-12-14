@@ -53,7 +53,13 @@ object Medidor {
         override fun run() {
             val p = player ?: return
             val ahora = SystemClock.elapsedRealtime()
-            val cargado = bytes.getAndSet(0)
+            // Lo que Android cuenta como bajado por la app (lo que se gasta de verdad). Las cargas que informa
+            // el reproductor daban hasta 5 veces más que la red real con el video de YouTube (tele, 2026-12-14),
+            // así que quedan solo de respaldo por si el sistema no da el dato.
+            val rx = rxApp()
+            val cargado = if (rx >= 0 && rxBase >= 0) rx - rxBase else bytes.get()
+            rxBase = rx
+            bytes.set(0)
             val ms = ahora - desdeMs
             desdeMs = ahora
             val activo = p.playWhenReady && p.mediaItemCount > 0 &&
@@ -64,8 +70,15 @@ object Medidor {
     }
 
     /** Empieza una ventana nueva y borra la medición vieja (se pausó o cambió de radio). */
+    private var rxBase = -1L
+
+    /** Bytes bajados por esta app desde que arrancó el teléfono, o -1 si el sistema no lo informa. */
+    private fun rxApp(): Long =
+        android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()).let { if (it == android.net.TrafficStats.UNSUPPORTED.toLong()) -1L else it }
+
     private fun reiniciar() {
         bytes.set(0)
+        rxBase = rxApp()
         desdeMs = SystemClock.elapsedRealtime()
         handler.removeCallbacks(reloj)
         _kbps.value = null
