@@ -81,6 +81,10 @@ import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -237,7 +241,9 @@ fun PantallaRadio(
         DialogoPermisoVelocidad(TEXTO_PERMISO_VISOR, onContinuar = pedirUbicacion, onCerrar = { explicarVelocimetro = false })
     }
     val tocarVisor: () -> Unit = {
-        if (visorVelocidad) ponerVisorVelocidad(false)
+        // En la tele no hay GPS: OK sobre el visor abre la pantalla grande en vez de pedir la ubicación
+        if (ControlRemoto.sinTactil(context)) PantallaGrandePedido.mostrar()
+        else if (visorVelocidad) ponerVisorVelocidad(false)
         else if (Velocidad.tienePermiso(context)) ponerVisorVelocidad(true)
         else explicarVelocimetro = true
     }
@@ -292,11 +298,28 @@ fun PantallaRadio(
     // Control remoto de la tele: en un aparato sin pantalla táctil el dial arranca con el foco, y si llega
     // una flecha sin nada enfocado (MainActivity avisa), también va al dial
     val focoDial = remember { FocusRequester() }
+    // A dónde saltar con el control cuando el foco de Compose no encuentra vecino (ver MoverFocoLogico)
+    val focoVisor = remember { FocusRequester() }
+    val focoVolumen = remember { FocusRequester() }
+    val focoSintonia = remember { FocusRequester() }
+    val focoMemorias = remember { FocusRequester() }
+    val focosBloque = remember { mapOf(Bloque.VISOR to focoVisor, Bloque.DIAL to focoDial, Bloque.BOTONES to focoVolumen,
+        Bloque.SINTONIA to focoSintonia, Bloque.MEMORIAS to focoMemorias) }
+    // En qué bloque está el foco (null = en el riel de botones o en ninguno)
+    val bloqueConFoco = remember { arrayOfNulls<Bloque>(1) }
+    val focosRiel = remember { List(8) { FocusRequester() } }
+    val alFocoBloque: (Bloque, Boolean) -> Unit = { b, tiene ->
+        if (tiene) bloqueConFoco[0] = b else if (bloqueConFoco[0] == b) bloqueConFoco[0] = null
+    }
     val hayFoco = remember { booleanArrayOf(false) }
     LaunchedEffect(Unit) {
         if (ControlRemoto.sinTactil(context)) {
-            delay(150) // que el dial ya esté armado
-            if (!hayFoco[0]) runCatching { focoDial.requestFocus() }
+            // Que el dial ya esté armado. Android puede darle el foco al primer botón (el visor) justo después,
+            // por eso se mira dos veces: si no hay foco, o quedó en el visor sin que se apretara nada, va al dial
+            repeat(2) {
+                delay(if (it == 0) 150 else 500)
+                if (!hayFoco[0] || bloqueConFoco[0] == Bloque.VISOR) runCatching { focoDial.requestFocus() }
+            }
         }
     }
     LaunchedEffect(Unit) {
@@ -395,6 +418,7 @@ fun PantallaRadio(
                 kmh = kmh,
                 // Acomodando el diseño el toque es para mover el bloque, no para alternar
                 onTocar = if (editando) null else tocarVisor,
+                modifier = Modifier.focusRequester(focoVisor),
             )
             Bloque.DIAL -> BoxWithConstraints(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.visor).padding(4.dp),
@@ -464,6 +488,7 @@ fun PantallaRadio(
                 player, audio.quiereSonar, audio.error,
                 Modifier.fillMaxSize()
                     // Control remoto: ‹ › bajan y suben el volumen, OK pone pausa o play
+                    .focusRequester(focoVolumen)
                     .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
                     .teclasTv(
                         onIzquierda = { Reproductor.volumen(context, subir = false); true },
@@ -480,6 +505,7 @@ fun PantallaRadio(
                 banda, deLaBanda, aguja, mover, soltar,
                 Modifier.fillMaxSize()
                     // Control remoto: igual que el dial
+                    .focusRequester(focoSintonia)
                     .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
                     .teclasTv(
                         onIzquierda = { saltarCon(-1); true },
@@ -493,6 +519,7 @@ fun PantallaRadio(
             )
             Bloque.MEMORIAS -> Memorias(
                 favoritos, actual, diseno.letra(Letra.MEMORIAS_NUMERO, acostado), diseno.letra(Letra.MEMORIAS_NOMBRE, acostado),
+                focoPrimera = focoMemorias,
                 onTocar = { Reproductor.tocar(context, player, it) },
                 onTocarVacia = { mostrarCartel("Mantené presionado para guardar la radio actual") },
                 onGuardar = { indice ->
@@ -509,7 +536,33 @@ fun PantallaRadio(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Retro.fondo).onFocusChanged { hayFoco[0] = it.hasFocus }) {
+    Box(
+        Modifier.fillMaxSize().background(Retro.fondo).onFocusChanged { hayFoco[0] = it.hasFocus }
+            // Control remoto, fuera de edición: arriba / abajo que ningún bloque usó. Primero lo de siempre (el foco
+            // de Compose va al vecino de verdad); si no hay nadie arriba o abajo (el dial de un diseño en una sola
+            // fila, por ejemplo, que usa ‹ › para cambiar de radio), arriba salta al bloque de su izquierda y abajo
+            // al de su derecha, así ningún bloque queda sin poder alcanzarse.
+            .onKeyEvent { ev ->
+                if (editando || ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val arriba = when (ev.key) {
+                    Key.DirectionUp -> true
+                    Key.DirectionDown -> false
+                    else -> return@onKeyEvent false
+                }
+                if (focusManager.moveFocus(if (arriba) FocusDirection.Up else FocusDirection.Down)) return@onKeyEvent true
+                val desde = bloqueConFoco[0] ?: return@onKeyEvent false
+                val cajas = diseno.cajas(acostado)
+                val hacia = bloqueDeLaFila(cajas, desde, izquierda = arriba)
+                if (hacia != null) return@onKeyEvent runCatching { focosBloque.getValue(hacia).requestFocus() }.isSuccess
+                // Abajo y nadie a la derecha (el volumen, que usa ‹ › para el volumen): se pasa al riel de botones,
+                // al que está a la altura del bloque. Si no, con el diseño de fábrica no habría cómo llegar al riel.
+                val yo = cajas[desde]
+                if (arriba || yo == null || !acostado) return@onKeyEvent false
+                val botones = if (editando) 5 else 6
+                val i = ((yo.y + yo.h / 2f) * botones).toInt().coerceIn(0, botones - 1)
+                runCatching { focosRiel[i].requestFocus() }.isSuccess
+            },
+    ) {
         val horizontal = acostado
         // Cada modo del dial tiene sus propias cajas (el modo Perilla suma la de sintonía)
         val cajas = diseno.cajas(horizontal)
@@ -626,14 +679,14 @@ fun PantallaRadio(
         if (horizontal) {
             Row(Modifier.fillMaxSize()) {
                 AreaBloques(Modifier.weight(1f).fillMaxHeight(), cajas, editando, aplicarCajas, diseno, horizontal, cambiarLetra,
-                    estadoEdicion, tv, focosMarco, salirDeEdicion) { contenido(it) }
-                Riel(acciones, vertical = true, Modifier.width(76.dp).fillMaxHeight())
+                    estadoEdicion, tv, focosMarco, salirDeEdicion, alFocoBloque) { contenido(it) }
+                Riel(acciones, vertical = true, focosRiel, Modifier.width(76.dp).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 AreaBloques(Modifier.weight(1f).fillMaxWidth(), cajas, editando, aplicarCajas, diseno, horizontal, cambiarLetra,
-                    estadoEdicion, tv, focosMarco, salirDeEdicion) { contenido(it) }
-                Riel(acciones, vertical = false, Modifier.fillMaxWidth().height(64.dp))
+                    estadoEdicion, tv, focosMarco, salirDeEdicion, alFocoBloque) { contenido(it) }
+                Riel(acciones, vertical = false, focosRiel, Modifier.fillMaxWidth().height(64.dp))
             }
         }
 
@@ -682,6 +735,19 @@ fun PantallaRadio(
     }
 }
 
+/**
+ * El bloque que está al lado en la misma fila (se pisan en vertical): el más cercano a la izquierda o a la derecha.
+ * Sirve cuando arriba o abajo no hay nada y el bloque usa ‹ › para otra cosa.
+ */
+private fun bloqueDeLaFila(cajas: Map<Bloque, Caja>, desde: Bloque, izquierda: Boolean): Bloque? {
+    val yo = cajas[desde] ?: return null
+    return cajas.filter { (b, c) ->
+        b != desde &&
+            minOf(yo.y + yo.h, c.y + c.h) - maxOf(yo.y, c.y) > 0.25f * minOf(yo.h, c.h) &&
+            if (izquierda) c.x + c.w / 2f < yo.x + yo.w / 2f else c.x + c.w / 2f > yo.x + yo.w / 2f
+    }.minByOrNull { (_, c) -> abs((c.x + c.w / 2f) - (yo.x + yo.w / 2f)) }?.key
+}
+
 private class Accion(
     val icono: ImageVector?,
     val nombre: String,
@@ -695,11 +761,12 @@ private class Accion(
 )
 
 /** Columna (acostado) o fila (parado) con todos los botones de la app. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun Riel(acciones: List<Accion>, vertical: Boolean, modifier: Modifier) {
-    val item: @Composable (Accion, Modifier) -> Unit = { a, mod ->
+private fun Riel(acciones: List<Accion>, vertical: Boolean, focos: List<FocusRequester>, modifier: Modifier) {
+    val item: @Composable (Int, Accion, Modifier) -> Unit = { i, a, mod ->
         Column(
-            mod.clip(RoundedCornerShape(8.dp)).clickable(enabled = a.habilitada, role = Role.Button, onClick = a.onClick)
+            mod.clip(RoundedCornerShape(8.dp)).focusRequester(focos[i]).clickable(enabled = a.habilitada, role = Role.Button, onClick = a.onClick)
                 .semantics { a.estado?.let { stateDescription = it } }
                 .padding(2.dp)
                 .graphicsLayer { alpha = if (a.habilitada) 1f else 0.35f },
@@ -729,13 +796,22 @@ private fun Riel(acciones: List<Accion>, vertical: Boolean, modifier: Modifier) 
             Text(a.nombre, color = Retro.texto, fontSize = tam(12f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+    // Al riel se entra de costado (desde los bloques de al lado): con arriba o abajo desde un bloque, Compose
+    // saltaba al botón del riel que queda "más arriba", lejos de donde se estaba
+    val soloDeCostado = Modifier.focusProperties {
+        enter = { d ->
+            val cruza = if (vertical) d == FocusDirection.Up || d == FocusDirection.Down
+            else d == FocusDirection.Left || d == FocusDirection.Right
+            if (cruza) FocusRequester.Cancel else FocusRequester.Default
+        }
+    }.focusGroup()
     if (vertical) {
-        Column(modifier.background(Retro.barra).padding(vertical = 4.dp)) {
-            acciones.forEach { item(it, Modifier.fillMaxWidth().weight(1f)) }
+        Column(modifier.then(soloDeCostado).background(Retro.barra).padding(vertical = 4.dp)) {
+            acciones.forEachIndexed { i, a -> item(i, a, Modifier.fillMaxWidth().weight(1f)) }
         }
     } else {
-        Row(modifier.background(Retro.barra).padding(horizontal = 4.dp)) {
-            acciones.forEach { item(it, Modifier.fillMaxHeight().weight(1f)) }
+        Row(modifier.then(soloDeCostado).background(Retro.barra).padding(horizontal = 4.dp)) {
+            acciones.forEachIndexed { i, a -> item(i, a, Modifier.fillMaxHeight().weight(1f)) }
         }
     }
 }
@@ -771,6 +847,8 @@ private fun AreaBloques(
     tv: Boolean,
     focosMarco: Map<Bloque, FocusRequester>,
     onSalir: () -> Unit,
+    /** Un bloque ganó o perdió el foco del control (fuera de edición). */
+    onFoco: (Bloque, Boolean) -> Unit,
     contenido: @Composable (Bloque) -> Unit,
 ) {
     var arrastre by remember { mutableStateOf<Arrastre?>(null) }
@@ -829,7 +907,8 @@ private fun AreaBloques(
                             width = (anchoTotal * c.w - hueco).coerceAtLeast(20.dp),
                             height = (altoTotal * c.h - hueco).coerceAtLeast(20.dp),
                         )
-                        .graphicsLayer { alpha = if (agarrado) 0.6f else 1f },
+                        .graphicsLayer { alpha = if (agarrado) 0.6f else 1f }
+                        .then(if (editando) Modifier else Modifier.onFocusChanged { onFoco(b, it.hasFocus) }),
                 ) {
                     // Editando, lo de adentro no toma el foco del control: lo toma el marco del bloque
                     CompositionLocalProvider(LocalEditandoDiseno provides editando) { contenido(b) }
@@ -1124,6 +1203,7 @@ private fun Visor(
     kmh: Int? = null,
     /** Tocar el visor (alterna frecuencia y velocidad); null = no se puede tocar (acomodando el diseño). */
     onTocar: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val hora by horaActual()
     val gastoMucho by Consumo.pasoElTope.collectAsState()
@@ -1142,7 +1222,7 @@ private fun Visor(
                             okMantenido = false
                             false
                         } else {
-                            if (!okMantenido && ev.nativeKeyEvent.eventTime - okDesde >= 500L) {
+                            if (!okMantenido && okMantenidoYa(ev.nativeKeyEvent, okDesde)) {
                                 okMantenido = true
                                 PantallaGrandePedido.mostrar()
                             }
@@ -1162,7 +1242,7 @@ private fun Visor(
             )
     } else Modifier
     BoxWithConstraints(
-        Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).then(tocable).background(Retro.visor),
+        modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).then(tocable).background(Retro.visor),
     ) {
     // Bloque chico: menos margen, así queda lugar para lo que importa
     val margenH = if (maxWidth < 140.dp) 4.dp else 10.dp
@@ -1383,6 +1463,8 @@ private fun Memorias(
     onTocar: (Emisora) -> Unit,
     onTocarVacia: () -> Unit,
     onGuardar: (Int) -> Unit,
+    /** Lo toma la primera memoria: a ella salta el control cuando el foco de Compose no encuentra a dónde ir. */
+    focoPrimera: FocusRequester = remember { FocusRequester() },
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val espacio = 5.dp
@@ -1410,6 +1492,7 @@ private fun Memorias(
                             fila.forEach { i ->
                                 val e = favoritas.getOrNull(i)
                                 MemoriaBoton(
+                                    if (i == 0) Modifier.focusRequester(focoPrimera) else Modifier,
                                     e, i + 1, e != null && e.id == actual?.id, ancho, alto, numero, nombre, nombreLista, hayNombre,
                                     onTocar = { if (e != null) onTocar(e) else onTocarVacia() },
                                     onMantener = { onGuardar(i) },
@@ -1426,6 +1509,7 @@ private fun Memorias(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MemoriaBoton(
+    modifier: Modifier,
     /** null = lugar vacío: se ve solo el número de memoria, apagado. */
     e: Emisora?,
     numeroMemoria: Int,
@@ -1443,7 +1527,7 @@ private fun MemoriaBoton(
     var okDesde by remember { mutableLongStateOf(0L) }
     var okMantenido by remember { mutableStateOf(false) }
     Column(
-        Modifier.width(ancho).height(alto)
+        modifier.width(ancho).height(alto)
             .onPreviewKeyEvent { ev ->
                 val esOk = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
                 if (!esOk) return@onPreviewKeyEvent false
@@ -1454,7 +1538,7 @@ private fun MemoriaBoton(
                             okMantenido = false
                             false
                         } else {
-                            if (!okMantenido && ev.nativeKeyEvent.eventTime - okDesde >= 500L) {
+                            if (!okMantenido && okMantenidoYa(ev.nativeKeyEvent, okDesde)) {
                                 okMantenido = true
                                 onMantener()
                             }

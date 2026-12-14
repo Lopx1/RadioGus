@@ -73,6 +73,13 @@ object ControlRemoto {
 }
 
 /**
+ * OK mantenido con el control: una repetición de la tecla cuando ya pasó medio segundo desde que se apretó
+ * (o cuando Android la marcó como "mantenida", que es lo que manda `adb shell input keyevent --longpress`).
+ */
+fun okMantenidoYa(ev: android.view.KeyEvent, desde: Long): Boolean =
+    ev.repeatCount > 0 && (ev.eventTime - desde >= 500L || (ev.flags and android.view.KeyEvent.FLAG_LONG_PRESS) != 0)
+
+/**
  * Borde grueso del color del visor (y un poco más grande) cuando el elemento tiene el foco del control remoto.
  * Va ANTES de lo que toma el foco (focusable, clickable, un TextButton…): también se prende si el
  * foco lo tiene algo de adentro. Con el dedo no cambia nada: en el teléfono nunca hay foco.

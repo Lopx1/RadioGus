@@ -189,6 +189,15 @@ fun CartelLetras(
     val focos = remember(letras) { List(letras.size * 2) { FocusRequester() } }
     var tuvoFoco by remember { mutableStateOf(false) }
     var conFoco by remember { mutableStateOf(false) }
+    // Pasar el foco de un botón a otro del cartel pasa un instante por "sin foco": no se sale del paso al instante,
+    // se espera un momento y solo se sale si el foco de verdad no volvió
+    var sinFoco by remember { mutableStateOf(false) }
+    LaunchedEffect(sinFoco) {
+        if (!sinFoco) return@LaunchedEffect
+        delay(300)
+        if (!conFoco && estado.modo == MODO_LETRA && estado.bloque == bloque) estado.modo = MODO_NADA
+        sinFoco = false
+    }
     val largo = remember { booleanArrayOf(false) }
 
     if (tv) {
@@ -248,8 +257,10 @@ fun CartelLetras(
         .then(teclas)
         .onFocusChanged {
             conFoco = it.hasFocus
-            if (it.hasFocus) tuvoFoco = true
-            else if (tuvoFoco && estado.modo == MODO_LETRA && estado.bloque == bloque) estado.modo = MODO_NADA
+            if (it.hasFocus) {
+                tuvoFoco = true
+                sinFoco = false
+            } else if (tuvoFoco && estado.modo == MODO_LETRA && estado.bloque == bloque) sinFoco = true
         }
         .clip(forma)
         .background(Retro.barra.copy(alpha = 0.94f))
