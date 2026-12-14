@@ -158,6 +158,7 @@ class Nivelador : BaseAudioProcessor() {
         var lineal = dbALineal(gananciaDb)
         // Barras de la pantalla grande: solo si alguien las está mirando
         val espectro = Espectro.mirando
+        if (espectro) Espectro.marcar(muestrasDesdeArranque)
 
         for (c in 0 until cuadros) {
             var mono = 0f
@@ -207,7 +208,8 @@ class Nivelador : BaseAudioProcessor() {
             for (k in 0 until n) pico = max(pico, abs(muestra[k] * g))
             limite = if (pico * limite > TECHO) TECHO / pico else 1f - (1f - limite) * limiteSuelta
             val total = g * limite
-            if (espectro) Espectro.muestra(mono * total)
+            // Sin el limitador de picos, que aplanaría justo los golpes que tienen que hacer saltar las barras
+            if (espectro) Espectro.muestra(mono * g)
             for (k in 0 until n) {
                 val v = (muestra[k] * total).coerceIn(-1f, 1f)
                 salida.putShort((v * 32767f).toInt().toShort())

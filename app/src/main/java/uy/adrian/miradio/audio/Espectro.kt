@@ -1,5 +1,6 @@
 package uy.adrian.miradio.audio
 
+import android.os.SystemClock
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log10
@@ -31,6 +32,13 @@ object Espectro {
     /** true mientras la pantalla grande está a la vista. */
     @Volatile var mirando = false
 
+    /**
+     * Posición de lo que suena por el parlante (ms del reproductor) y cuándo se tomó
+     * ([SystemClock.uptimeMillis]); -1 = no está sonando. La escribe el servicio de audio.
+     */
+    @Volatile var sonandoMs = -1L
+    @Volatile var sonandoEn = 0L
+
     /** Nivel de cada barra de 0 a 1, de graves (0) a agudos. */
     val niveles = FloatArray(BARRAS)
 
@@ -47,6 +55,15 @@ object Espectro {
     private val suma = DoubleArray(BARRAS)
     private var cuenta = 0
     private var porVentana = 1
+    /** Cuadros de audio medidos desde el último arranque (para saber a qué ms del reproductor corresponde cada medida). */
+    private var cuadro = 0L
+
+    // ---- Historial: las barras se miden ~0,4 s antes de que el sonido salga por el parlante ----
+    // (medido en la tele 2026-12-14: 367 a 442 ms). Se guardan con su ms y se muestran a tiempo.
+    private const val HISTORIAL = 128 // a 40 por segundo, 3,2 s
+    private val tiempos = LongArray(HISTORIAL) { Long.MIN_VALUE }
+    private val historial = FloatArray(HISTORIAL * BARRAS)
+    @Volatile private var escritos = 0
 
     /** Arma los filtros para la frecuencia de muestreo (si cambió). Llamar desde el hilo de audio. */
     fun configurar(tasaNueva: Int) {
@@ -75,11 +92,38 @@ object Espectro {
     private fun reiniciar() {
         x1.fill(0.0); x2.fill(0.0); y1.fill(0.0); y2.fill(0.0); suma.fill(0.0)
         cuenta = 0
+        cuadro = 0
+        tiempos.fill(Long.MIN_VALUE)
+    }
+
+    /** Antes de cada tanda de muestras: cuántos cuadros lleva el audio desde el arranque. */
+    fun marcar(cuadrosDesdeArranque: Long) {
+        cuadro = cuadrosDesdeArranque
+    }
+
+    /**
+     * Copia en [destino] las barras de lo que suena ahora por el parlante, o ceros si no suena nada.
+     * Llamar desde la pantalla.
+     */
+    fun nivelesAhora(destino: FloatArray, ahoraUptime: Long) {
+        val pos = sonandoMs
+        if (pos < 0) { destino.fill(0f); return }
+        val ms = pos + (ahoraUptime - sonandoEn).coerceIn(0L, 1000L)
+        // La medida más nueva que ya debería haber sonado
+        var mejor = -1
+        var mejorT = Long.MIN_VALUE
+        for (k in 0 until HISTORIAL) {
+            val t = tiempos[k]
+            if (t != Long.MIN_VALUE && t <= ms && t > mejorT) { mejorT = t; mejor = k }
+        }
+        if (mejor < 0 || ms - mejorT > 300) { destino.fill(0f); return }
+        System.arraycopy(historial, mejor * BARRAS, destino, 0, BARRAS)
     }
 
     /** Una muestra mono (-1..1). Llamar desde el hilo de audio solo si [mirando]. */
     fun muestra(v: Float) {
         if (tasa == 0) return
+        cuadro++
         val x = v.toDouble()
         for (i in 0 until BARRAS) {
             val y = b0[i] * x + b2[i] * x2[i] - a1[i] * y1[i] - a2[i] * y2[i]
@@ -97,11 +141,17 @@ object Espectro {
                 suma[i] = 0.0
             }
             cuenta = 0
+            // Al historial, con el ms del medio de la ventana
+            val k = escritos % HISTORIAL
+            System.arraycopy(niveles, 0, historial, k * BARRAS, BARRAS)
+            tiempos[k] = (cuadro - porVentana / 2) * 1000L / tasa
+            escritos = k + 1
         }
     }
 
     /** Sin sonido (pausa o se dejó de mirar): las barras bajan a cero. */
     fun apagar() {
         niveles.fill(0f)
+        tiempos.fill(Long.MIN_VALUE)
     }
 }

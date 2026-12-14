@@ -1,5 +1,6 @@
 package uy.adrian.miradio.ui
 
+import android.os.SystemClock
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -161,7 +163,8 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
             Brush.verticalGradient(
                 listOf(lerp(fondoTema, Color.Black, 0.75f), lerp(fondoTema, Color.Black, 0.55f), lerp(fondoTema, Color.Black, 0.85f)),
             ),
-        ),
+        // El fondo llega a los bordes, pero nada queda debajo de los botones de Android ni de la barra de arriba
+        ).safeDrawingPadding(),
     ) {
         val horizontal = maxWidth > maxHeight
         // Medida de todo: 1 = el diseño base (960x540 apaisado, 360x640 parado)
@@ -471,13 +474,14 @@ private fun TextoQueEntra(
 /** Alturas animadas de cada barra (0..1) y sus picos, compartidas por los estilos. */
 private class Niveles(n: Int) {
     val alto = FloatArray(n)
+    val objetivo = FloatArray(n)
     val pico = FloatArray(n)
     val picoEspera = FloatArray(n)
     /** Cambia en cada cuadro: leerlo al dibujar hace que se redibuje. */
     var cuadro by mutableLongStateOf(0L)
 }
 
-/** Sigue a [Espectro.niveles] cuadro a cuadro: sube rápido y baja suave, como los equipos de antes. */
+/** Sigue a [Espectro.nivelesAhora] cuadro a cuadro: sube de golpe y baja suave, como los equipos de antes. */
 @Composable
 private fun rememberNiveles(): Niveles {
     val n = Espectro.BARRAS
@@ -488,10 +492,13 @@ private fun rememberNiveles(): Niveles {
             withFrameNanos { ahora ->
                 val dt = if (antes == 0L) 0.016f else ((ahora - antes) / 1e9f).coerceIn(0f, 0.1f)
                 antes = ahora
+                // Lo que suena ahora por el parlante (las medidas llegan ~0,4 s antes)
+                Espectro.nivelesAhora(v.objetivo, SystemClock.uptimeMillis())
                 for (i in 0 until n) {
-                    val objetivo = Espectro.niveles[i]
-                    v.alto[i] = if (objetivo > v.alto[i]) v.alto[i] + (objetivo - v.alto[i]) * 0.6f
-                    else maxOf(objetivo, v.alto[i] - 1.6f * dt)
+                    val objetivo = v.objetivo[i]
+                    // Sube de golpe y baja rápido, así se ven los golpes de la música
+                    v.alto[i] = if (objetivo > v.alto[i]) objetivo
+                    else maxOf(objetivo, v.alto[i] - 2.4f * dt)
                     if (v.alto[i] >= v.pico[i]) {
                         v.pico[i] = v.alto[i]
                         v.picoEspera[i] = 0.5f

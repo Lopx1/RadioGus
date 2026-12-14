@@ -206,6 +206,19 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // si se desconectan los auriculares, pausa
             .setWakeMode(C.WAKE_MODE_NETWORK)  // sigue con la pantalla apagada
             .build()
+        // Barras de la pantalla grande: les avisa qué ms está saliendo por el parlante
+        val reloj = object : Runnable {
+            override fun run() {
+                if (uy.adrian.miradio.audio.Espectro.mirando && player.isPlaying) {
+                    uy.adrian.miradio.audio.Espectro.sonandoMs = player.currentPosition
+                    uy.adrian.miradio.audio.Espectro.sonandoEn = android.os.SystemClock.uptimeMillis()
+                } else {
+                    uy.adrian.miradio.audio.Espectro.sonandoMs = -1L
+                }
+                handler.postDelayed(this, 100)
+            }
+        }
+        handler.post(reloj)
 
         val sesionAudio = Util.generateAudioSessionIdV21(this)
         player.setAudioSessionId(sesionAudio)
