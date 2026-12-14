@@ -69,7 +69,7 @@ object ControlRemoto {
 }
 
 /**
- * Borde naranja grueso (y un poco más grande) cuando el elemento tiene el foco del control remoto.
+ * Borde grueso del color del visor (y un poco más grande) cuando el elemento tiene el foco del control remoto.
  * Va ANTES de lo que toma el foco (focusable, clickable, un TextButton…): también se prende si el
  * foco lo tiene algo de adentro. Con el dedo no cambia nada: en el teléfono nunca hay foco.
  */
@@ -90,7 +90,7 @@ fun Modifier.focoTv(
         }
         .then(
             if (enfocado) {
-                Modifier.background(Color.White.copy(alpha = 0.08f), forma).border(grosor, Retro.acento, forma)
+                Modifier.background(Color.White.copy(alpha = 0.08f), forma).border(grosor, Retro.digito, forma)
             } else Modifier,
         )
 }
@@ -162,7 +162,7 @@ private class NodoFocoTv(
         val esquina = CornerRadius(8.dp.toPx())
         drawRoundRect(Color.White.copy(alpha = 0.12f), cornerRadius = esquina)
         drawRoundRect(
-            Retro.acento,
+            Retro.digito,
             topLeft = Offset(g / 2f, g / 2f),
             size = Size(size.width - g, size.height - g),
             cornerRadius = esquina,

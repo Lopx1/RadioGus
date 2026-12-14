@@ -1,5 +1,8 @@
 package uy.adrian.miradio.ui
 
+import androidx.media3.common.C
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableStateOf
 import android.content.Context
 import android.view.SurfaceView
 import androidx.compose.foundation.background
@@ -72,8 +75,23 @@ fun VideoVivo(player: Player?, modifier: Modifier = Modifier) {
             modifier = if (proporcion > 0f) Modifier.aspectRatio(proporcion) else Modifier.fillMaxSize(),
         )
         if (proporcion <= 0f) {
+            // Si a los 12 s no hay imagen, decir por qué (para saber qué arreglar)
+            var demora by remember { mutableStateOf(false) }
+            LaunchedEffect(player) {
+                demora = false
+                delay(12_000)
+                demora = true
+            }
+            val detalle = if (!demora) null else {
+                val tieneVideo = runCatching {
+                    player?.currentTracks?.groups?.any { it.type == C.TRACK_TYPE_VIDEO } == true
+                }.getOrDefault(false)
+                val origen = YouTube.ultimoVideo ?: "no se pidió con video"
+                if (tieneVideo) "Llega video pero no se dibuja ($origen)"
+                else "La transmisión llegó sin imagen ($origen)"
+            }
             Text(
-                "Cargando el video…",
+                detalle ?: "Cargando el video…",
                 color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(8.dp),
             )

@@ -249,6 +249,9 @@ object YouTube {
      * liviana, ~480p). Con false, solo audio (lo de siempre, gasta poco). Lo cambia la pantalla.
      */
     @Volatile var conVideo = false
+
+    /** Qué se consiguió la última vez que se pidió el vivo con video (para el cartel si no hay imagen). */
+    @Volatile var ultimoVideo: String? = null
     private val resueltas = ConcurrentHashMap<String, Resuelta>()
 
     /** "yt://<canalId>" para un canal. */
@@ -382,7 +385,21 @@ object YouTube {
      * por debajo (en YouTube suele ser 480p), así no se gastan datos de más. null si no hay maestro.
      */
     private fun elegirConVideo(info: StreamInfo, videoId: String): VivoYT? {
-        val maestro = info.hlsUrl?.takeIf { it.isNotBlank() } ?: return null
+        // 1) Video con sonido que NewPipe ya entrega como HLS: el más grande hasta 480p
+        val conSonido = info.videoStreams.filter { it.isUrl && !it.isVideoOnly && it.deliveryMethod == DeliveryMethod.HLS }
+        val muxeado = conSonido.filter { it.height in 1..480 }.maxByOrNull { it.height }
+            ?: conSonido.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
+        if (muxeado != null) {
+            ultimoVideo = "video ${muxeado.height}p"
+            return VivoYT(videoId, info.name, muxeado.content, soloAudio = false, esHls = true)
+        }
+        // 2) El maestro HLS del vivo
+        val maestro = info.hlsUrl?.takeIf { it.isNotBlank() }
+        if (maestro == null) {
+            ultimoVideo = "YouTube no mandó video para este vivo"
+            return null
+        }
+        ultimoVideo = "maestro HLS"
         val texto = DescargadorYT.get(maestro).takeIf { it.responseCode() == 200 }?.responseBody()
             ?: return VivoYT(videoId, info.name, maestro, soloAudio = false, esHls = true)
         val variantes = leerMaestroHls(texto, maestro).variantes
