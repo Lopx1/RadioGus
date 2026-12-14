@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -88,6 +89,7 @@ fun VideoVivo(player: Player?, modifier: Modifier = Modifier) {
 fun ModoVideoDial(verVideo: Boolean, player: Player?, sonando: Boolean, context: Context = LocalContext.current) {
     val aLaVista by EstadoApp.aLaVista.collectAsState()
     val quiere = verVideo && aLaVista
+    SideEffect { ControlRemoto.viendoVideo = verVideo }
     LaunchedEffect(quiere, player) {
         if (YouTube.conVideo == quiere) return@LaunchedEffect
         YouTube.conVideo = quiere

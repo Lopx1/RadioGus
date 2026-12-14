@@ -1,5 +1,6 @@
 package uy.adrian.miradio.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.runtime.mutableLongStateOf
@@ -156,6 +157,7 @@ fun PantallaRadio(
     // Dial o video del vivo (solo con un canal de YouTube puesto)
     val esCanalYT = YouTube.esYT(actual)
     val paginaDial = rememberPagerState(pageCount = { 2 })
+    val alcancePager = rememberCoroutineScope()
     LaunchedEffect(esCanalYT) { if (!esCanalYT && paginaDial.currentPage != 0) paginaDial.scrollToPage(0) }
     ModoVideoDial(verVideo = esCanalYT && paginaDial.settledPage == 1, player = player, sonando = audio.quiereSonar)
     val stream by Repositorio.streamActual.collectAsState()
@@ -359,6 +361,21 @@ fun PantallaRadio(
                             onDerecha = { saltarCon(1); true },
                             onOk = { Reproductor.playPausa(context, player); true },
                         )
+                        // Canal de YouTube: abajo pasa al video y arriba vuelve al dial (si no, el foco sigue de largo)
+                        .onKeyEvent { ev ->
+                            if (!esCanalYT || ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                            when {
+                                ev.key == Key.DirectionDown && paginaDial.currentPage == 0 -> {
+                                    alcancePager.launch { paginaDial.animateScrollToPage(1) }
+                                    true
+                                }
+                                ev.key == Key.DirectionUp && paginaDial.currentPage == 1 -> {
+                                    alcancePager.launch { paginaDial.animateScrollToPage(0) }
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
                         .focusable()
                         .semantics { contentDescription = "Dial. Arrastrá para cambiar de radio" },
                     contentAlignment = Alignment.Center,

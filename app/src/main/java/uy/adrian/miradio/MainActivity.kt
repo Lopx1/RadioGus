@@ -166,9 +166,11 @@ class MainActivity : ComponentActivity() {
                 // Tele: si suena y nadie toca el control un rato, la pantalla grande con las barras
                 val esTele = remember { ControlRemoto.sinTactil(this@MainActivity) }
                 var grande by remember { mutableStateOf(false) }
-                LaunchedEffect(esTele, audio.quiereSonar, pantalla, ultimaActividad) {
+                val viendoVideo = ControlRemoto.viendoVideo
+                LaunchedEffect(esTele, audio.quiereSonar, pantalla, ultimaActividad, viendoVideo) {
                     grande = false
-                    if (esTele && audio.quiereSonar && pantalla == "radio") {
+                    // Mirando el video de YouTube no se tapa con la pantalla grande
+                    if (esTele && audio.quiereSonar && pantalla == "radio" && !viendoVideo) {
                         delay(PANTALLA_GRANDE_MS)
                         grande = true
                     }

@@ -50,6 +50,9 @@ object ControlRemoto {
     var pedidosDeFoco by mutableIntStateOf(0)
         private set
 
+    /** true mientras se ve el video de YouTube en el dial: ahí no aparece la pantalla grande. */
+    var viendoVideo by mutableStateOf(false)
+
     /** true mientras la pantalla principal está a la vista (la que sabe adónde mandar el foco). */
     var radioALaVista = false
 
