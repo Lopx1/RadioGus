@@ -1,5 +1,6 @@
 package uy.adrian.miradio.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.input.key.onKeyEvent
@@ -376,7 +377,7 @@ fun PantallaRadio(
                                 else -> false
                             }
                         }
-                        .focusable()
+                        .focusable(enabled = !editando)
                         .semantics { contentDescription = "Dial. Arrastrá para cambiar de radio" },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -419,7 +420,7 @@ fun PantallaRadio(
                         onDerecha = { Reproductor.volumen(context, subir = true); true },
                         onOk = { Reproductor.playPausa(context, player); true },
                     )
-                    .focusable()
+                    .focusable(enabled = !editando)
                     .clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
                 escala = diseno.letra(Letra.BOTONES_ICONOS, acostado),
                 tipo = diseno.perilla,
@@ -435,7 +436,7 @@ fun PantallaRadio(
                         onDerecha = { saltarCon(1); true },
                         onOk = { Reproductor.playPausa(context, player); true },
                     )
-                    .focusable()
+                    .focusable(enabled = !editando)
                     .clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
                 escala = diseno.letra(Letra.SINTONIA_PERILLA, acostado),
                 tipo = diseno.perilla,
@@ -731,7 +732,8 @@ private fun AreaBloques(
                         )
                         .graphicsLayer { alpha = if (agarrado) 0.6f else 1f },
                 ) {
-                    contenido(b)
+                    // Editando, lo de adentro no toma el foco del control: lo toma el marco del bloque
+                    CompositionLocalProvider(LocalEditandoDiseno provides editando) { contenido(b) }
                     if (editando) {
                         MarcoEdicion(
                             b, fija, anchoPx, altoPx,
@@ -1342,7 +1344,7 @@ private fun MemoriaBoton(
             .clip(RoundedCornerShape(5.dp))
             .background(if (elegida) Retro.memoriaElegida else Retro.memoria)
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))
-            .combinedClickable(onClick = onTocar, onLongClick = onMantener)
+            .combinedClickable(enabled = !LocalEditandoDiseno.current, onClick = onTocar, onLongClick = onMantener)
             .semantics {
                 contentDescription = if (e == null) "Memoria $numeroMemoria vacía. Mantené presionado para guardar la radio actual"
                 else "Memoria $numeroMemoria: ${e.nombre}. Mantené presionado para guardar aquí la radio actual"

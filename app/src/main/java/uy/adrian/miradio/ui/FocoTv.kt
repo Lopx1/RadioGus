@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 // ---------- Control remoto de la tele (D-pad): foco bien visible y teclas ----------
+
+/** true dentro de los bloques mientras se edita el diseño: ahí los botones no toman el foco del control. */
+val LocalEditandoDiseno = compositionLocalOf { false }
 
 /** Grosor del borde de foco: se tiene que ver de lejos, desde el sillón. */
 private val GROSOR_FOCO = 4.dp

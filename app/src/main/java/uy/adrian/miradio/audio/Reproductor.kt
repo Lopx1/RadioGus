@@ -48,6 +48,10 @@ object Reproductor {
             )
         }
         val metadata = MediaMetadata.Builder()
+            // Título = la radio: si no, la tele y Android muestran "Desconocido" (lo que suena llega aparte)
+            .setTitle(e.nombre)
+            .setDisplayTitle(e.nombre)
+            .setStation(e.nombre)
             .setArtist(e.nombre)
             .setAlbumTitle(e.etiqueta())
             .setIsPlayable(true)
