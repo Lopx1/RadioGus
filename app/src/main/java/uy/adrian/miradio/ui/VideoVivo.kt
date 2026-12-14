@@ -1,0 +1,104 @@
+package uy.adrian.miradio.ui
+
+import android.content.Context
+import android.view.SurfaceView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import uy.adrian.miradio.EstadoApp
+import uy.adrian.miradio.audio.Reproductor
+import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.data.YouTube
+
+/** Tope de datos del video en el dial: alrededor de 480p. */
+private const val VIDEO_MAX_BPS = 1_300_000
+
+/**
+ * El video del canal de YouTube que suena, dentro del bloque del dial (se llega deslizando hacia
+ * arriba o abajo). La imagen la dibuja el reproductor del servicio en una SurfaceView.
+ */
+@Composable
+fun VideoVivo(player: Player?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val vista = remember { SurfaceView(context) }
+    // Proporción del video (ancho / alto); 0 = todavía no llegó imagen
+    var proporcion by remember { mutableFloatStateOf(0f) }
+
+    DisposableEffect(player) {
+        val p = player
+        val escucha = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                proporcion = if (videoSize.width > 0 && videoSize.height > 0) {
+                    videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                } else 0f
+            }
+        }
+        if (p != null) {
+            p.setVideoSurfaceView(vista)
+            p.addListener(escucha)
+            escucha.onVideoSizeChanged(p.videoSize)
+        }
+        onDispose {
+            p?.removeListener(escucha)
+            p?.clearVideoSurfaceView(vista)
+        }
+    }
+
+    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { vista },
+            modifier = if (proporcion > 0f) Modifier.aspectRatio(proporcion) else Modifier.fillMaxSize(),
+        )
+        if (proporcion <= 0f) {
+            Text(
+                "Cargando el video…",
+                color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Pide los vivos de YouTube con imagen solo mientras el video está a la vista (página del dial y
+ * app adelante); si no, solo audio para no gastar datos. Al cambiar, vuelve a sintonizar el canal.
+ */
+@Composable
+fun ModoVideoDial(verVideo: Boolean, player: Player?, sonando: Boolean, context: Context = LocalContext.current) {
+    val aLaVista by EstadoApp.aLaVista.collectAsState()
+    val quiere = verVideo && aLaVista
+    LaunchedEffect(quiere, player) {
+        if (YouTube.conVideo == quiere) return@LaunchedEffect
+        YouTube.conVideo = quiere
+        player?.let { p ->
+            runCatching {
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .setMaxVideoBitrate(if (quiere) VIDEO_MAX_BPS else Int.MAX_VALUE)
+                    .build()
+            }
+        }
+        val e = Repositorio.actual.value
+        if (sonando && e != null && YouTube.esYT(e)) Reproductor.tocar(context, player, e)
+    }
+}

@@ -77,12 +77,12 @@ fun DialogoRadioFlotante(sonando: Boolean) {
             TextButton(onClick = {
                 cerrar()
                 pedirPermisoFlotante(context)
-            }, modifier = Modifier.heightIn(min = 56.dp)) {
+            }, modifier = Modifier.heightIn(min = 56.dp).focoTv()) {
                 Text("Dar permiso", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Retro.acento)
             }
         },
         dismissButton = {
-            TextButton(onClick = cerrar, modifier = Modifier.heightIn(min = 56.dp)) {
+            TextButton(onClick = cerrar, modifier = Modifier.heightIn(min = 56.dp).focoTv()) {
                 Text("Ahora no", fontSize = 22.sp)
             }
         },

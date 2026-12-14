@@ -89,12 +89,12 @@ fun DialogoPermisoVelocidad(texto: String, onContinuar: () -> Unit, onCerrar: ()
             TextButton(onClick = {
                 onCerrar()
                 onContinuar()
-            }, modifier = Modifier.heightIn(min = 56.dp)) {
+            }, modifier = Modifier.heightIn(min = 56.dp).focoTv()) {
                 Text("Continuar", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Retro.acento)
             }
         },
         dismissButton = {
-            TextButton(onClick = onCerrar, modifier = Modifier.heightIn(min = 56.dp)) {
+            TextButton(onClick = onCerrar, modifier = Modifier.heightIn(min = 56.dp).focoTv()) {
                 Text("Ahora no", fontSize = 22.sp)
             }
         },

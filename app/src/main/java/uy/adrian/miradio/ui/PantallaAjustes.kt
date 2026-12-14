@@ -556,9 +556,9 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                         prefs,
                         diseno.reiniciado(horizontal = true).reiniciado(horizontal = false),
                     )
-                }) { Text("Restablecer") }
+                }, modifier = Modifier.focoTv()) { Text("Restablecer") }
             },
-            dismissButton = { TextButton(onClick = { confirmarReinicio = false }) { Text("Cancelar") } },
+            dismissButton = { TextButton(onClick = { confirmarReinicio = false }, modifier = Modifier.focoTv()) { Text("Cancelar") } },
         )
     }
 }
@@ -707,10 +707,10 @@ fun DialogoUsarArchivo() {
                 Compartir.aplicar(context, paquete)
                 cerrar()
                 Toast.makeText(context, "Configuración aplicada", Toast.LENGTH_SHORT).show()
-            }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Aplicar", fontSize = 22.sp) }
+            }, modifier = Modifier.heightIn(min = 56.dp).focoTv()) { Text("Aplicar", fontSize = 22.sp) }
         },
         dismissButton = {
-            TextButton(onClick = cerrar, modifier = Modifier.heightIn(min = 56.dp)) { Text("Cancelar", fontSize = 22.sp) }
+            TextButton(onClick = cerrar, modifier = Modifier.heightIn(min = 56.dp).focoTv()) { Text("Cancelar", fontSize = 22.sp) }
         },
     )
 }

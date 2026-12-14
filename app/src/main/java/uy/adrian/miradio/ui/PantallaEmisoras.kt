@@ -10,6 +10,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import uy.adrian.miradio.data.VigiaVivos
+import uy.adrian.miradio.data.YouTube
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -109,6 +110,8 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     var busqueda by remember { mutableStateOf("") }
     var elegirPais by remember { mutableStateOf(false) }
     var agregando by remember { mutableStateOf(false) }
+    /** Enlace pegado en el buscador: se abre Agregar con ese enlace ya puesto. */
+    var enlacePegado by remember { mutableStateOf<String?>(null) }
     // "¿Quitar X?" al mantener apretado un canal o una radio agregada
     var quitar by remember { mutableStateOf<Emisora?>(null) }
 
@@ -157,6 +160,14 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     // La búsqueda a la que corresponden [resultados] (distinta de la escrita mientras se espera)
     var busquedaResuelta by remember { mutableStateOf("") }
     LaunchedEffect(fuenteBusqueda, busqueda) {
+        // Un enlace (de YouTube o de una radio) no es un nombre para buscar: va directo a Agregar
+        val enlace = YouTube.extraerEnlace(busqueda)
+        if (enlace != null) {
+            enlacePegado = enlace
+            busqueda = ""
+            agregando = true
+            return@LaunchedEffect
+        }
         if (busqueda.isBlank()) {
             resultados = emptyList()
             busquedaResuelta = ""
@@ -183,10 +194,12 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
 
     if (agregando) {
         PantallaAgregar(
-            onVolver = { agregando = false },
+            enlaceInicial = enlacePegado,
+            onVolver = { agregando = false; enlacePegado = null },
             onAgregado = { e ->
                 // Queda a la vista en su categoría
                 agregando = false
+                enlacePegado = null
                 busqueda = ""
                 categoria = if (e.banda == Banda.YT) Categoria.EN_VIVO else Categoria.AGREGADAS
             },
@@ -204,11 +217,11 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                         if (Repositorio.esCanalGuardado(e.id)) Repositorio.quitarCanal(e.id) else Repositorio.quitarPropia(e.id)
                         quitar = null
                     },
-                    modifier = Modifier.heightIn(min = 56.dp),
+                    modifier = Modifier.heightIn(min = 56.dp).focoTv(),
                 ) { Text("Quitar", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Retro.acento) }
             },
             dismissButton = {
-                TextButton(onClick = { quitar = null }, modifier = Modifier.heightIn(min = 56.dp)) {
+                TextButton(onClick = { quitar = null }, modifier = Modifier.heightIn(min = 56.dp).focoTv()) {
                     Text("Cancelar", fontSize = 20.sp)
                 }
             },

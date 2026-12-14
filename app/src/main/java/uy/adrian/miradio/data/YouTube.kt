@@ -188,9 +188,9 @@ object YouTube {
      * Bloqueante. null si el canal no está en vivo. Tira excepción si no se pudo saber (sin red,
      * captcha, error de YouTube): así se distingue "no está en vivo" de "no sé".
      */
-    private fun buscarVivo(canalId: String): VivoYT? {
+    private fun buscarVivo(canalId: String, video: Boolean = false): VivoYT? {
         val (info, videoId) = infoDelVivo(canalId) ?: return null
-        return elegirStream(info, videoId)
+        return if (video) elegirConVideo(info, videoId) ?: elegirStream(info, videoId) else elegirStream(info, videoId)
     }
 
     /**
@@ -242,7 +242,13 @@ object YouTube {
     /** Cuánto vale una URL de vivo ya resuelta (YouTube las firma y vencen en unas horas). */
     private const val VENCE_MS = 30 * 60_000L
 
-    private class Resuelta(val url: String, val cuando: Long)
+    private class Resuelta(val url: String, val cuando: Long, val conVideo: Boolean)
+
+    /**
+     * true mientras se mira el video del vivo en el dial: los vivos se piden con imagen (variante
+     * liviana, ~480p). Con false, solo audio (lo de siempre, gasta poco). Lo cambia la pantalla.
+     */
+    @Volatile var conVideo = false
     private val resueltas = ConcurrentHashMap<String, Resuelta>()
 
     /** "yt://<canalId>" para un canal. */
@@ -262,10 +268,11 @@ object YouTube {
      */
     fun resolverVivo(canalId: String, forzar: Boolean = false): String {
         val ahora = System.currentTimeMillis()
-        val guardada = resueltas[canalId]
+        val video = conVideo
+        val guardada = resueltas[canalId]?.takeIf { it.conVideo == video }
         if (!forzar && guardada != null && ahora - guardada.cuando < VENCE_MS) return guardada.url
         val vivo = try {
-            buscarVivo(canalId)
+            buscarVivo(canalId, video)
         } catch (e: Exception) {
             if (!forzar && guardada != null) return guardada.url
             throw if (e is IOException) e else IOException("No se pudo preguntar a YouTube", e)
@@ -273,7 +280,7 @@ object YouTube {
             resueltas.remove(canalId)
             throw NoEstaEnVivo()
         }
-        resueltas[canalId] = Resuelta(vivo.urlAudio, System.currentTimeMillis())
+        resueltas[canalId] = Resuelta(vivo.urlAudio, System.currentTimeMillis(), video)
         return vivo.urlAudio
     }
 
@@ -368,6 +375,26 @@ object YouTube {
         hls.audioMasLiviano()?.let { return vivo(it, soloAudio = true) }
         hls.variantes.minByOrNull { it.anchoBanda }?.let { return vivo(it.url, soloAudio = false) }
         return vivo(maestro, soloAudio = false)
+    }
+
+    /**
+     * Para ver el vivo en el dial: una variante HLS con imagen y sonido, la más cercana a ~1,2 Mbps
+     * por debajo (en YouTube suele ser 480p), así no se gastan datos de más. null si no hay maestro.
+     */
+    private fun elegirConVideo(info: StreamInfo, videoId: String): VivoYT? {
+        val maestro = info.hlsUrl?.takeIf { it.isNotBlank() } ?: return null
+        val texto = DescargadorYT.get(maestro).takeIf { it.responseCode() == 200 }?.responseBody()
+            ?: return VivoYT(videoId, info.name, maestro, soloAudio = false, esHls = true)
+        val variantes = leerMaestroHls(texto, maestro).variantes
+        // Las variantes de YouTube traen el audio adentro (sin grupo aparte) o en un grupo: el maestro
+        // entero resuelve los dos casos, así que si hay grupos de audio se usa el maestro tal cual
+        val conAudioAparte = variantes.any { it.grupoAudio != null }
+        if (conAudioAparte || variantes.isEmpty()) {
+            return VivoYT(videoId, info.name, maestro, soloAudio = false, esHls = true)
+        }
+        val elegida = variantes.filter { it.anchoBanda <= 1_300_000 }.maxByOrNull { it.anchoBanda }
+            ?: variantes.minByOrNull { it.anchoBanda }!!
+        return VivoYT(videoId, info.name, elegida.url, soloAudio = false, esHls = true)
     }
 
     /** Una variante del maestro HLS (video+audio). */

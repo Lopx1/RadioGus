@@ -118,6 +118,7 @@ class Nivelador : BaseAudioProcessor() {
         fundidoPaso = 1f / (ms * tasa / 1000f)
         pedidoSalidaMs = 0
         pedidoEntradaMs = 0
+        Espectro.configurar(tasa)
     }
 
     override fun onReset() {
@@ -155,6 +156,8 @@ class Nivelador : BaseAudioProcessor() {
         // Cuánto puede moverse la ganancia por cuadro
         val cuadroSeg = 1f / tasa
         var lineal = dbALineal(gananciaDb)
+        // Barras de la pantalla grande: solo si alguien las está mirando
+        val espectro = Espectro.mirando
 
         for (c in 0 until cuadros) {
             var mono = 0f
@@ -204,6 +207,7 @@ class Nivelador : BaseAudioProcessor() {
             for (k in 0 until n) pico = max(pico, abs(muestra[k] * g))
             limite = if (pico * limite > TECHO) TECHO / pico else 1f - (1f - limite) * limiteSuelta
             val total = g * limite
+            if (espectro) Espectro.muestra(mono * total)
             for (k in 0 until n) {
                 val v = (muestra[k] * total).coerceIn(-1f, 1f)
                 salida.putShort((v * 32767f).toInt().toShort())

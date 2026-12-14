@@ -145,12 +145,12 @@ fun DialogoConfirmarAgregar(r: ResultadoAgregar, onAgregar: () -> Unit, onCancel
             }
         },
         confirmButton = {
-            TextButton(onClick = onAgregar, modifier = Modifier.heightIn(min = 56.dp)) {
+            TextButton(onClick = onAgregar, modifier = Modifier.heightIn(min = 56.dp).focoTv()) {
                 Text("Agregar", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Retro.acento)
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancelar, modifier = Modifier.heightIn(min = 56.dp)) {
+            TextButton(onClick = onCancelar, modifier = Modifier.heightIn(min = 56.dp).focoTv()) {
                 Text("Cancelar", fontSize = 20.sp)
             }
         },
@@ -168,7 +168,7 @@ private fun DialogoBuscando(onCancelar: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = onCancelar, modifier = Modifier.heightIn(min = 56.dp)) { Text("Cancelar", fontSize = 20.sp) }
+            TextButton(onClick = onCancelar, modifier = Modifier.heightIn(min = 56.dp).focoTv()) { Text("Cancelar", fontSize = 20.sp) }
         },
     )
 }
@@ -180,7 +180,7 @@ private fun DialogoError(mensaje: String, onCerrar: () -> Unit) {
         title = { Text("No se pudo agregar", fontSize = 22.sp, fontWeight = FontWeight.Bold) },
         text = { Text(mensaje, fontSize = 17.sp) },
         confirmButton = {
-            TextButton(onClick = onCerrar, modifier = Modifier.heightIn(min = 56.dp)) { Text("Cerrar", fontSize = 20.sp) }
+            TextButton(onClick = onCerrar, modifier = Modifier.heightIn(min = 56.dp).focoTv()) { Text("Cerrar", fontSize = 20.sp) }
         },
     )
 }
@@ -199,12 +199,12 @@ private fun DialogoRevisarEnlace(enlace: String, onRevisar: () -> Unit, onCancel
             }
         },
         confirmButton = {
-            TextButton(onClick = onRevisar, modifier = Modifier.heightIn(min = 56.dp)) {
+            TextButton(onClick = onRevisar, modifier = Modifier.heightIn(min = 56.dp).focoTv()) {
                 Text("Revisar enlace", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Retro.acento)
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancelar, modifier = Modifier.heightIn(min = 56.dp)) {
+            TextButton(onClick = onCancelar, modifier = Modifier.heightIn(min = 56.dp).focoTv()) {
                 Text("Cancelar", fontSize = 20.sp)
             }
         },
@@ -292,7 +292,7 @@ fun DialogoCompartido(onAgregado: (Emisora) -> Unit) {
  * de YouTube por nombre. Siempre pregunta antes de guardar. [onAgregado] recibe lo guardado.
  */
 @Composable
-fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
+fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit, enlaceInicial: String? = null) {
     val context = LocalContext.current
     val portapapeles = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -330,9 +330,21 @@ fun PantallaAgregar(onVolver: () -> Unit, onAgregado: (Emisora) -> Unit) {
             }
         }
     }
+    // Enlace pegado en el buscador de Emisoras: se revisa al abrir
+    LaunchedEffect(enlaceInicial) {
+        enlaceInicial?.let {
+            enlace = it
+            analizar(it)
+        }
+    }
     val buscar: () -> Unit = {
         val q = consulta.trim()
-        if (q.isNotEmpty() && !buscandoCanales) {
+        val enlacePegado = YouTube.extraerEnlace(q)
+        if (enlacePegado != null) {
+            // Pegaron un enlace en "Buscar un canal": se agrega por enlace, no se busca como texto
+            enlace = enlacePegado
+            analizar(enlacePegado)
+        } else if (q.isNotEmpty() && !buscandoCanales) {
             scope.launch {
                 buscandoCanales = true
                 errorBusqueda = null

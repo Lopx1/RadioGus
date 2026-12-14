@@ -1,6 +1,12 @@
 package uy.adrian.miradio.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -324,8 +330,8 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                         else if (guardados.any { it.first.equals(limpio, ignoreCase = true) } && limpio.isNotEmpty()) NotaChica("Ya existe un preajuste con ese nombre; se reemplazará.")
                     }
                 },
-                confirmButton = { TextButton({ confirmar() }, Modifier.heightIn(min = 56.dp), enabled = puede) { Text("Guardar", fontSize = 18.sp) } },
-                dismissButton = { TextButton({ guardando = false }, Modifier.heightIn(min = 56.dp)) { Text("Cancelar", fontSize = 18.sp) } },
+                confirmButton = { TextButton({ confirmar() }, Modifier.heightIn(min = 56.dp).focoTv(), enabled = puede) { Text("Guardar", fontSize = 18.sp) } },
+                dismissButton = { TextButton({ guardando = false }, Modifier.heightIn(min = 56.dp).focoTv()) { Text("Cancelar", fontSize = 18.sp) } },
             )
         }
         porBorrar?.let { nombreBorrar ->
@@ -341,9 +347,9 @@ fun PantallaEcualizador(onVolver: () -> Unit) {
                             prefs.edit().putString(Prefs.EQ_PRESET_NOMBRE, "Personalizado").apply()
                         }
                         porBorrar = null
-                    }, Modifier.heightIn(min = 56.dp)) { Text("Borrar", fontSize = 18.sp) }
+                    }, Modifier.heightIn(min = 56.dp).focoTv()) { Text("Borrar", fontSize = 18.sp) }
                 },
-                dismissButton = { TextButton({ porBorrar = null }, Modifier.heightIn(min = 56.dp)) { Text("Cancelar", fontSize = 18.sp) } },
+                dismissButton = { TextButton({ porBorrar = null }, Modifier.heightIn(min = 56.dp).focoTv()) { Text("Cancelar", fontSize = 18.sp) } },
             )
         }
 
@@ -421,8 +427,25 @@ private fun valorDesdeY(y: Float, alto: Int, min: Int, max: Int): Int {
 @Composable
 private fun Fader(nombre: String, valor: Int, min: Int, max: Int, encendido: Boolean, modifier: Modifier = Modifier, onCambio: (Int) -> Unit) {
     val cambiar by rememberUpdatedState(onCambio)
+    val valorActual by rememberUpdatedState(valor)
     Canvas(
         modifier.width(56.dp).heightIn(min = 120.dp)
+            // Control remoto: arriba / abajo suben y bajan 1 dB; en la punta la tecla sigue de largo
+            // (así el foco puede salir del fader). Izquierda / derecha pasan al fader de al lado.
+            .focoTv(RoundedCornerShape(8.dp), agrandar = 1f)
+            .onKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val paso = when (ev.key) {
+                    Key.DirectionUp -> 100
+                    Key.DirectionDown -> -100
+                    else -> return@onKeyEvent false
+                }
+                val nuevo = (valorActual + paso).coerceIn(min, max)
+                if (nuevo == valorActual) return@onKeyEvent false
+                cambiar(nuevo)
+                true
+            }
+            .focusable()
             // TalkBack: se lee la zona y los dB, y se puede subir o bajar con los gestos de deslizar
             .semantics {
                 contentDescription = nombre

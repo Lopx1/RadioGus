@@ -7,6 +7,12 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableLongStateOf
+import uy.adrian.miradio.ui.PantallaGrande
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -51,6 +57,7 @@ import uy.adrian.miradio.audio.SonidoSintonia
 import uy.adrian.miradio.data.Repositorio
 import uy.adrian.miradio.data.VigiaVivos
 import uy.adrian.miradio.ui.Agregar
+import uy.adrian.miradio.ui.ControlRemoto
 import uy.adrian.miradio.ui.DialogoCompartido
 import uy.adrian.miradio.ui.DialogoRadioFlotante
 import uy.adrian.miradio.ui.DialogoUsarArchivo
@@ -66,6 +73,8 @@ import uy.adrian.miradio.ui.TemaRadio
 class MainActivity : ComponentActivity() {
     private companion object {
         const val REVISION_CADA_MS = 10 * 60_000L
+        /** Cuánto sin tocar el control hasta que aparece la pantalla grande en la tele. */
+        const val PANTALLA_GRANDE_MS = 20_000L
         /** Cuándo empezó la última revisión de radios (elapsedRealtime; 0 = nunca en este proceso). */
         var ultimaRevision = 0L
     }
@@ -73,6 +82,12 @@ class MainActivity : ComponentActivity() {
     private var futuro: ListenableFuture<MediaController>? = null
     private var controller by mutableStateOf<MediaController?>(null)
     private var audio by mutableStateOf(EstadoAudio())
+
+    // ---------- Pantalla grande de la tele ----------
+    /** Última vez que se tocó la pantalla o una tecla (elapsedRealtime): cuenta para la pantalla grande. */
+    private var ultimaActividad by mutableLongStateOf(SystemClock.elapsedRealtime())
+    /** true mientras la pantalla grande está a la vista: la primera tecla solo la saca. */
+    private var grandeALaVista = false
 
     private val escucha = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = actualizar(player)
@@ -149,6 +164,18 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 }
+                // Tele: si suena y nadie toca el control un rato, la pantalla grande con las barras
+                val esTele = remember { ControlRemoto.sinTactil(this@MainActivity) }
+                var grande by remember { mutableStateOf(false) }
+                LaunchedEffect(esTele, audio.quiereSonar, pantalla, ultimaActividad) {
+                    grande = false
+                    if (esTele && audio.quiereSonar && pantalla == "radio") {
+                        delay(PANTALLA_GRANDE_MS)
+                        grande = true
+                    }
+                }
+                SideEffect { grandeALaVista = grande }
+                if (grande) PantallaGrande(Modifier.fillMaxSize())
                 // Pantalla prendida y modo noche (según Ajustes); la capa no toma toques
                 EfectosDeAuto(audio.quiereSonar)
                 // "¿Usar el diseño y las memorias de este archivo?" (WhatsApp o Ajustes)
@@ -239,6 +266,51 @@ class MainActivity : ComponentActivity() {
             "com.google.android.apps.googleassistant",
         )
     }.getOrDefault(false)
+
+    /** Cualquier tecla cuenta como actividad; con la pantalla grande a la vista, la primera solo la saca. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            ultimaActividad = SystemClock.elapsedRealtime()
+            val pasaDeLargo = event.keyCode in setOf(
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN,
+            )
+            if (grandeALaVista && !pasaDeLargo) {
+                grandeALaVista = false
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) ultimaActividad = SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    // ---------- Control remoto de la tele y teclas multimedia ----------
+    // Solo llegan acá las teclas que la pantalla (Compose) no usó.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val primera = event.repeatCount == 0
+        when (keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> Reproductor.saltar(this, controller, 1)
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Reproductor.saltar(this, controller, -1)
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (primera) Reproductor.playPausa(this, controller)
+            KeyEvent.KEYCODE_MEDIA_PLAY -> if (primera && controller?.playWhenReady != true) Reproductor.playPausa(this, controller)
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> if (primera) controller?.pause()
+            // Flecha u OK sin nada enfocado en la pantalla principal: el foco va al dial
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (!ControlRemoto.radioALaVista) return super.onKeyDown(keyCode, event)
+                ControlRemoto.pedirFoco()
+            }
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        return true
+    }
+    // ---------- Fin del control remoto ----------
 
     override fun onStart() {
         super.onStart()

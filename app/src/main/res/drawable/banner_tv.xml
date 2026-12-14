@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Banner del inicio de la tele (320x180 dp): fondo gris oscuro y una radio vieja en ámbar, sin texto -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <!-- fondo -->
+    <path android:fillColor="#FF1E1E1E" android:pathData="M0,0 h320 v180 h-320 z" />
+    <!-- antena -->
+    <path android:strokeColor="#FFFFB300" android:strokeWidth="5" android:strokeLineCap="round"
+        android:pathData="M130,52 L190,22" />
+    <!-- caja -->
+    <path android:fillColor="#FFFFB300"
+        android:pathData="M102,52 h116 a12,12 0 0 1 12,12 v68 a12,12 0 0 1 -12,12 h-116 a12,12 0 0 1 -12,-12 v-68 a12,12 0 0 1 12,-12 z" />
+    <!-- parlante -->
+    <path android:fillColor="#FF1E1E1E"
+        android:pathData="M135,98 m-26,0 a26,26 0 1,0 52,0 a26,26 0 1,0 -52,0" />
+    <path android:fillColor="#FFFFB300"
+        android:pathData="M135,98 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+    <!-- dial -->
+    <path android:fillColor="#FF1E1E1E" android:pathData="M172,70 h44 v26 h-44 z" />
+    <path android:fillColor="#FFFFB300"
+        android:pathData="M177,78 h2 v12 h-2 z M186,78 h2 v12 h-2 z M195,78 h2 v12 h-2 z M204,78 h2 v12 h-2 z M211,78 h2 v12 h-2 z" />
+    <!-- perillas -->
+    <path android:fillColor="#FF1E1E1E"
+        android:pathData="M183,120 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+    <path android:fillColor="#FF1E1E1E"
+        android:pathData="M207,120 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+</vector>

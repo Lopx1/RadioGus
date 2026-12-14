@@ -31,6 +31,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.material3.ripple
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,8 +100,11 @@ fun TemaRadio(contenido: @Composable () -> Unit) {
             onSurface = Retro.texto,
             onBackground = Retro.texto,
         ),
-        content = contenido,
-    )
+    ) {
+        // Botones con borde naranja grueso cuando los elige el control remoto de la tele (FocoTv.kt)
+        val indicacion = remember { IndicacionTv(ripple()) }
+        CompositionLocalProvider(LocalIndication provides indicacion, content = contenido)
+    }
 }
 
 @Composable
@@ -204,7 +211,9 @@ fun InterruptorRetro(prendido: Boolean, onCambio: (Boolean) -> Unit) {
 @Composable
 fun CampoRetro(valor: String, onCambio: (String) -> Unit, pista: String, modifier: Modifier = Modifier) {
     Row(
-        modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(6.dp)).background(Retro.visor)
+        // Con el control remoto, el borde naranja se prende cuando el foco está en el campo o en la cruz
+        modifier.focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
+            .heightIn(min = 52.dp).clip(RoundedCornerShape(6.dp)).background(Retro.visor)
             .border(1.dp, Retro.boton, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

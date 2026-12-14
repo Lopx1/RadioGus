@@ -1,5 +1,8 @@
 package uy.adrian.miradio.ui
 
+import uy.adrian.miradio.data.YouTube
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -10,6 +13,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,9 +65,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -136,6 +145,11 @@ fun PantallaRadio(
     val todas by Repositorio.emisoras.collectAsState()
     val banda by Repositorio.banda.collectAsState()
     val actual by Repositorio.actual.collectAsState()
+    // Dial o video del vivo (solo con un canal de YouTube puesto)
+    val esCanalYT = YouTube.esYT(actual)
+    val paginaDial = rememberPagerState(pageCount = { 2 })
+    LaunchedEffect(esCanalYT) { if (!esCanalYT && paginaDial.currentPage != 0) paginaDial.scrollToPage(0) }
+    ModoVideoDial(verVideo = esCanalYT && paginaDial.settledPage == 1, player = player, sonando = audio.quiereSonar)
     val stream by Repositorio.streamActual.collectAsState()
     val favoritos by Repositorio.favoritos.collectAsState()
     val aviso by Repositorio.aviso.collectAsState()
@@ -240,6 +254,26 @@ fun PantallaRadio(
     }
     LaunchedEffect(Unit) { if (prefs.getBoolean(Prefs.SINTONIA_SONIDO, true)) SonidoSintonia.preparar(context) }
 
+    // Control remoto de la tele: en un aparato sin pantalla táctil el dial arranca con el foco, y si llega
+    // una flecha sin nada enfocado (MainActivity avisa), también va al dial
+    val focoDial = remember { FocusRequester() }
+    val hayFoco = remember { booleanArrayOf(false) }
+    LaunchedEffect(Unit) {
+        if (ControlRemoto.sinTactil(context)) {
+            delay(150) // que el dial ya esté armado
+            if (!hayFoco[0]) runCatching { focoDial.requestFocus() }
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { ControlRemoto.pedidosDeFoco }.drop(1).collect {
+            if (!hayFoco[0]) runCatching { focoDial.requestFocus() }
+        }
+    }
+    DisposableEffect(Unit) {
+        ControlRemoto.radioALaVista = true
+        onDispose { ControlRemoto.radioALaVista = false }
+    }
+
     // Canales de YouTube: en vivo según el vigía, o porque está sonando bien ahora mismo
     val sonandoBien = audio.quiereSonar && !audio.cargando && !audio.error && !reconectando
     fun estaEnVivo(e: Emisora?): Boolean = e != null && (e.id in vivos || (e.id == actual?.id && sonandoBien))
@@ -309,39 +343,75 @@ fun PantallaRadio(
                 val franja = minOf(48.dp, maxWidth * 0.2f)
                 Box(
                     Modifier.fillMaxSize()
+                        // Control remoto: ‹ › cambian de radio y OK pone pausa o play (arriba/abajo pasan a otro bloque)
+                        .focusRequester(focoDial)
+                        .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
+                        .teclasTv(
+                            onIzquierda = { saltarCon(-1); true },
+                            onDerecha = { saltarCon(1); true },
+                            onOk = { Reproductor.playPausa(context, player); true },
+                        )
+                        .focusable()
                         .semantics { contentDescription = "Dial. Arrastrá para cambiar de radio" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    when {
-                        deLaBanda.isEmpty() -> Text(
-                            when {
-                                banda == Banda.YT -> "Agregá canales de YouTube en Emisoras"
-                                cargandoLista -> "Cargando radios…"
-                                else -> "No hay radios en esta banda"
-                            },
-                            color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = franja),
-                        )
-                        diseno.dial == TipoDial.KNOB ->
-                            DialVentana(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
+                    val contenidoDial: @Composable () -> Unit = {
+                        when {
+                            deLaBanda.isEmpty() -> Text(
+                                when {
+                                    banda == Banda.YT -> "Agregá canales de YouTube en Emisoras"
+                                    cargandoLista -> "Cargando radios…"
+                                    else -> "No hay radios en esta banda"
+                                },
+                                color = Retro.textoSuave, fontSize = 15.sp, textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = franja),
+                            )
+                            diseno.dial == TipoDial.KNOB ->
+                                DialVentana(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
+                                    diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja, apagadas = apagadas)
+                            else -> Dial(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
                                 diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja, apagadas = apagadas)
-                        else -> Dial(banda, deLaBanda, aguja, mover, soltar, Modifier.fillMaxSize(),
-                            diseno.letra(Letra.DIAL_NUMEROS, acostado), margenLados = franja, apagadas = apagadas)
+                        }
                     }
+                    // Canal de YouTube: deslizando arriba/abajo se pasa del dial al video del vivo
+                    if (esCanalYT) {
+                        VerticalPager(paginaDial, Modifier.fillMaxSize()) { pagina ->
+                            if (pagina == 0) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { contenidoDial() }
+                            else VideoVivo(player, Modifier.fillMaxSize())
+                        }
+                    } else contenidoDial()
                     FlechaSalto(-1, { saltarCon(-1) }, Modifier.align(Alignment.CenterStart).width(franja).fillMaxHeight())
                     FlechaSalto(1, { saltarCon(1) }, Modifier.align(Alignment.CenterEnd).width(franja).fillMaxHeight())
                 }
             }
             Bloque.BOTONES -> PerillaVolumen(
                 player, audio.quiereSonar, audio.error,
-                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
+                Modifier.fillMaxSize()
+                    // Control remoto: ‹ › bajan y suben el volumen, OK pone pausa o play
+                    .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
+                    .teclasTv(
+                        onIzquierda = { Reproductor.volumen(context, subir = false); true },
+                        onDerecha = { Reproductor.volumen(context, subir = true); true },
+                        onOk = { Reproductor.playPausa(context, player); true },
+                    )
+                    .focusable()
+                    .clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
                 escala = diseno.letra(Letra.BOTONES_ICONOS, acostado),
                 tipo = diseno.perilla,
             )
             // Solo existe en las cajas del modo Perilla; gira por el mismo camino que el dial (estática, vibración)
             Bloque.SINTONIA -> PerillaSintonia(
                 banda, deLaBanda, aguja, mover, soltar,
-                Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
+                Modifier.fillMaxSize()
+                    // Control remoto: igual que el dial
+                    .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
+                    .teclasTv(
+                        onIzquierda = { saltarCon(-1); true },
+                        onDerecha = { saltarCon(1); true },
+                        onOk = { Reproductor.playPausa(context, player); true },
+                    )
+                    .focusable()
+                    .clip(RoundedCornerShape(6.dp)).background(Retro.bloque).padding(6.dp),
                 escala = diseno.letra(Letra.SINTONIA_PERILLA, acostado),
                 tipo = diseno.perilla,
             )
@@ -363,7 +433,7 @@ fun PantallaRadio(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Retro.fondo)) {
+    Box(Modifier.fillMaxSize().background(Retro.fondo).onFocusChanged { hayFoco[0] = it.hasFocus }) {
         val horizontal = acostado
         // Cada modo del dial tiene sus propias cajas (el modo Perilla suma la de sintonía)
         val cajas = diseno.cajas(horizontal)
@@ -421,9 +491,9 @@ fun PantallaRadio(
                 title = { Text("¿Restablecer el diseño?") },
                 text = { Text("Se descartan los cambios de diseño en esta orientación.") },
                 confirmButton = {
-                    TextButton(onClick = { confirmarReinicio = false; restablecer() }) { Text("Restablecer") }
+                    TextButton(onClick = { confirmarReinicio = false; restablecer() }, modifier = Modifier.focoTv()) { Text("Restablecer") }
                 },
-                dismissButton = { TextButton(onClick = { confirmarReinicio = false }) { Text("Cancelar") } },
+                dismissButton = { TextButton(onClick = { confirmarReinicio = false }, modifier = Modifier.focoTv()) { Text("Cancelar") } },
             )
         }
 
@@ -448,7 +518,7 @@ fun PantallaRadio(
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { elegirDiseno = false }) { Text("Cerrar") } },
+                confirmButton = { TextButton(onClick = { elegirDiseno = false }, modifier = Modifier.focoTv()) { Text("Cerrar") } },
             )
         }
 
