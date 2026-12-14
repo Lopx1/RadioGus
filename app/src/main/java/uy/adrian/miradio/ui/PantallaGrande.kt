@@ -1,7 +1,6 @@
 package uy.adrian.miradio.ui
 
 import android.os.SystemClock
-import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -69,21 +68,18 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import uy.adrian.miradio.audio.Espectro
 import uy.adrian.miradio.audio.Velocidad
 import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.data.Clima
 import uy.adrian.miradio.data.DatosClima
 import uy.adrian.miradio.data.Emisora
+import uy.adrian.miradio.data.Logos
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Repositorio
 import uy.adrian.miradio.data.estiloSalvapantallas
 import uy.adrian.miradio.data.tipoDeCodigo
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -684,22 +680,11 @@ private fun Barras(v: Niveles, modifier: Modifier, sinApagados: Boolean = false)
 /** Baja la imagen de la radio (chica, una vez por URL). null mientras baja o si no hay. */
 @Composable
 private fun imagenDeUrl(url: String?): ImageBitmap? {
+    val context = LocalContext.current.applicationContext
     val estado by produceState<ImageBitmap?>(null, url) {
         value = null
         if (url.isNullOrBlank()) return@produceState
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val c = URL(url).openConnection() as HttpURLConnection
-                try {
-                    c.connectTimeout = 8_000
-                    c.readTimeout = 8_000
-                    c.instanceFollowRedirects = true
-                    c.inputStream.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
-                } finally {
-                    c.disconnect()
-                }
-            }.getOrNull()
-        }
+        value = Logos.cargar(context, url)
     }
     return estado
 }
