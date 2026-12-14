@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -385,6 +387,27 @@ fun puntoDeFuga(t: Double, amplitud: Float): Punto {
  */
 @Composable
 internal fun SalvaTunel(c: Contenido, movimiento: Boolean, variante: Int, tiempo: () -> Double) {
+    val context = LocalContext.current
+    // projectM (TunelProjectM.kt) si hay OpenGL ES 3 y arranca; si no, el túnel dibujado de siempre
+    var conProjectM by remember { mutableStateOf(TunelNativo.disponible(context)) }
+    if (!conProjectM) {
+        SalvaTunelDibujado(c, movimiento, variante, tiempo)
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // projectM ya se mueve solo: no hace falta pasear nada; la hora va abajo o recorre en "movimiento"
+        TunelGL(Modifier.fillMaxSize()) { conProjectM = false }
+        val horizontal = maxWidth >= maxHeight
+        val k = escalaChica(maxWidth.value, maxHeight.value)
+        val mod = if (movimiento) Modifier.recorrer(Recorrido.LISSAJOUS, tiempo)
+        else Modifier.align(Alignment.BottomCenter).padding(bottom = (14f * k).dp)
+        BloqueChico(c, k, horizontal, mod)
+    }
+}
+
+/** El túnel dibujado a mano (respaldo si projectM no puede andar). */
+@Composable
+private fun SalvaTunelDibujado(c: Contenido, movimiento: Boolean, variante: Int, tiempo: () -> Double) {
     val v = rememberNiveles()
     val sentido by rememberUpdatedState(if (variante % 2 == 0) 1f else -1f)
     BoxWithConstraints(Modifier.fillMaxSize()) {

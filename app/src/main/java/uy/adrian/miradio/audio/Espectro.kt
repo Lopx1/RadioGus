@@ -120,10 +120,62 @@ object Espectro {
         System.arraycopy(historial, mejor * BARRAS, destino, 0, BARRAS)
     }
 
+    // ---- Onda cruda para el Túnel (projectM): las muestras con su número de cuadro de audio ----
+    // Igual que las barras, se guardan al decodificar y se leen cuando suenan (~0,4 s después).
+    private const val ONDA = 1 shl 17 // 2,7 s a 48 kHz
+    /** true mientras el Túnel quiere la onda; si no, no se guarda nada (ni se reserva memoria). */
+    @Volatile var conOnda = false
+    @Volatile private var onda: FloatArray? = null
+    @Volatile private var ondaCuadro: IntArray? = null
+
+    /**
+     * Copia en [destino] las muestras que sonaron por el parlante desde [desde] (número de cuadro de audio,
+     * exclusivo) hasta ahora, como mucho destino.size (las más nuevas). Devuelve cuántas copió y deja en
+     * [fin] el cuadro hasta el que llegó (pasarlo como [desde] la próxima vez). Llamar desde la pantalla.
+     */
+    fun ondaAhora(destino: FloatArray, desde: Long, ahoraUptime: Long, fin: LongArray): Int {
+        val buf = onda
+        val marcas = ondaCuadro
+        val pos = sonandoMs
+        val t = tasa
+        if (buf == null || marcas == null || pos < 0 || t <= 0) { fin[0] = -1; return 0 }
+        val ms = pos + (ahoraUptime - sonandoEn).coerceIn(0L, 1000L)
+        val hasta = ms * t / 1000L
+        fin[0] = hasta
+        var inicio = if (desde < 0 || desde > hasta) hasta - destino.size / 2 else desde
+        if (hasta - inicio > destino.size) inicio = hasta - destino.size
+        var n = 0
+        var c = inicio + 1
+        while (c <= hasta) {
+            val k = (c and (ONDA - 1).toLong()).toInt()
+            // Si esa muestra no es la que corresponde (no llegó todavía o es vieja), silencio
+            destino[n++] = if (marcas[k] == c.toInt()) buf[k] else 0f
+            c++
+        }
+        return n
+    }
+
     /** Una muestra mono (-1..1). Llamar desde el hilo de audio solo si [mirando]. */
     fun muestra(v: Float) {
         if (tasa == 0) return
         cuadro++
+        if (conOnda) {
+            var buf = onda
+            var marcas = ondaCuadro
+            if (buf == null || marcas == null) {
+                marcas = IntArray(ONDA) { Int.MIN_VALUE }
+                buf = FloatArray(ONDA)
+                ondaCuadro = marcas
+                onda = buf
+            }
+            // El cuadro de esta muestra arranca en 1 (igual que la cuenta de ms de las barras)
+            val k = (cuadro and (ONDA - 1).toLong()).toInt()
+            buf[k] = v
+            marcas[k] = cuadro.toInt()
+        } else if (onda != null) {
+            onda = null
+            ondaCuadro = null
+        }
         val x = v.toDouble()
         for (i in 0 until BARRAS) {
             val y = b0[i] * x + b2[i] * x2[i] - a1[i] * y1[i] - a2[i] * y2[i]

@@ -17,6 +17,20 @@ android {
         val corrida = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt() + 8
         versionCode = corrida
         versionName = "0.1.$corrida"
+        // Túnel con projectM (C++): la tele (Chromecast con Google TV) es de 32 bits; el teléfono, de 64
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        externalNativeBuild {
+            cmake { arguments += listOf("-DANDROID_STL=c++_static") }
+        }
+    }
+
+    // Versiones fijas: GitHub Actions las baja solas si faltan
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.5"
+        }
     }
 
     // Firma fija (guardada como secreto en GitHub) para que las actualizaciones instalen encima
@@ -49,6 +63,8 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions { jvmTarget = "17" }
+    // La .so del túnel va comprimida en el APK (pesa la mitad para bajar; Android la descomprime al instalar)
+    packaging { jniLibs { useLegacyPackaging = true } }
     buildFeatures {
         compose = true
         buildConfig = true

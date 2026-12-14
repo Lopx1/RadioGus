@@ -1,0 +1,33 @@
+Túnel del salvapantallas de Mi Radio - créditos y licencias
+=============================================================
+
+Motor: projectM (libprojectM 4.1.8)
+  https://github.com/projectM-visualizer/projectm
+  Licencia: GNU LGPL 2.1 (ver app/src/main/cpp/projectm/COPYING y LICENSE.txt en el código fuente).
+  Se compila desde el paquete oficial libprojectM-4.1.8.tar.gz
+  (sha256 f72135e8b8e5fd807f908537255b41ac7ba4830309265e830cb756535487239e),
+  quitando solo pruebas, documentación, la interfaz SDL y la biblioteca de playlist (no se usan;
+  por eso la línea add_subdirectory(playlist) de src/CMakeLists.txt quedó comentada). Ningún otro cambio.
+  Incluye, también del paquete oficial: projectm-eval (MIT), hlslparser (MIT), GLM (licencia MIT / Happy Bunny de GLM) y SOIL2 (dominio público).
+  El código fuente completo está en el repositorio de Mi Radio, en app/src/main/cpp/projectm.
+
+Presets (de la colección "Cream of the Crop" de Jason Fletcher / ISOSCELES,
+https://github.com/projectM-visualizer/presets-cream-of-the-crop).
+Según esa colección, los presets de MilkDrop se publicaron libremente sin licencia específica;
+cada autor conserva sus derechos. Autores según el nombre de cada preset:
+
+  - "Rovastar & Malte - Circle Of Deeper Meaning" (Rovastar y Malte) - Waveform/Wire Mirror
+  - "EVET - Transfiguered Bliss 1" (EVET) - Waveform/Wire Mirror
+  - "Bmelgren & Rovastar - Schisathing Coalescence 2" (Bmelgren y Rovastar) - Waveform/Wire Mirror
+  - "427" (autor sin nombre en el archivo) - Waveform/Wire Mirror
+  - "Starz in MilkHDFX - Stahlregen & Aderrasi + EoS + Geiss + Unchained + Zylot + Flexi + Martin + AdamFX F"
+    (Stahlregen, Aderrasi, EoS, Geiss, Unchained, Zylot, Flexi, Martin, AdamFX) - Waveform/Wire Mirror
+  - "Serge + martin - crystal palace007c" (Serge y Martin) - Waveform/Wire Tunnel
+  - "fishbrain and flexi - box of tricks 04 --- Isosceles edit" (fishbrain y Flexi, edición de Isosceles) - Geometric/Wire Spiral
+  - "Zylot - Spiral" (Zylot) - Geometric/Wire Spiral
+  - "Aderrasi - Spillswirl ap3+ roam2 more preaching to less choir" (Aderrasi) - Geometric/Wire Spiral
+  - "suksma - negative infinity for not flinching flexi" (suksma, Flexi) - Hypnotic/Polar Mirror
+
+Texturas sky.jpg y worms.jpg: Milkdrop Texture Pack
+  https://github.com/projectM-visualizer/presets-milkdrop-texture-pack
+  (texturas publicadas originalmente con MilkDrop, de Nullsoft / Ryan Geiss).
