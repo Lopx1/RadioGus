@@ -156,6 +156,13 @@ class RadioBrowser(private val cacheDir: File) {
             .sortedBy { Texto.normalizar(it.nombre) }
     }
 
+    /** Página web (homepage) de la estación [uuid], o null si no tiene una http(s). Tira excepción si falla la red. */
+    fun paginaWeb(uuid: String): String? {
+        val arr = JSONArray(pedir("/json/stations/byuuid/" + java.net.URLEncoder.encode(uuid, "UTF-8")))
+        val h = arr.optJSONObject(0)?.optString("homepage")?.trim().orEmpty()
+        return h.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    }
+
     /** Le avisa a Radio Browser que alguien escuchó la radio (así suben las populares). */
     fun registrarClic(uuid: String) {
         runCatching { pedir("/json/url/$uuid") }

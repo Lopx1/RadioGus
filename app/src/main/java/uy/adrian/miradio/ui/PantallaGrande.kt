@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -147,7 +150,7 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
     val c = Contenido(
         emisora = emisora,
         titulo = sonandoAhora?.takeIf { it.isNotBlank() },
-        logo = imagenDeUrl(logo),
+        logo = imagenDeUrl(logo, emisora?.rbUuid),
         hora = hora,
         fecha = fecha,
         clima = if (mostrarClima) clima else null,
@@ -413,9 +416,16 @@ private fun Logo(c: Contenido, lado: Dp, k: Float) {
     ) {
         val imagen = c.logo
         if (imagen != null) {
+            // Nunca más de 3 veces su tamaño en píxeles: un logo chico no se estira hasta quedar borroso
+            val densidad = LocalDensity.current.density
             Image(
                 imagen, contentDescription = null, contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding((lado.value * 0.04f).dp),
+                filterQuality = FilterQuality.High,
+                modifier = Modifier
+                    .padding((lado.value * 0.04f).dp)
+                    .widthIn(max = (imagen.width * 3f / densidad).dp)
+                    .heightIn(max = (imagen.height * 3f / densidad).dp)
+                    .fillMaxSize(),
             )
         } else {
             Text(
@@ -679,12 +689,12 @@ private fun Barras(v: Niveles, modifier: Modifier, sinApagados: Boolean = false)
 
 /** Baja la imagen de la radio (chica, una vez por URL). null mientras baja o si no hay. */
 @Composable
-private fun imagenDeUrl(url: String?): ImageBitmap? {
+private fun imagenDeUrl(url: String?, rbUuid: String?): ImageBitmap? {
     val context = LocalContext.current.applicationContext
-    val estado by produceState<ImageBitmap?>(null, url) {
+    val estado by produceState<ImageBitmap?>(null, url, rbUuid) {
         value = null
-        if (url.isNullOrBlank()) return@produceState
-        value = Logos.cargar(context, url)
+        if (url.isNullOrBlank() && rbUuid.isNullOrBlank()) return@produceState
+        value = Logos.cargarMejor(context, url, rbUuid)
     }
     return estado
 }
