@@ -1,5 +1,7 @@
 package uy.adrian.miradio.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
@@ -812,11 +814,41 @@ private fun BoxScope.MarcoEdicion(
     val mover by rememberUpdatedState(onMover)
     val fin by rememberUpdatedState(onFin)
     val letras = Letra.entries.filter { it.bloque == bloque }
+    // Control remoto: OK sobre el bloque pasa por "mover" → "tamaño" → suelto; las flechas mueven o estiran
+    var modoTv by remember { mutableIntStateOf(0) }
+    val pasoTv = 0.02f
+    fun moverTv(dx: Float, dy: Float) {
+        val c = cajaActual
+        mover(c.copy(x = (c.x + dx).coerceIn(0f, 1f - c.w), y = (c.y + dy).coerceIn(0f, 1f - c.h)), null)
+        fin()
+    }
+    fun estirarTv(dw: Float, dh: Float) {
+        val c = cajaActual
+        val w = (c.w + dw).coerceIn(0.1f, 1f - c.x)
+        val h = (c.h + dh).coerceIn(0.1f, 1f - c.y)
+        mover(c.copy(w = w, h = h), Esquina.ABAJO_DER)
+        fin()
+    }
 
     BoxWithConstraints(
         Modifier.matchParentSize()
-            .border(2.dp, Retro.acento, RoundedCornerShape(6.dp))
-            .background(Retro.acento.copy(alpha = 0.10f))
+            .border(if (modoTv != 0) 5.dp else 2.dp, Retro.acento, RoundedCornerShape(6.dp))
+            .background(Retro.acento.copy(alpha = if (modoTv != 0) 0.22f else 0.10f))
+            .onFocusChanged { if (!it.hasFocus) modoTv = 0 }
+            .focoTv(RoundedCornerShape(6.dp), agrandar = 1f)
+            .onKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (ev.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { modoTv = (modoTv + 1) % 3; true }
+                    Key.Back, Key.Escape -> if (modoTv != 0) { modoTv = 0; true } else false
+                    Key.DirectionLeft -> when (modoTv) { 1 -> { moverTv(-pasoTv, 0f); true }; 2 -> { estirarTv(-pasoTv, 0f); true }; else -> false }
+                    Key.DirectionRight -> when (modoTv) { 1 -> { moverTv(pasoTv, 0f); true }; 2 -> { estirarTv(pasoTv, 0f); true }; else -> false }
+                    Key.DirectionUp -> when (modoTv) { 1 -> { moverTv(0f, -pasoTv); true }; 2 -> { estirarTv(0f, -pasoTv); true }; else -> false }
+                    Key.DirectionDown -> when (modoTv) { 1 -> { moverTv(0f, pasoTv); true }; 2 -> { estirarTv(0f, pasoTv); true }; else -> false }
+                    else -> false
+                }
+            }
+            .focusable()
             .pointerInput(bloque, anchoPx, altoPx) {
                 // La caja "cruda" sigue al dedo; el imán y el acomodo se aplican afuera
                 var c = cajaActual
@@ -830,6 +862,14 @@ private fun BoxScope.MarcoEdicion(
                 }
             },
     ) {
+        if (modoTv != 0) {
+            Text(
+                if (modoTv == 1) "MOVER: flechas · OK: cambiar tamaño" else "TAMAÑO: flechas · OK: terminar",
+                color = Retro.barra, fontSize = tam(14f), fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).padding(top = 4.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(Retro.acento).padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
         // En el medio: nombre del bloque y − + para el tamaño de lo de adentro.
         // El cartel siempre se ve entero: se elige la forma que entre (filas apiladas o una al lado de la
         // otra, botones de 44 o 40 dp) y, si ni así entra, sobresale del bloque en vez de cortarse.
