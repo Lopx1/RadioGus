@@ -66,27 +66,93 @@ object YouTube {
      * o youtu.be. Si es un video devuelve el canal que lo subió.
      */
     suspend fun resolverCanal(enlace: String): CanalYT? = withContext(Dispatchers.IO) {
+        var url = enlace.trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
+        val limpio = limpiarEnlaceCanal(url)
         try {
             iniciar()
-            var url = enlace.trim()
-            if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
             val urlCanal = when {
-                servicio.channelLHFactory.acceptUrl(url) -> url
+                servicio.channelLHFactory.acceptUrl(limpio) -> limpio
                 servicio.streamLHFactory.acceptUrl(url) -> canalDeVideo(url)
                 else -> null
-            } ?: return@withContext null
-            val info = ChannelInfo.getInfo(servicio, urlCanal)
-            CanalYT(
-                id = info.id,
-                nombre = info.name,
-                url = "https://www.youtube.com/channel/${info.id}",
-                avatar = elegirImagen(info.avatars),
-            )
+            }
+            if (urlCanal != null) {
+                val info = ChannelInfo.getInfo(servicio, urlCanal)
+                return@withContext CanalYT(
+                    id = info.id,
+                    nombre = info.name,
+                    url = "https://www.youtube.com/channel/${info.id}",
+                    avatar = elegirImagen(info.avatars),
+                )
+            }
         } catch (e: Exception) {
             registrar("resolverCanal($enlace)", e)
+        }
+        // Plan B: leer la página del canal (por si el extractor no entiende el enlace o YouTube cambió algo)
+        try {
+            if (esEnlaceDeCanal(limpio)) canalDesdePagina(limpio) else null
+        } catch (e: Exception) {
+            registrar("canalDesdePagina($limpio)", e)
             null
         }
     }
+
+    /** Pestañas de un canal que se sacan del final del enlace (".../@canal/streams" → ".../@canal"). */
+    private val pestanas = setOf(
+        "featured", "videos", "streams", "live", "shorts", "playlists", "community",
+        "about", "podcasts", "releases", "store", "posts", "search",
+    )
+
+    /**
+     * Deja el enlace de un canal como lo entiende el extractor: sin "?si=..." ni otros parámetros, sin
+     * "#", sin la pestaña del final y con "www.youtube.com". El de la app de YouTube viene así:
+     * "https://youtube.com/@UrbanaPlayFM?si=AbCd" o "https://m.youtube.com/@UrbanaPlayFM/streams".
+     * Si no es un enlace de canal (un video, por ejemplo) lo devuelve tal cual.
+     */
+    internal fun limpiarEnlaceCanal(url: String): String {
+        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return url
+        val h = uri.host?.lowercase() ?: return url
+        if (h !in setOf("youtube.com", "www.youtube.com", "m.youtube.com")) return url
+        val partes = (uri.rawPath ?: "").split('/').filter { it.isNotEmpty() }
+        if (partes.isEmpty()) return url
+        val largo = when {
+            partes[0].startsWith("@") -> 1
+            partes[0] in setOf("channel", "c", "user") && partes.size >= 2 -> 2
+            else -> return url
+        }
+        val resto = partes.drop(largo)
+        if (resto.isNotEmpty() && resto[0].lowercase() !in pestanas) return url
+        return "https://www.youtube.com/" + partes.take(largo).joinToString("/")
+    }
+
+    private fun esEnlaceDeCanal(url: String): Boolean {
+        val ruta = runCatching { URI(url).path }.getOrNull().orEmpty()
+        return ruta.startsWith("/@") || ruta.startsWith("/channel/") || ruta.startsWith("/c/") || ruta.startsWith("/user/")
+    }
+
+    private val reIdCanal = Regex(""""(?:externalId|channelId|browseId)"\s*:\s*"(UC[\w-]{22})"""")
+    private val reCanonical = Regex("""<link rel="canonical" href="https://www\.youtube\.com/channel/(UC[\w-]{22})"""")
+    private val reTitulo = Regex("""<meta property="og:title" content="([^"]*)"""")
+    private val reImagen = Regex("""<meta property="og:image" content="([^"]*)"""")
+
+    /** Canal leyendo la página: el id sale del enlace canónico o de los datos de la página. */
+    private fun canalDesdePagina(urlCanal: String): CanalYT? {
+        val r = DescargadorYT.get(urlCanal)
+        if (r.responseCode() != 200) return null
+        val html = r.responseBody()
+        val id = reCanonical.find(html)?.groupValues?.get(1)
+            ?: reIdCanal.find(html)?.groupValues?.get(1)
+            ?: return null
+        val nombre = reTitulo.find(html)?.groupValues?.get(1)?.let { desescapar(it) }
+            ?.takeIf { it.isNotBlank() }
+            ?: URI(urlCanal).path.trim('/').removePrefix("@")
+        val avatar = reImagen.find(html)?.groupValues?.get(1)?.let { desescapar(it) }?.takeIf { it.isNotBlank() }
+        return CanalYT(id, nombre, "https://www.youtube.com/channel/$id", avatar)
+    }
+
+    private fun desescapar(t: String): String = t
+        .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+        .replace("&lt;", "<").replace("&gt;", ">")
 
     /** URL del canal dueño de un video: primero oEmbed (barato), si falla el extractor completo. */
     private fun canalDeVideo(urlVideo: String): String? {

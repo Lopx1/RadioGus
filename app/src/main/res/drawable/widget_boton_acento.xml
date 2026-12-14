@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Botón grande de play/pausa: ámbar como el acento de la app -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="oval"><solid android:color="#FFFFD54F" /></shape>
+    </item>
+    <item>
+        <shape android:shape="oval"><solid android:color="#FFFFB300" /></shape>
+    </item>
+</selector>

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Radio Gus</string>
+    <string name="widget_descripcion">La radio que suena, con anterior, prender o pausar y siguiente</string>
 </resources>

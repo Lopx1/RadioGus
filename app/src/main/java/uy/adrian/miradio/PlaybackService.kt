@@ -59,6 +59,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * El "motor" de la radio. Sigue sonando con la pantalla apagada, muestra la notificación
@@ -308,6 +310,10 @@ class PlaybackService : MediaSessionService() {
 
         // Radio flotante sobre Waze/Maps: se muestra con la radio sonando y la app fuera de la vista
         flotante = Flotante(this, abrirApp)
+        // Widget de la pantalla de inicio: se redibuja cuando cambia la radio
+        scopeServicio.launch {
+            Repositorio.actual.collect { e -> e?.let { WidgetRadio.actualizar(this@PlaybackService, it, sonando) } }
+        }
         scopeServicio.launch { EstadoApp.aLaVista.collect { actualizarFlotante() } }
 
         // Volumen según la velocidad: con la app en el fondo el GPS necesita el servicio de ubicación
@@ -349,7 +355,58 @@ class PlaybackService : MediaSessionService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ArranqueSolo.ACCION) arrancarSola(intent)
+        if (WidgetRadio.esAccion(intent?.action)) botonWidget(intent!!.action!!)
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    /**
+     * Botón del widget (anterior, play/pausa, siguiente). Llega por startForegroundService como el
+     * arranque solo, así que primero se pasa a primer plano; después actúa igual que en la app.
+     * Los botones no pueden poner una URL cualquiera, así que no hace falta la clave.
+     */
+    private fun botonWidget(accion: String) {
+        asegurarPrimerPlano()
+        val s = session
+        if (s == null) {
+            terminarArranqueSinSonar()
+            return
+        }
+        Repositorio.iniciar(this)
+        if (accion == WidgetRadio.ACCION_PLAY_PAUSA) {
+            if (player.playWhenReady && player.mediaItemCount > 0) {
+                Reproductor.playPausa(this, player) // pausa
+                terminarArranqueSinSonar()
+                return
+            }
+            if (Repositorio.actual.value == null) {
+                terminarArranqueSinSonar()
+                return
+            }
+            empezarDesdeWidget(s) { Reproductor.playPausa(this, player) }
+            return
+        }
+        val paso = if (accion == WidgetRadio.ACCION_SIGUIENTE) 1 else -1
+        scopeServicio.launch {
+            // Con la app recién abierta la lista se carga sola en unos segundos: se espera un poco
+            if (Repositorio.deBanda(Repositorio.banda.value).none { it.tieneSenal }) {
+                withTimeoutOrNull(8_000L) {
+                    Repositorio.emisoras.first { lista ->
+                        Repositorio.deBanda(Repositorio.banda.value, lista).any { it.tieneSenal }
+                    }
+                }
+            }
+            empezarDesdeWidget(s) { Reproductor.saltar(this@PlaybackService, player, paso) }
+        }
+    }
+
+    /** Pone a sonar desde el widget sosteniendo el primer plano hasta que Media3 muestre su notificación. */
+    private inline fun empezarDesdeWidget(s: MediaSession, accion: () -> Unit) {
+        arranquePendiente = true
+        handler.removeCallbacks(soltarArranquePendiente)
+        handler.postDelayed(soltarArranquePendiente, ARRANQUE_PENDIENTE_MAX_MS)
+        accion()
+        if (player.playWhenReady) runCatching { onUpdateNotification(s, true) }
+        else terminarArranqueSinSonar()
     }
 
     /**
@@ -518,6 +575,7 @@ class PlaybackService : MediaSessionService() {
 
     /** Empezó o dejó de sonar: el vigía de canales en vivo corre solo mientras suena, y la flotante se recalcula. */
     private fun alCambiarSonando() {
+        WidgetRadio.actualizar(this, Repositorio.actual.value ?: Prefs.leerUltima(prefs), sonando)
         if (sonando) VigiaVivos.arrancar("servicio") else VigiaVivos.detener("servicio")
         actualizarFlotante()
         volumenPorVelocidad?.actualizar(sonando)
@@ -562,6 +620,7 @@ class PlaybackService : MediaSessionService() {
         soltarWakeLock()
         arranquePendiente = false
         sonando = false
+        WidgetRadio.actualizar(this, Repositorio.actual.value ?: Prefs.leerUltima(prefs), false)
         handler.removeCallbacksAndMessages(null)
         runCatching { Consumo.muestrear(this) }
         ecualizador?.liberar()
