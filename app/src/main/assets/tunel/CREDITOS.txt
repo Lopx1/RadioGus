@@ -20,7 +20,6 @@ cada autor conserva sus derechos. Autores según el nombre de cada preset (y su 
   - "EVET - Roach Wormhole" (EVET) - Fractal/Nested Circle
   - "martin - stormy sea [flexi's spiral log zoom]" (martin, Flexi) - Fractal/Nested Spiral
   - "martin - tunnel race" (martin) - Geometric/Tunnel Spheres
-  - "Rovastar - Twilight Tunnel" (Rovastar) - Fractal/Nested Square
   - "A Tribute to Martin - bombyx mori - Ft Flexi - AdamFX - StahlRegen - Krash - Rovastar - Hd in Milk S"
     (Martin, Flexi, AdamFX, StahlRegen, Krash, Rovastar) - Fractal/Core Tunnel
 
