@@ -1,5 +1,6 @@
 package uy.adrian.miradio
 
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,8 +9,14 @@ import uy.adrian.miradio.data.modoSalvapantallas
 import uy.adrian.miradio.ui.anchoSegmentos
 import uy.adrian.miradio.ui.anchoSegmentosMaximo
 import uy.adrian.miradio.ui.puntoDeFuga
-import uy.adrian.miradio.ui.curva
-import uy.adrian.miradio.ui.xDeMuestra
+import uy.adrian.miradio.ui.CIRCULO_BARRAS
+import uy.adrian.miradio.ui.ONDAS_CURVAS
+import uy.adrian.miradio.ui.OndasSiri
+import uy.adrian.miradio.ui.alturaDeNivel
+import uy.adrian.miradio.ui.largoEnCirculo
+import uy.adrian.miradio.ui.nivelEnCirculo
+import uy.adrian.miradio.ui.nivelesPorGrupo
+import uy.adrian.miradio.ui.zonasDeGrupo
 import uy.adrian.miradio.ui.numeroDeReacomodo
 import uy.adrian.miradio.ui.posicionLissajous
 import uy.adrian.miradio.ui.reboteDvd
@@ -33,7 +40,7 @@ class SalvapantallasTest {
 
     @Test
     fun estiloValido() {
-        listOf("tunel", "ondas", "reloj", "noche").forEach { assertEquals(it, estiloSalvapantallas(it)) }
+        listOf("tunel", "ondas", "circulo", "reloj", "noche").forEach { assertEquals(it, estiloSalvapantallas(it)) }
         assertEquals("clasica", estiloSalvapantallas("clasica"))
         assertEquals("clasica", estiloSalvapantallas(null))
         assertEquals("clasica", estiloSalvapantallas("otro"))
@@ -148,18 +155,59 @@ class SalvapantallasTest {
     }
 
     @Test
-    fun ondasGravesALaIzquierdaYAgudosALaDerecha() {
-        val ys = FloatArray(17 * 8 + 1)
-        val graves = FloatArray(16).also { it[1] = 0.3f }
-        curva(graves, 500f, 1000f, 400f, ys)
-        val arriba = ys.indices.minByOrNull { ys[it] }!!
-        // Sube (y menor) y del lado izquierdo; las puntas quedan en el medio
-        assertTrue(ys[arriba] < 400f && xDeMuestra(arriba, ys.size - 1, 17) < 0.25f)
-        assertEquals(500f, ys[0], 0.01f)
-        assertEquals(500f, ys[ys.size - 1], 0.01f)
-        val agudos = FloatArray(16).also { it[14] = -0.3f }
-        curva(agudos, 500f, 1000f, 400f, ys)
-        val abajo = ys.indices.maxByOrNull { ys[it] }!!
-        assertTrue(ys[abajo] > 600f && xDeMuestra(abajo, ys.size - 1, 17) > 0.75f)
+    fun ondasGruposDeZonas() {
+        assertEquals(0..3, zonasDeGrupo(0))
+        assertEquals(12..15, zonasDeGrupo(3))
+        val niveles = FloatArray(16).also { it[13] = 1f }
+        val grupos = FloatArray(4)
+        nivelesPorGrupo(niveles, grupos)
+        assertEquals(0f, grupos[0], 0.001f)
+        assertTrue(grupos[3] > 0.5f)
+    }
+
+    @Test
+    fun ondasGravesAnchasALaIzquierdaYAgudosFinitosALaDerecha() {
+        val o = OndasSiri(Random(3))
+        var centroGraves = 0f; var centroAgudos = 0f; var anchoGraves = 0f; var anchoAgudos = 0f
+        repeat(200) {
+            for (b in 0 until 4) { o.nacer(b); centroGraves += o.centro[b]; anchoGraves += o.ancho[b] }
+            for (b in 12 until 16) { o.nacer(b); centroAgudos += o.centro[b]; anchoAgudos += o.ancho[b] }
+        }
+        assertTrue(centroGraves / 800 < -0.4f && centroAgudos / 800 > 0.4f)
+        assertTrue(anchoGraves > 2 * anchoAgudos)
+    }
+
+    @Test
+    fun ondasSinSonidoQuedanCasiPlanasYConSonidoCrecen() {
+        val o = OndasSiri(Random(5))
+        val ys = FloatArray(176)
+        repeat(60) { o.actualizar(FloatArray(16), 0.016f) }
+        var maxSilencio = 0f
+        for (c in 0 until ONDAS_CURVAS) { o.curva(c, ys); maxSilencio = maxOf(maxSilencio, ys.max()) }
+        assertTrue(maxSilencio < 0.03f)
+        repeat(30) { o.actualizar(FloatArray(16) { 0.8f }, 0.016f) }
+        var maxFuerte = 0f
+        for (c in 0 until ONDAS_CURVAS) { o.curva(c, ys); maxFuerte = maxOf(maxFuerte, ys.max()) }
+        assertTrue(maxFuerte > 0.3f)
+        // Las puntas siempre en la línea del medio
+        assertEquals(0f, ys[0], 0.0001f)
+        assertEquals(0f, ys[175], 0.0001f)
+    }
+
+    @Test
+    fun alturaSaltaConLosGolpes() {
+        assertEquals(0f, alturaDeNivel(0.05f, 0.05f), 0.001f)
+        assertTrue(alturaDeNivel(0.7f, 0.4f) > alturaDeNivel(0.7f, 0.7f))
+        assertTrue(alturaDeNivel(1f, 0f) <= 1.15f)
+    }
+
+    @Test
+    fun circuloGravesArribaAgudosAbajoYEspejado() {
+        val niveles = FloatArray(16) { it / 15f }
+        val n = CIRCULO_BARRAS
+        assertEquals(0f, nivelEnCirculo(niveles, 0, n), 0.001f)
+        assertEquals(1f, nivelEnCirculo(niveles, n / 2, n), 0.001f)
+        for (i in 1 until n / 2) assertEquals(nivelEnCirculo(niveles, i, n), nivelEnCirculo(niveles, n - i, n), 0.0001f)
+        assertTrue(largoEnCirculo(0f) < 0.05f && largoEnCirculo(1f) > 0.8f)
     }
 }

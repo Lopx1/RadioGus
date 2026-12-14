@@ -322,7 +322,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         listOf(
-                            "clasica" to "Radio clásica", "tunel" to "Túnel", "ondas" to "Ondas",
+                            "clasica" to "Radio clásica", "tunel" to "Túnel", "ondas" to "Ondas", "circulo" to "Círculo",
                             "reloj" to "Reloj grande", "noche" to "Noche",
                         ).forEach { (clave, titulo) ->
                             OpcionRetro(titulo, elegida = salvaEstilo == clave) {
@@ -334,7 +334,8 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     NotaChica(
                         when (salvaEstilo) {
                             "tunel" -> "Túnel: un viaje de luces y colores que salta con la música."
-                            "ondas" -> "Ondas: una cinta de hilos de colores que se mueve con la música."
+                            "ondas" -> "Ondas: curvas de colores que crecen y se apagan con la música."
+                            "circulo" -> "Círculo: barritas alrededor de la hora que saltan con la música."
                             "reloj" -> "Reloj grande: la hora bien grande, con la fecha, el clima y la radio."
                             "noche" -> "Noche: el reloj en rojo oscuro y con poca luz, para el dormitorio."
                             else -> "Radio clásica: la radio que suena, la hora, el clima y las barras, con los colores del visor."

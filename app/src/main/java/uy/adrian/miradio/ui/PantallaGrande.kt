@@ -91,7 +91,7 @@ import java.util.Locale
 /**
  * Salvapantallas (antes "pantalla grande"): mientras suena y nadie toca nada, muestra uno de estos estilos:
  * radio clásica (logo, frecuencia enorme, nombre, lo que suena, hora, clima, velocidad y barras que se
- * mueven con el sonido), túnel, ondas, reloj grande o noche. Se mira de lejos y de reojo. La saca el
+ * mueven con el sonido), túnel, ondas, círculo, reloj grande o noche. Se mira de lejos y de reojo. La saca el
  * primer toque o la primera tecla (lo maneja MainActivity). Con el diseño de pantalla apaisada o parada.
  *
  * Modo "si": todo se corre unos dp cada minuto. Modo "movimiento" (anti quemado): todo recorre la pantalla
@@ -108,7 +108,7 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
     val estiloSalva = remember { estiloSalvapantallas(prefs.getString(Prefs.SALVA_ESTILO, "clasica")) }
 
     // Las barras solo se calculan mientras esta pantalla está a la vista y el estilo las usa
-    val usaEspectro = estiloSalva == "clasica" || estiloSalva == "ondas" || estiloSalva == "tunel"
+    val usaEspectro = estiloSalva == "clasica" || estiloSalva == "ondas" || estiloSalva == "tunel" || estiloSalva == "circulo"
     DisposableEffect(usaEspectro) {
         Espectro.mirando = usaEspectro
         onDispose {
@@ -200,7 +200,7 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
 
     val fondoTema = Retro.visor
     val fondo = when (estiloSalva) {
-        "noche", "ondas", "tunel" -> Brush.verticalGradient(listOf(Color.Black, Color.Black))
+        "noche", "ondas", "tunel", "circulo" -> Brush.verticalGradient(listOf(Color.Black, Color.Black))
         else -> Brush.verticalGradient(
             listOf(lerp(fondoTema, Color.Black, 0.75f), lerp(fondoTema, Color.Black, 0.55f), lerp(fondoTema, Color.Black, 0.85f)),
         )
@@ -218,6 +218,7 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
                     "reloj" -> SalvaReloj(c, noche = false, movimiento = movimiento, variante = variante, tiempo = tiempo)
                     "noche" -> SalvaReloj(c, noche = true, movimiento = movimiento, variante = variante, tiempo = tiempo)
                     "ondas" -> SalvaOndas(c, movimiento, tiempo)
+                    "circulo" -> SalvaCirculo(c, movimiento, tiempo)
                     "tunel" -> SalvaTunel(c, movimiento, variante, tiempo)
                     else -> Clasica(c, movimiento, variante, tiempo)
                 }
