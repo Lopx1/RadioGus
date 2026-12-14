@@ -78,6 +78,7 @@ import uy.adrian.miradio.data.Calidad
 import uy.adrian.miradio.data.Compartir
 import uy.adrian.miradio.data.Consumo
 import uy.adrian.miradio.data.Prefs
+import uy.adrian.miradio.data.estiloSalvapantallas
 import uy.adrian.miradio.data.Repositorio
 import java.text.DateFormat
 import java.util.Date
@@ -125,7 +126,8 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
     // Radio flotante: prendida en Ajustes y permiso "Mostrar sobre otras apps" (se vuelve a leer al volver a la app)
     var flotante by remember { mutableStateOf(prefs.getBoolean(Prefs.FLOTANTE, true)) }
     var estiloGrande by remember { mutableStateOf(prefs.getString(Prefs.ESTILO_GRANDE, "barras") ?: "barras") }
-    var pantallaGrande by remember { mutableStateOf(prefs.getString(Prefs.PANTALLA_GRANDE, "siempre") ?: "siempre") }
+    var salvapantallas by remember { mutableStateOf(Prefs.leerSalvapantallas(prefs)) }
+    var salvaEstilo by remember { mutableStateOf(estiloSalvapantallas(prefs.getString(Prefs.SALVA_ESTILO, "clasica"))) }
     var pantallaGrandeSeg by remember { mutableIntStateOf(prefs.getInt(Prefs.PANTALLA_GRANDE_SEG, 20)) }
     var climaMostrar by remember { mutableStateOf(prefs.getBoolean(Prefs.CLIMA_MOSTRAR, true)) }
     var climaCiudad by remember { mutableStateOf(prefs.getString(Prefs.CLIMA_CIUDAD, "").orEmpty()) }
@@ -288,18 +290,19 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     }
 
                     Spacer(Modifier.height(18.dp))
-                    Text("Pantalla grande", color = Retro.texto, fontSize = 16.sp)
+                    Text("Salvapantallas", color = Retro.texto, fontSize = 16.sp)
                     FlowRow(
                         Modifier.padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf("siempre" to "Siempre", "tele" to "Solo en la tele", "nunca" to "Nunca").forEach { (clave, titulo) ->
-                            OpcionRetro(titulo, elegida = pantallaGrande == clave) {
-                                pantallaGrande = clave
-                                prefs.edit().putString(Prefs.PANTALLA_GRANDE, clave).apply()
+                        listOf("no" to "Sin salvapantallas", "si" to "Con salvapantallas", "movimiento" to "En movimiento").forEach { (clave, titulo) ->
+                            OpcionRetro(titulo, elegida = salvapantallas == clave) {
+                                salvapantallas = clave
+                                prefs.edit().putString(Prefs.SALVAPANTALLAS, clave).apply()
                             }
                         }
                     }
+                    NotaChica("\"En movimiento\" cuida la pantalla de la tele: todo recorre la pantalla despacio, cada 5 minutos cambia de lugar y, a la media hora, baja el brillo.")
                     Text("Aparece después de", color = Retro.texto, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
                     FlowRow(
                         Modifier.padding(vertical = 8.dp),
@@ -314,21 +317,39 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     }
                     NotaChica("Aparece cuando suena la radio y no se toca nada. Un toque o una tecla la saca. En el teléfono, si está cargando, la pantalla no se apaga mientras se ve.")
                     Spacer(Modifier.height(10.dp))
-                    Text("Estilo de la pantalla grande", color = Retro.texto, fontSize = 16.sp)
+                    Text("Estilo", color = Retro.texto, fontSize = 16.sp)
                     FlowRow(
                         Modifier.padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf("barras" to "Barras", "linea" to "Línea").forEach { (clave, titulo) ->
-                            OpcionRetro(titulo, elegida = estiloGrande == clave) {
-                                estiloGrande = clave
-                                prefs.edit().putString(Prefs.ESTILO_GRANDE, clave).apply()
+                        listOf(
+                            "clasica" to "Radio clásica", "tunel" to "Túnel", "ondas" to "Ondas",
+                            "reloj" to "Reloj grande", "noche" to "Noche",
+                        ).forEach { (clave, titulo) ->
+                            OpcionRetro(titulo, elegida = salvaEstilo == clave) {
+                                salvaEstilo = clave
+                                prefs.edit().putString(Prefs.SALVA_ESTILO, clave).apply()
                             }
                         }
                     }
-                    NotaChica("Usa los colores del visor.")
+                    if (salvaEstilo == "clasica") {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Barras de la radio clásica", color = Retro.texto, fontSize = 16.sp)
+                        FlowRow(
+                            Modifier.padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf("barras" to "Barras", "linea" to "Línea").forEach { (clave, titulo) ->
+                                OpcionRetro(titulo, elegida = estiloGrande == clave) {
+                                    estiloGrande = clave
+                                    prefs.edit().putString(Prefs.ESTILO_GRANDE, clave).apply()
+                                }
+                            }
+                        }
+                        NotaChica("Usa los colores del visor.")
+                    }
                     Spacer(Modifier.height(10.dp))
-                    Text("Clima en la pantalla grande", color = Retro.texto, fontSize = 16.sp)
+                    Text("Clima en el salvapantallas", color = Retro.texto, fontSize = 16.sp)
                     FlowRow(
                         Modifier.padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),

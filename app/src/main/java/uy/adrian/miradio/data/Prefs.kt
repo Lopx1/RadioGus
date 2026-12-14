@@ -64,10 +64,14 @@ object Prefs {
 
     /** Radio flotante: recuadro con la hora y lo que suena sobre otras apps, como Waze o Maps (de entrada, sí). */
     const val FLOTANTE = "flotante"
-    /** Pantalla grande de la tele: "barras" (LED) o "linea". */
+    /** Barras de la radio clásica en el salvapantallas: "barras" (LED) o "linea". */
     const val ESTILO_GRANDE = "estilo_grande"
-    /** Cuándo aparece la pantalla grande: "siempre" (de entrada), "tele" o "nunca". */
+    /** Vieja: cuándo aparece la pantalla grande ("siempre", "tele" o "nunca"). Solo se lee para migrar a [SALVAPANTALLAS]. */
     const val PANTALLA_GRANDE = "pantalla_grande"
+    /** Salvapantallas: "no", "si" (corrimiento chico) o "movimiento" (de entrada; recorre toda la pantalla). */
+    const val SALVAPANTALLAS = "salvapantallas"
+    /** Estilo del salvapantallas: "clasica" (de entrada), "tunel", "ondas", "reloj" o "noche". */
+    const val SALVA_ESTILO = "salva_estilo"
     /** Segundos sin tocar nada hasta que aparece la pantalla grande: 20 (de entrada), 60 o 180. */
     const val PANTALLA_GRANDE_SEG = "pantalla_grande_seg"
     /** Clima en la pantalla grande (de entrada, sí). */
@@ -93,6 +97,10 @@ object Prefs {
     const val CANALES = "canales"
     /** Radios propias agregadas por enlace (banda WEB), mismo formato JSON que favoritos. */
     const val PROPIAS = "propias"
+
+    /** Modo del salvapantallas ya resuelto (con la migración de la pref vieja). */
+    fun leerSalvapantallas(p: SharedPreferences): String =
+        modoSalvapantallas(p.getString(SALVAPANTALLAS, null), p.getString(PANTALLA_GRANDE, null))
 
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("mi_radio", Context.MODE_PRIVATE)
@@ -146,3 +154,16 @@ object Prefs {
         p.edit().putString(EQ_NIVELES, niveles.joinToString(",")).apply()
     }
 }
+
+/**
+ * Modo del salvapantallas: [nuevo] es la pref nueva (null si nunca se eligió) y [viejo] la de antes
+ * ("siempre", "tele" o "nunca"). Sin elección nueva: "nunca" pasa a "no" y todo lo demás a "movimiento".
+ */
+fun modoSalvapantallas(nuevo: String?, viejo: String?): String =
+    if (nuevo == "no" || nuevo == "si" || nuevo == "movimiento") nuevo
+    else if (viejo == "nunca") "no"
+    else "movimiento"
+
+/** Estilo del salvapantallas válido: lo desconocido o vacío es la radio clásica. */
+fun estiloSalvapantallas(valor: String?): String =
+    if (valor == "tunel" || valor == "ondas" || valor == "reloj" || valor == "noche") valor else "clasica"

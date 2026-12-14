@@ -175,15 +175,16 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 }
-                // Pantalla grande: si suena y nadie toca nada un rato (según Ajustes: siempre, solo en la tele o nunca)
+                // Salvapantallas: si suena y nadie toca nada un rato (según Ajustes: no, si o movimiento; en celu y tele por igual)
                 val prefs = remember { Prefs.of(this@MainActivity) }
-                val modoGrande by prefTexto(prefs, Prefs.PANTALLA_GRANDE, "siempre")
+                val modoPorDefecto = remember { Prefs.leerSalvapantallas(prefs) }
+                val modoGrande by prefTexto(prefs, Prefs.SALVAPANTALLAS, modoPorDefecto)
                 val segundosGrande by prefEntera(prefs, Prefs.PANTALLA_GRANDE_SEG, 20)
                 val editando by DisenoStore.editando
                 val compartido by Agregar.compartido.collectAsState()
                 // Un cartel abierto (usar archivo, canal compartido) no se tapa con la pantalla grande
                 val hayCartel = Compartir.pendiente.value != null || compartido != null
-                val permitida = modoGrande == "siempre" || (modoGrande == "tele" && esTele)
+                val permitida = modoGrande != "no"
                 var grande by remember { mutableStateOf(false) }
                 val viendoVideo = ControlRemoto.viendoVideo
                 LaunchedEffect(permitida, segundosGrande, audio.quiereSonar, pantalla, ultimaActividad, viendoVideo, editando, hayCartel) {

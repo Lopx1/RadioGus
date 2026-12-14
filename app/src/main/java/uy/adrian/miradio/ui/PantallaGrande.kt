@@ -2,6 +2,7 @@ package uy.adrian.miradio.ui
 
 import android.os.SystemClock
 import android.graphics.BitmapFactory
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -11,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -40,6 +43,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -75,6 +80,7 @@ import uy.adrian.miradio.data.DatosClima
 import uy.adrian.miradio.data.Emisora
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.Repositorio
+import uy.adrian.miradio.data.estiloSalvapantallas
 import uy.adrian.miradio.data.tipoDeCodigo
 import java.net.HttpURLConnection
 import java.net.URL
@@ -83,10 +89,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Pantalla grande (salvapantallas): mientras suena y nadie toca nada, muestra el logo de la radio, la
- * frecuencia enorme, el nombre y lo que suena, la hora, el clima, la velocidad si se va manejando y
- * barras (o una línea) que se mueven con el sonido. Se mira de lejos y de reojo. La saca el primer
- * toque o la primera tecla (lo maneja MainActivity). Con el diseño de pantalla apaisada o parada.
+ * Salvapantallas (antes "pantalla grande"): mientras suena y nadie toca nada, muestra uno de estos estilos:
+ * radio clásica (logo, frecuencia enorme, nombre, lo que suena, hora, clima, velocidad y barras o línea que
+ * se mueven con el sonido), túnel, ondas, reloj grande o noche. Se mira de lejos y de reojo. La saca el
+ * primer toque o la primera tecla (lo maneja MainActivity). Con el diseño de pantalla apaisada o parada.
+ *
+ * Modo "si": todo se corre unos dp cada minuto. Modo "movimiento" (anti quemado): todo recorre la pantalla
+ * entera despacio, cada 5 min los bloques cambian de lugar, no hay nada fijo y a los 30 min baja el brillo.
  */
 @Composable
 fun PantallaGrande(modifier: Modifier = Modifier) {
@@ -95,9 +104,13 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember { Prefs.of(context) }
 
-    // Las barras solo se calculan mientras esta pantalla está a la vista
-    DisposableEffect(Unit) {
-        Espectro.mirando = true
+    val movimiento = remember { Prefs.leerSalvapantallas(prefs) == "movimiento" }
+    val estiloSalva = remember { estiloSalvapantallas(prefs.getString(Prefs.SALVA_ESTILO, "clasica")) }
+
+    // Las barras solo se calculan mientras esta pantalla está a la vista y el estilo las usa
+    val usaEspectro = estiloSalva == "clasica" || estiloSalva == "ondas" || estiloSalva == "tunel"
+    DisposableEffect(usaEspectro) {
+        Espectro.mirando = usaEspectro
         onDispose {
             Espectro.mirando = false
             Espectro.apagar()
@@ -145,10 +158,11 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
         estilo = estilo,
     )
 
-    // Para cuidar la pantalla: todo se corre unos dp cada minuto, con una animación lenta
+    // Modo "si", para cuidar la pantalla: todo se corre unos dp cada minuto, con una animación lenta
     val posiciones = remember { listOf(0f to 0f, 10f to -6f, -8f to 8f, 6f to 10f, -10f to -4f, 8f to -10f) }
     var paso by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(movimiento) {
+        if (movimiento) return@LaunchedEffect
         while (true) {
             delay(60_000L)
             paso = (paso + 1) % posiciones.size
@@ -157,33 +171,65 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
     val corrimientoX by animateFloatAsState(posiciones[paso].first, tween(10_000, easing = LinearOutSlowInEasing), label = "grandeX")
     val corrimientoY by animateFloatAsState(posiciones[paso].second, tween(10_000, easing = LinearOutSlowInEasing), label = "grandeY")
 
-    val fondoTema = Retro.visor
-    BoxWithConstraints(
-        modifier.fillMaxSize().background(
-            Brush.verticalGradient(
-                listOf(lerp(fondoTema, Color.Black, 0.75f), lerp(fondoTema, Color.Black, 0.55f), lerp(fondoTema, Color.Black, 0.85f)),
-            ),
-        // El fondo llega a los bordes, pero nada queda debajo de los botones de Android ni de la barra de arriba
-        ).safeDrawingPadding(),
-    ) {
-        val horizontal = maxWidth > maxHeight
-        // Medida de todo: 1 = el diseño base (960x540 apaisado, 360x640 parado)
-        val k = if (horizontal) minOf(maxWidth.value / 960f, maxHeight.value / 540f).coerceIn(0.55f, 1.4f)
-        else minOf(maxWidth.value / 360f, maxHeight.value / 640f).coerceIn(0.8f, 2.2f)
-        // El relleno es mayor que lo que se corre (12 dp), así nada se corta en los bordes
-        val relleno = maxOf(16f, 24f * k).dp
-        Box(
-            Modifier.fillMaxSize()
-                .offset { IntOffset(corrimientoX.dp.roundToPx(), corrimientoY.dp.roundToPx()) }
-                .padding(relleno),
-        ) {
-            if (horizontal) Apaisada(c, k) else Parada(c, k)
+    // Modo "movimiento": reloj de cuadros para los recorridos (se lee solo al dibujar), reacomodo cada 5 min
+    // con fundido de 1 s, y brillo al 60% si pasan 30 min a la vista
+    val nanos = remember { mutableLongStateOf(System.nanoTime()) }
+    val tiempo = remember { { nanos.longValue / 1e9 } }
+    var variante by remember { mutableIntStateOf(0) }
+    val fundido = remember { Animatable(1f) }
+    var atenuar by remember { mutableStateOf(false) }
+    LaunchedEffect(movimiento) {
+        if (!movimiento) return@LaunchedEffect
+        while (true) withFrameNanos { nanos.longValue = it }
+    }
+    LaunchedEffect(movimiento) {
+        if (!movimiento) return@LaunchedEffect
+        while (true) {
+            delay(SALVA_REACOMODO_SEG * 1_000L)
+            fundido.animateTo(0f, tween(500))
+            variante++
+            fundido.animateTo(1f, tween(500))
         }
+    }
+    LaunchedEffect(movimiento) {
+        if (!movimiento) return@LaunchedEffect
+        delay(30 * 60_000L)
+        atenuar = true
+    }
+    val capaNegra by animateFloatAsState(if (atenuar) 0.4f else 0f, tween(60_000), label = "grandeBrillo")
+
+    val fondoTema = Retro.visor
+    val fondo = when (estiloSalva) {
+        "noche", "ondas", "tunel" -> Brush.verticalGradient(listOf(Color.Black, Color.Black))
+        else -> Brush.verticalGradient(
+            listOf(lerp(fondoTema, Color.Black, 0.75f), lerp(fondoTema, Color.Black, 0.55f), lerp(fondoTema, Color.Black, 0.85f)),
+        )
+    }
+    Box(modifier.fillMaxSize()) {
+        Box(
+            // El fondo llega a los bordes, pero nada queda debajo de los botones de Android ni de la barra de arriba
+            Modifier.fillMaxSize().background(fondo).safeDrawingPadding()
+                .graphicsLayer { alpha = if (movimiento) fundido.value else 1f },
+        ) {
+            // En "si" todo se corre unos dp cada minuto; en "movimiento" cada estilo hace su recorrido
+            val corrido = if (movimiento) Modifier else Modifier.offset { IntOffset(corrimientoX.dp.roundToPx(), corrimientoY.dp.roundToPx()) }
+            Box(Modifier.fillMaxSize().then(corrido)) {
+                when (estiloSalva) {
+                    "reloj" -> SalvaReloj(c, noche = false, movimiento = movimiento, variante = variante, tiempo = tiempo)
+                    "noche" -> SalvaReloj(c, noche = true, movimiento = movimiento, variante = variante, tiempo = tiempo)
+                    "ondas" -> SalvaOndas(c, movimiento, variante, tiempo)
+                    "tunel" -> SalvaTunel(c, movimiento, variante, tiempo)
+                    else -> Clasica(c, movimiento, variante, tiempo)
+                }
+            }
+        }
+        // Brillo bajo: capa negra encima de todo (también de lo que queda bajo la barra de Android)
+        if (movimiento) Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = capaNegra)) })
     }
 }
 
-/** Lo que muestra la pantalla grande, ya resuelto. */
-private class Contenido(
+/** Lo que muestra el salvapantallas, ya resuelto. */
+internal class Contenido(
     val emisora: Emisora?,
     val titulo: String?,
     val logo: ImageBitmap?,
@@ -191,39 +237,83 @@ private class Contenido(
     val clima: DatosClima?,
     /** Velocidad en km/h solo si es de 5 para arriba y hay permiso; si no, null (no se muestra nada). */
     val kmh: Int?,
+    /** Barras de la radio clásica: "barras" (LED) o "linea". */
     val estilo: String,
 )
+
+/**
+ * Estilo radio clásica. En "si" ocupa todo con su relleno; en "movimiento" se dibuja en una caja de
+ * 78% x 72% que recorre la pantalla, y cada reacomodo espeja izquierda/derecha y cambia las barras de arriba a abajo.
+ */
+@Composable
+private fun Clasica(c: Contenido, movimiento: Boolean, variante: Int, tiempo: () -> Double) {
+    if (!movimiento) {
+        BoxWithConstraints(Modifier.fillMaxSize()) { ClasicaEn(c, movimiento = false, variante = 0) }
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.recorrer(Recorrido.LISSAJOUS, tiempo).fillMaxWidth(0.78f).fillMaxHeight(0.72f)) {
+                BoxWithConstraints(Modifier.fillMaxSize()) { ClasicaEn(c, movimiento = true, variante = variante) }
+            }
+        }
+    }
+}
+
+/** El dibujo de la radio clásica en el espacio que da el [BoxWithConstraints] de afuera. */
+@Composable
+private fun BoxWithConstraintsScope.ClasicaEn(c: Contenido, movimiento: Boolean, variante: Int) {
+    val horizontal = maxWidth > maxHeight
+    // Medida de todo: 1 = el diseño base (960x540 apaisado, 360x640 parado)
+    val minimo = if (movimiento) 0.6f else 0.8f
+    val k = if (horizontal) minOf(maxWidth.value / 960f, maxHeight.value / 540f).coerceIn(0.55f, 1.4f)
+    else minOf(maxWidth.value / 360f, maxHeight.value / 640f).coerceIn(minimo, 2.2f)
+    // El relleno es mayor que lo que se corre (12 dp), así nada se corta en los bordes
+    val relleno = maxOf(16f, 24f * k).dp
+    // Reacomodo: 0 normal, 1 espejo, 2 espejo y barras arriba, 3 barras arriba
+    val v = variante.mod(4)
+    val espejo = v == 1 || v == 2
+    val arriba = v == 2 || v == 3
+    Box(Modifier.fillMaxSize().padding(relleno)) {
+        if (horizontal) Apaisada(c, k, espejo, arriba, movimiento) else Parada(c, k, espejo, arriba, movimiento)
+    }
+}
 
 // ---------- Apaisada (tele y teléfono acostado) ----------
 
 @Composable
-private fun Apaisada(c: Contenido, k: Float) {
+private fun Apaisada(c: Contenido, k: Float, espejo: Boolean, arriba: Boolean, sinApagados: Boolean) {
     Column(Modifier.fillMaxSize()) {
+        if (arriba) {
+            VisorEspectro(c, Modifier.fillMaxWidth().height((120f * k).dp), sinApagados)
+            Spacer(Modifier.height((16f * k).dp))
+        }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val logo = minOf(maxHeight, maxWidth * 0.24f)
             val derecha = maxWidth * 0.29f
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Logo(c, logo, k)
-                Spacer(Modifier.width((24f * k).dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            // Espejado: la hora y el clima pasan a la izquierda y el logo a la derecha, con el texto alineado al borde de afuera
+            val borde = if (espejo) Alignment.Start else Alignment.End
+            val bordeTexto = if (espejo) TextAlign.Start else TextAlign.End
+            val bloqueLogo: @Composable () -> Unit = { Logo(c, logo, k) }
+            val bloqueCentro: @Composable (Modifier) -> Unit = { m ->
+                Column(m, verticalArrangement = Arrangement.Center) {
                     Frecuencia(c, 120f * k, k, centrado = false)
                     Spacer(Modifier.height((10f * k).dp))
                     Nombre(c, 44f * k, TextAlign.Start)
                     Titulo(c, 26f * k, TextAlign.Start)
                 }
-                Spacer(Modifier.width((24f * k).dp))
+            }
+            val bloqueDerecha: @Composable () -> Unit = {
                 Column(
                     Modifier.width(derecha).fillMaxHeight(),
-                    horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = borde, verticalArrangement = Arrangement.Center,
                 ) {
                     val conVelocidad = c.kmh != null
                     TextoQueEntra(
                         c.hora, (if (conVelocidad) 56f else 72f) * k, 24f, Retro.texto, Modifier.fillMaxWidth(),
-                        fontFamily = Segmentos, alineacion = TextAlign.End,
+                        fontFamily = Segmentos, alineacion = bordeTexto,
                     )
                     if (c.kmh != null) {
                         Spacer(Modifier.height((6f * k).dp))
-                        BloqueVelocidad(c.kmh, 96f * k, k, enFila = false)
+                        BloqueVelocidad(c.kmh, 96f * k, k, enFila = false, alineacion = bordeTexto)
                     }
                     val clima = c.clima
                     if (clima != null) {
@@ -231,35 +321,61 @@ private fun Apaisada(c: Contenido, k: Float) {
                         // Con la velocidad (más importante en el auto) el clima pasa a una sola línea
                         if (conVelocidad) ClimaLinea(clima, k)
                         else {
-                            ClimaActual(clima, k, alineacion = Alignment.End)
+                            ClimaActual(clima, k, alineacion = borde)
                             Spacer(Modifier.height((8f * k).dp))
                             ClimaDias(clima, k)
                         }
                     }
                 }
             }
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                if (espejo) {
+                    bloqueDerecha()
+                    Spacer(Modifier.width((24f * k).dp))
+                    bloqueCentro(Modifier.weight(1f))
+                    Spacer(Modifier.width((24f * k).dp))
+                    bloqueLogo()
+                } else {
+                    bloqueLogo()
+                    Spacer(Modifier.width((24f * k).dp))
+                    bloqueCentro(Modifier.weight(1f))
+                    Spacer(Modifier.width((24f * k).dp))
+                    bloqueDerecha()
+                }
+            }
         }
-        Spacer(Modifier.height((16f * k).dp))
-        VisorEspectro(c, Modifier.fillMaxWidth().height((120f * k).dp))
+        if (!arriba) {
+            Spacer(Modifier.height((16f * k).dp))
+            VisorEspectro(c, Modifier.fillMaxWidth().height((120f * k).dp), sinApagados)
+        }
     }
 }
 
 // ---------- Parada (teléfono en la mano o en soporte vertical) ----------
 
 @Composable
-private fun Parada(c: Contenido, k: Float) {
-    Column(Modifier.fillMaxSize()) {
+private fun Parada(c: Contenido, k: Float, espejo: Boolean, arriba: Boolean, sinApagados: Boolean) {
+    // Reacomodo: "arriba" pone las barras arriba y la hora y el clima abajo; "espejo" cambia de lado hora y clima
+    val cabecera: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                TextoQueEntra(c.hora, 56f * k, 24f, Retro.texto, Modifier, fontFamily = Segmentos)
-            }
-            Spacer(Modifier.width((12f * k).dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                when {
-                    c.kmh != null -> BloqueVelocidad(c.kmh, 56f * k, k, enFila = true)
-                    c.clima != null -> ClimaActual(c.clima, k * 0.75f, alineacion = Alignment.End)
+            val hora: @Composable () -> Unit = {
+                Box(Modifier.weight(1f), contentAlignment = if (espejo) Alignment.CenterEnd else Alignment.CenterStart) {
+                    TextoQueEntra(
+                        c.hora, 56f * k, 24f, Retro.texto, Modifier, fontFamily = Segmentos,
+                        alineacion = if (espejo) TextAlign.End else TextAlign.Start,
+                    )
                 }
             }
+            val lado: @Composable () -> Unit = {
+                Box(Modifier.weight(1f), contentAlignment = if (espejo) Alignment.CenterStart else Alignment.CenterEnd) {
+                    when {
+                        c.kmh != null -> BloqueVelocidad(c.kmh, 56f * k, k, enFila = true, alineacion = TextAlign.End)
+                        c.clima != null -> ClimaActual(c.clima, k * 0.75f, alineacion = if (espejo) Alignment.Start else Alignment.End)
+                    }
+                }
+            }
+            if (espejo) { lado(); Spacer(Modifier.width((12f * k).dp)); hora() }
+            else { hora(); Spacer(Modifier.width((12f * k).dp)); lado() }
         }
         val clima = c.clima
         if (clima != null) {
@@ -268,6 +384,12 @@ private fun Parada(c: Contenido, k: Float) {
                 if (c.kmh != null) ClimaLinea(clima, k) else ClimaDias(clima, k * 0.9f)
             }
         }
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (arriba) {
+            VisorEspectro(c, Modifier.fillMaxWidth().height((90f * k).dp), sinApagados)
+            Spacer(Modifier.height((8f * k).dp))
+        } else cabecera()
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val logo = minOf(maxWidth * 0.62f, maxHeight * 0.38f)
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -279,8 +401,13 @@ private fun Parada(c: Contenido, k: Float) {
                 Titulo(c, 18f * k, TextAlign.Center)
             }
         }
-        Spacer(Modifier.height((8f * k).dp))
-        VisorEspectro(c, Modifier.fillMaxWidth().height((90f * k).dp))
+        if (arriba) {
+            Spacer(Modifier.height((8f * k).dp))
+            cabecera()
+        } else {
+            Spacer(Modifier.height((8f * k).dp))
+            VisorEspectro(c, Modifier.fillMaxWidth().height((90f * k).dp), sinApagados)
+        }
     }
 }
 
@@ -356,7 +483,7 @@ private fun Titulo(c: Contenido, maxSp: Float, alineacion: TextAlign) {
 
 /** La velocidad bien grande en 7 segmentos, con "km/h". */
 @Composable
-private fun BloqueVelocidad(kmh: Int, maxSp: Float, k: Float, enFila: Boolean) {
+private fun BloqueVelocidad(kmh: Int, maxSp: Float, k: Float, enFila: Boolean, alineacion: TextAlign) {
     val color = Retro.digito
     if (enFila) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -367,7 +494,7 @@ private fun BloqueVelocidad(kmh: Int, maxSp: Float, k: Float, enFila: Boolean) {
             Text("km/h", color = Retro.textoSuave, fontSize = (20f * k).aSp(), fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = (4f * k).dp))
         }
     } else {
-        TextoQueEntra("$kmh", maxSp, 24f, color, Modifier.fillMaxWidth(), fontFamily = Segmentos, alineacion = TextAlign.End)
+        TextoQueEntra("$kmh", maxSp, 24f, color, Modifier.fillMaxWidth(), fontFamily = Segmentos, alineacion = alineacion)
         Text("km/h", color = Retro.textoSuave, fontSize = (22f * k).aSp(), fontWeight = FontWeight.Bold)
     }
 }
@@ -387,7 +514,7 @@ private fun ClimaActual(clima: DatosClima, k: Float, alineacion: Alignment.Horiz
 
 /** "28°" en letra común gruesa (en 7 segmentos el 1 dejaba un hueco y se leía "2 1"). */
 @Composable
-private fun Temperatura(valor: Int, sp: Float, color: Color) {
+internal fun Temperatura(valor: Int, sp: Float, color: Color) {
     Row(verticalAlignment = Alignment.Top) {
         Text("$valor", color = color, fontSize = (sp * 0.95f).aSp(), fontWeight = FontWeight.Bold, maxLines = 1)
         Text("\u00B0", color = color, fontSize = (sp * 0.6f).aSp(), fontWeight = FontWeight.Bold, maxLines = 1)
@@ -429,14 +556,14 @@ private fun ClimaLinea(clima: DatosClima, k: Float) {
 
 /** Las barras o la línea del espectro, según el estilo elegido en Ajustes. */
 @Composable
-private fun VisorEspectro(c: Contenido, modifier: Modifier) {
+private fun VisorEspectro(c: Contenido, modifier: Modifier, sinApagados: Boolean) {
     val niveles = rememberNiveles()
-    if (c.estilo == "linea") Linea(niveles, modifier) else Barras(niveles, modifier)
+    if (c.estilo == "linea") Linea(niveles, modifier) else Barras(niveles, modifier, sinApagados)
 }
 
 /** sp que no crece con el tamaño de letra del sistema: acá el tamaño ya sale de la pantalla. */
 @Composable
-private fun Float.aSp(): TextUnit {
+internal fun Float.aSp(): TextUnit {
     val escala = LocalDensity.current.fontScale
     return (this / escala).sp
 }
@@ -446,7 +573,7 @@ private fun Float.aSp(): TextUnit {
  * El interlineado sigue al tamaño, así que en 2 líneas no se encima consigo mismo.
  */
 @Composable
-private fun TextoQueEntra(
+internal fun TextoQueEntra(
     texto: String,
     maxSp: Float,
     minSp: Float,
@@ -472,7 +599,7 @@ private fun TextoQueEntra(
 }
 
 /** Alturas animadas de cada barra (0..1) y sus picos, compartidas por los estilos. */
-private class Niveles(n: Int) {
+internal class Niveles(n: Int) {
     val alto = FloatArray(n)
     val objetivo = FloatArray(n)
     val pico = FloatArray(n)
@@ -483,7 +610,7 @@ private class Niveles(n: Int) {
 
 /** Sigue a [Espectro.nivelesAhora] cuadro a cuadro: sube de golpe y baja suave, como los equipos de antes. */
 @Composable
-private fun rememberNiveles(): Niveles {
+internal fun rememberNiveles(): Niveles {
     val n = Espectro.BARRAS
     val v = remember { Niveles(n) }
     LaunchedEffect(Unit) {
@@ -520,7 +647,7 @@ private fun rememberNiveles(): Niveles {
  * una rayita blanca marca el pico y cae despacio.
  */
 @Composable
-private fun Barras(v: Niveles, modifier: Modifier) {
+private fun Barras(v: Niveles, modifier: Modifier, sinApagados: Boolean = false) {
     val n = Espectro.BARRAS
     val bajo = Retro.digito
     val alto = Retro.aguja
@@ -534,7 +661,8 @@ private fun Barras(v: Niveles, modifier: Modifier) {
         for (i in 0 until n) {
             val x = i * (anchoBarra + hueco)
             val prendidos = (v.alto[i] * segmentos).toInt()
-            for (s in 0 until segmentos) {
+            // En movimiento no se dibujan los LED apagados de fondo (nada fijo que queme la pantalla)
+            for (s in 0 until (if (sinApagados) minOf(prendidos, segmentos) else segmentos)) {
                 val y = size.height - (s + 1) * altoSeg
                 val f = s / (segmentos - 1f)
                 val color = if (f < 0.8f) bajo else alto
