@@ -30,6 +30,10 @@ jobs:
             echo "FIRMA_ARCHIVO=$RUNNER_TEMP/miradio.jks" >> "$GITHUB_ENV"
           fi
 
+      - name: Número de versión
+        # Igual que en app/build.gradle.kts: corrida + 8
+        run: echo "VERSION=$(( GITHUB_RUN_NUMBER + 8 ))" >> "$GITHUB_ENV"
+
       - name: Compilar
         env:
           FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
@@ -45,8 +49,8 @@ jobs:
       - name: Publicar versión
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: Mi Radio 0.1.${{ github.run_number }}
+          tag_name: v0.1.${{ env.VERSION }}
+          name: Mi Radio 0.1.${{ env.VERSION }}
           body: Bajá MiRadio.apk desde el teléfono e instalalo.
           files: MiRadio.apk
           make_latest: true

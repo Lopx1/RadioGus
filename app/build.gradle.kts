@@ -12,8 +12,9 @@ android {
         applicationId = "uy.adrian.miradio"
         minSdk = 26
         targetSdk = 35
-        // En GitHub cada compilación sube el número, así el teléfono ve que hay versión nueva
-        val corrida = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        // En GitHub cada compilación sube el número, así el teléfono ve que hay versión nueva.
+        // +8 desde la 0.1.56: las pruebas locales llegaron a la 0.1.54 y GitHub iba por la 47
+        val corrida = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt() + 8
         versionCode = corrida
         versionName = "0.1.$corrida"
     }
