@@ -1,0 +1,319 @@
+package uy.adrian.miradio.ui
+
+import android.os.SystemClock
+import android.util.Log
+import android.view.TextureView
+import android.webkit.WebView
+import androidx.annotation.OptIn
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import uy.adrian.miradio.EstadoApp
+import uy.adrian.miradio.data.Camara
+import uy.adrian.miradio.data.Camaras
+import uy.adrian.miradio.data.FuenteCamara
+import uy.adrian.miradio.data.Prefs
+import uy.adrian.miradio.data.ResultadoCamara
+import uy.adrian.miradio.data.RondaCamaras
+
+/** Cuánto antes del cambio se empieza a cargar la que sigue. */
+private const val ANTICIPO_MS = 12_000L
+/** Lo máximo que se espera a que una cámara dé imagen. */
+private const val ESPERA_MS = 25_000L
+/** Sin avanzar este rato, la cámara que se está viendo se da por cortada. */
+private const val TRABADA_MS = 12_000L
+
+/** Una cámara en pantalla o cargándose abajo. [estado] null = todavía carga. */
+private class Capa(val n: Int, val camara: Camara) {
+    var estado by mutableStateOf<ResultadoCamara?>(null)
+    val opacidad = Animatable(1f)
+}
+
+/**
+ * Estilo Cámaras: una cámara en vivo a pantalla completa y sin sonido, que pasa a otra cada tanto con un
+ * fundido. La siguiente se carga debajo de la que se ve; si falla o trae publicidad, se prueba con otra sin
+ * que se note. Con la app fuera de la vista no se baja nada.
+ */
+@Composable
+internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.of(context) }
+    val elegidas = remember { Camaras.elegidas(prefs) }
+    val cadaMs = remember { prefs.getInt(Prefs.CAMARAS_SEG, Camaras.SEGUNDOS).coerceAtLeast(15) * 1_000L }
+    val aLaVista by EstadoApp.aLaVista.collectAsState()
+    // La primera es la de abajo; la última, la que se ve
+    val capas = remember { mutableStateListOf<Capa>() }
+    var vuelta by remember { mutableIntStateOf(0) }
+    var hayAlguna by remember { mutableStateOf(true) }
+
+    LaunchedEffect(aLaVista) {
+        capas.clear()
+        if (!aLaVista) return@LaunchedEffect
+        val ronda = RondaCamaras(elegidas)
+        var n = 0
+
+        // Carga cámaras debajo hasta que una dé imagen
+        suspend fun traer(): Capa {
+            while (true) {
+                val camara = ronda.siguiente(SystemClock.elapsedRealtime(), capas.lastOrNull()?.camara)
+                if (camara == null) {
+                    hayAlguna = capas.isNotEmpty()
+                    delay(5_000)
+                    continue
+                }
+                hayAlguna = true
+                val capa = Capa(n++, camara)
+                capas.add(0, capa)
+                val r = withTimeoutOrNull(ESPERA_MS) { snapshotFlow { capa.estado }.first { it != null } } ?: ResultadoCamara.FALLO
+                Log.i("Camaras", "${camara.id}: $r")
+                ronda.anotar(camara, r, SystemClock.elapsedRealtime())
+                if (r == ResultadoCamara.LISTA) return capa
+                capas.remove(capa)
+            }
+        }
+
+        var actual = traer()
+        while (true) {
+            // Se ve hasta que toque cambiar, o hasta que se corte o aparezca publicidad
+            withTimeoutOrNull(cadaMs - ANTICIPO_MS) { snapshotFlow { actual.estado }.first { it != ResultadoCamara.LISTA } }
+            val desde = SystemClock.elapsedRealtime()
+            val proxima = traer()
+            val falta = ANTICIPO_MS - (SystemClock.elapsedRealtime() - desde)
+            if (falta > 0) withTimeoutOrNull(falta) { snapshotFlow { actual.estado }.first { it != ResultadoCamara.LISTA } }
+            actual.estado?.takeIf { it != ResultadoCamara.LISTA }?.let {
+                Log.i("Camaras", "${actual.camara.id} se cortó: $it")
+                ronda.anotar(actual.camara, it, SystemClock.elapsedRealtime())
+            }
+            vuelta++
+            actual.opacidad.animateTo(0f, tween(900))
+            capas.remove(actual)
+            actual = proxima
+        }
+    }
+
+    val arriba = capas.lastOrNull()
+    val seVe = arriba?.estado == ResultadoCamara.LISTA
+    BoxWithConstraints(modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
+        // Acostado llena la pantalla (corta un poco los bordes); parado se ve entera
+        val recorta = maxWidth > maxHeight
+        capas.forEach { capa ->
+            key(capa.n) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = capa.opacidad.value }.background(Color.Black)) {
+                    if (capa.camara.fuente == FuenteCamara.WEB) CamaraWeb(capa.camara, recorta) { capa.estado = it }
+                    else CamaraDirecta(capa.camara, recorta, esTele) { capa.estado = it }
+                }
+            }
+        }
+        // Mientras no hay ninguna para mostrar (al empezar, o si la que se veía se cortó)
+        if (!seVe) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                Text(
+                    when {
+                        elegidas.isEmpty() -> "No hay cámaras elegidas. Se eligen en Ajustes, Diseño."
+                        hayAlguna -> "Buscando cámaras…"
+                        else -> "Ahora no se puede ver ninguna cámara. Se vuelve a probar sola."
+                    },
+                    color = Retro.textoSuave, fontSize = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
+                )
+            }
+        }
+        // El cartel cambia de esquina con cada cámara: nada queda fijo en la pantalla
+        val esquina = listOf(Alignment.BottomStart, Alignment.BottomEnd, Alignment.TopEnd, Alignment.TopStart)[vuelta % 4]
+        val nombre = (if ((arriba?.opacidad?.targetValue ?: 1f) < 1f) capas.getOrNull(capas.size - 2) ?: arriba else arriba)?.camara?.nombre
+        CartelCamara(c, nombre.takeIf { seVe }, Modifier.align(esquina).safeDrawingPadding().padding(16.dp))
+    }
+}
+
+/** Hora, clima, velocidad, qué radio suena y qué cámara es, sobre una placa oscura para que se lea siempre. */
+@Composable
+private fun CartelCamara(c: Contenido, camara: String?, modifier: Modifier) {
+    Column(
+        modifier.widthIn(max = 420.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            HoraSegmentos(c.hora, 38f, Color.White)
+            c.clima?.let { Text("${it.ahoraTemp}\u00B0", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+            c.kmh?.let { Text("$it km/h", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+        }
+        if (camara != null) {
+            Text(camara, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        c.emisora?.let {
+            Text(it.nombre, color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Una cámara con dirección de video propia, en un reproductor aparte del de la radio y sin pista de audio. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun CamaraDirecta(camara: Camara, recorta: Boolean, esTele: Boolean, alCambiar: (ResultadoCamara) -> Unit) {
+    val context = LocalContext.current
+    var proporcion by remember { mutableFloatStateOf(16f / 9f) }
+    val vista = remember { TextureView(context) }
+    val reproductor = remember {
+        ExoPlayer.Builder(context).build().apply {
+            volume = 0f
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                // En el teléfono alcanza con 480p; en la tele, hasta 720p
+                .setMaxVideoSize(if (esTele) 1280 else 854, if (esTele) 720 else 480)
+                .build()
+            setVideoTextureView(vista)
+        }
+    }
+    DisposableEffect(Unit) {
+        val escucha = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    proporcion = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                }
+            }
+
+            override fun onRenderedFirstFrame() = alCambiar(ResultadoCamara.LISTA)
+            override fun onPlayerError(error: PlaybackException) = alCambiar(ResultadoCamara.FALLO)
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) alCambiar(ResultadoCamara.FALLO)
+            }
+        }
+        reproductor.addListener(escucha)
+        onDispose { reproductor.release() }
+    }
+    LaunchedEffect(Unit) {
+        val url = try {
+            withContext(Dispatchers.IO) { Camaras.resolver(camara) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (url == null) {
+            alCambiar(ResultadoCamara.FALLO)
+            return@LaunchedEffect
+        }
+        reproductor.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
+        reproductor.prepare()
+        reproductor.play()
+        // Quedó cargando para siempre: se da por cortada
+        var ultima = -1L
+        var quieta = 0L
+        while (true) {
+            delay(1_000)
+            val p = reproductor.currentPosition
+            quieta = if (p != ultima) 0L else quieta + 1_000
+            ultima = p
+            if (quieta >= TRABADA_MS) alCambiar(ResultadoCamara.FALLO)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+        val porAncho = maxWidth / proporcion
+        val usarAncho = if (recorta) porAncho >= maxHeight else porAncho <= maxHeight
+        val ancho = if (usarAncho) maxWidth else maxHeight * proporcion
+        AndroidView(factory = { vista }, modifier = Modifier.requiredSize(ancho, ancho / proporcion))
+    }
+}
+
+/** Una cámara que solo se ve en su página: se abre con la sesión de este aparato y se agranda el video. */
+@Composable
+private fun CamaraWeb(camara: Camara, recorta: Boolean, alCambiar: (ResultadoCamara) -> Unit) {
+    val context = LocalContext.current
+    val web: WebView? = remember {
+        // Sin WebView instalado (o actualizándose) crearlo tira excepción
+        runCatching {
+            crearWeb(context, muda = true, alMorir = { alCambiar(ResultadoCamara.FALLO) }).apply {
+                isFocusable = false
+                loadUrl(camara.url)
+            }
+        }.getOrNull()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            web?.stopLoading()
+            web?.destroy()
+        }
+    }
+    LaunchedEffect(recorta) {
+        if (web == null) {
+            alCambiar(ResultadoCamara.FALLO)
+            return@LaunchedEffect
+        }
+        val js = jsCamara(recorta)
+        var ultimoBien = 0L
+        var seguidas = 0
+        var pideSesion = 0
+        while (true) {
+            delay(1_000)
+            web.evaluateJavascript(js) { r ->
+                val ahora = SystemClock.elapsedRealtime()
+                when (r?.trim('"')) {
+                    "bien" -> {
+                        seguidas++
+                        ultimoBien = ahora
+                        // Dos veces seguidas avanzando: ya hay imagen de verdad
+                        if (seguidas == 2) alCambiar(ResultadoCamara.LISTA)
+                    }
+                    "publicidad" -> alCambiar(ResultadoCamara.PUBLICIDAD)
+                    "sesion" -> if (++pideSesion >= 6) alCambiar(ResultadoCamara.SIN_SESION)
+                    else -> {
+                        pideSesion = 0
+                        if (ultimoBien > 0 && ahora - ultimoBien > TRABADA_MS) alCambiar(ResultadoCamara.FALLO)
+                    }
+                }
+            }
+        }
+    }
+    if (web != null) AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())
+}

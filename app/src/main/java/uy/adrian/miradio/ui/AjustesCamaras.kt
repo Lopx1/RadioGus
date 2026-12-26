@@ -1,0 +1,147 @@
+package uy.adrian.miradio.ui
+
+import android.content.SharedPreferences
+import android.webkit.CookieManager
+import android.webkit.WebView
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import uy.adrian.miradio.data.Camaras
+import uy.adrian.miradio.data.Grupo
+import uy.adrian.miradio.data.Prefs
+
+/** Lo del estilo Cámaras en Ajustes: cada cuánto cambia, las cuentas y cuáles se ven. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AjustesCamaras(prefs: SharedPreferences) {
+    var segundos by remember { mutableIntStateOf(prefs.getInt(Prefs.CAMARAS_SEG, Camaras.SEGUNDOS)) }
+    var apagadas by remember { mutableStateOf(prefs.getStringSet(Prefs.CAMARAS_APAGADAS, emptySet()).orEmpty().toSet()) }
+    var entrarEn by remember { mutableStateOf<Grupo?>(null) }
+    var eligiendo by remember { mutableStateOf(false) }
+
+    Spacer(Modifier.height(10.dp))
+    Text("Cambia de cámara cada", color = Retro.texto, fontSize = 16.sp)
+    FlowRow(
+        Modifier.padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(15 to "15 s", 30 to "30 s", 60 to "1 min", 180 to "3 min").forEach { (seg, titulo) ->
+            OpcionRetro(titulo, elegida = segundos == seg) {
+                segundos = seg
+                prefs.edit().putInt(Prefs.CAMARAS_SEG, seg).apply()
+            }
+        }
+    }
+    FlowRow(
+        Modifier.padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OpcionRetro(
+            "Elegir cámaras", Modifier.heightIn(min = 56.dp), conLuz = false,
+            detalle = "${Camaras.TODAS.count { it.id !in apagadas }} de ${Camaras.TODAS.size}",
+        ) { eligiendo = true }
+        Grupo.entries.filter { it.entrada != null }.forEach { g ->
+            OpcionRetro(
+                "Cuenta de ${g.titulo}", Modifier.heightIn(min = 56.dp), conLuz = false,
+                detalle = "Iniciar sesión en este aparato",
+            ) { entrarEn = g }
+        }
+    }
+    NotaChica("Las de Antel y Lineup piden una cuenta gratis: se entra una vez y la sesión queda en este aparato. Las cámaras gastan datos mientras se ven.")
+
+    entrarEn?.let { g -> PantallaCuenta(g) { entrarEn = null } }
+    if (eligiendo) {
+        ElegirCamaras(
+            apagadas,
+            alCambiar = {
+                apagadas = it
+                prefs.edit().putStringSet(Prefs.CAMARAS_APAGADAS, it).apply()
+            },
+            onCerrar = { eligiendo = false },
+        )
+    }
+}
+
+@Composable
+private fun PantallaEntera(onCerrar: () -> Unit, contenido: @Composable () -> Unit) {
+    Dialog(onCerrar, DialogProperties(usePlatformDefaultWidth = false)) { contenido() }
+}
+
+/** La página del sitio, para iniciar sesión ahí mismo. Atrás vuelve en la página y, si no hay más, cierra. */
+@Composable
+private fun PantallaCuenta(g: Grupo, onCerrar: () -> Unit) {
+    val entrada = g.entrada ?: return
+    PantallaEntera(onCerrar) {
+        val context = LocalContext.current
+        val web: WebView? = remember { runCatching { crearWeb(context, muda = false).apply { loadUrl(entrada) } }.getOrNull() }
+        DisposableEffect(Unit) {
+            onDispose {
+                CookieManager.getInstance().flush()
+                web?.destroy()
+            }
+        }
+        BackHandler { if (web?.canGoBack() == true) web.goBack() else onCerrar() }
+        Column(Modifier.fillMaxSize().background(Retro.fondo).imePadding()) {
+            BarraArriba("Cuenta de ${g.titulo}") { onCerrar() }
+            if (web != null) AndroidView(factory = { web }, modifier = Modifier.fillMaxWidth().weight(1f))
+            else NotaChica("Este aparato no puede abrir páginas web dentro de la app.", Modifier.padding(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ElegirCamaras(apagadas: Set<String>, alCambiar: (Set<String>) -> Unit, onCerrar: () -> Unit) {
+    PantallaEntera(onCerrar) {
+        Column(Modifier.fillMaxSize().background(Retro.fondo)) {
+            BarraArriba("Elegir cámaras") { onCerrar() }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Grupo.entries.forEach { g ->
+                    val del = Camaras.TODAS.filter { it.grupo == g }
+                    val ids = del.map { it.id }.toSet()
+                    Text(g.titulo, color = Retro.texto, fontSize = 20.sp)
+                    FlowRow(
+                        Modifier.padding(top = 8.dp, bottom = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val todas = ids.none { it in apagadas }
+                        OpcionRetro(if (todas) "Sacar todas" else "Poner todas", conLuz = false) {
+                            alCambiar(if (todas) apagadas + ids else apagadas - ids)
+                        }
+                        del.forEach { cam ->
+                            val prendida = cam.id !in apagadas
+                            OpcionRetro(cam.nombre, elegida = prendida) { alCambiar(if (prendida) apagadas + cam.id else apagadas - cam.id) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

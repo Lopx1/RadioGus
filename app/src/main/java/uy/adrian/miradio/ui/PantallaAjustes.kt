@@ -323,7 +323,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     ) {
                         listOf(
                             "clasica" to "Radio clásica", "tunel" to "Túnel", "ondas" to "Ondas", "circulo" to "Círculo",
-                            "reloj" to "Reloj grande", "noche" to "Noche",
+                            "reloj" to "Reloj grande", "noche" to "Noche", "camaras" to "Cámaras",
                         ).forEach { (clave, titulo) ->
                             OpcionRetro(titulo, elegida = salvaEstilo == clave) {
                                 salvaEstilo = clave
@@ -338,9 +338,11 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                             "circulo" -> "Círculo: barritas alrededor de la hora que saltan con la música."
                             "reloj" -> "Reloj grande: la hora bien grande, con la fecha, el clima y la radio."
                             "noche" -> "Noche: el reloj en rojo oscuro y con poca luz, para el dormitorio."
+                            "camaras" -> "Cámaras: playas y lugares de Uruguay en vivo, sin sonido, pasando de una a otra."
                             else -> "Radio clásica: la radio que suena, la hora, el clima y las barras, con los colores del visor."
                         },
                     )
+                    if (salvaEstilo == "camaras") AjustesCamaras(prefs)
                     Spacer(Modifier.height(10.dp))
                     Text("Clima en el salvapantallas", color = Retro.texto, fontSize = 16.sp)
                     FlowRow(

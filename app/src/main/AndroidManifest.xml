@@ -47,6 +47,9 @@
         android:label="@string/app_name"
         android:banner="@mipmap/banner_radio_gus"
         android:theme="@style/Theme.MiRadio"
+        android:fullBackupContent="@xml/respaldo_viejo"
+        android:dataExtractionRules="@xml/respaldo"
+        android:networkSecurityConfig="@xml/seguridad_red"
         android:usesCleartextTraffic="true">
 
         <activity

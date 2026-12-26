@@ -157,6 +157,12 @@ fun PantallaGrande(modifier: Modifier = Modifier) {
         kmh = kmh,
     )
 
+    // Cámaras: video a pantalla completa. No usa los recorridos ni el brillo bajo (la imagen ya cambia sola)
+    if (estiloSalva == "camaras") {
+        SalvaCamaras(c, modifier, esTele)
+        return
+    }
+
     // Modo "si", para cuidar la pantalla: todo se corre unos dp cada minuto, con una animación lenta
     val posiciones = remember { listOf(0f to 0f, 10f to -6f, -8f to 8f, 6f to 10f, -10f to -4f, 8f to -10f) }
     var paso by remember { mutableIntStateOf(0) }

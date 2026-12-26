@@ -44,7 +44,7 @@ class SalvapantallasTest {
 
     @Test
     fun estiloValido() {
-        listOf("tunel", "ondas", "circulo", "reloj", "noche").forEach { assertEquals(it, estiloSalvapantallas(it)) }
+        listOf("tunel", "ondas", "circulo", "reloj", "noche", "camaras").forEach { assertEquals(it, estiloSalvapantallas(it)) }
         assertEquals("clasica", estiloSalvapantallas("clasica"))
         assertEquals("clasica", estiloSalvapantallas(null))
         assertEquals("clasica", estiloSalvapantallas("otro"))

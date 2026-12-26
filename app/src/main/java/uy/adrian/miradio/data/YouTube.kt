@@ -317,6 +317,13 @@ object YouTube {
         return vivo.urlAudio
     }
 
+    /**
+     * Bloqueante: el vivo del canal con imagen, para las cámaras del salvapantallas. No toca lo que suena
+     * ni las URL guardadas. null si no está en vivo o si vino sin imagen.
+     */
+    fun videoDeCamara(canalId: String): String? =
+        buscarVivo(canalId, video = true)?.takeIf { !it.soloAudio }?.urlAudio
+
     /** Si [url] es una URL de vivo ya resuelta, el canal al que pertenece. */
     fun canalDeUrlResuelta(url: String): String? =
         resueltas.entries.firstOrNull { it.value.url == url }?.key

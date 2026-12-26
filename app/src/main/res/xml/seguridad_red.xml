@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Las radios pueden venir por http (muchas no tienen https). La cámara de Canelones usa una raíz (Certum)
+     que los Android viejos no traen: se suma solo para ese sitio. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">camaras.imcanelones.gub.uy</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/certum_raiz" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

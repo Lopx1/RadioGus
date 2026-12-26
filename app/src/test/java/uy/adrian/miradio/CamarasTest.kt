@@ -1,0 +1,105 @@
+package uy.adrian.miradio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import uy.adrian.miradio.data.Camara
+import uy.adrian.miradio.data.Camaras
+import uy.adrian.miradio.data.FuenteCamara
+import uy.adrian.miradio.data.Grupo
+import uy.adrian.miradio.data.ResultadoCamara
+import uy.adrian.miradio.data.RondaCamaras
+import kotlin.random.Random
+
+class CamarasTest {
+    private fun cam(id: String, g: Grupo = Grupo.ANTEL) = Camara(id, id, FuenteCamara.WEB, "https://x/$id", g)
+
+    @Test
+    fun laListaNoRepiteYTieneLosTresGrupos() {
+        assertEquals(Camaras.TODAS.size, Camaras.TODAS.map { it.id }.toSet().size)
+        assertEquals(Camaras.TODAS.size, Camaras.TODAS.map { it.url }.toSet().size)
+        assertEquals(mapOf(Grupo.LIBRES to 6, Grupo.ANTEL to 27, Grupo.LINEUP to 14), Camaras.TODAS.groupingBy { it.grupo }.eachCount())
+    }
+
+    @Test
+    fun pasaTodasAntesDeRepetir() {
+        val r = RondaCamaras((1..6).map { cam("c$it") }, Random(1))
+        assertEquals(6, (1..6).map { r.siguiente(0)!!.id }.toSet().size)
+    }
+
+    @Test
+    fun nuncaRepiteLaQueSeEstaViendo() {
+        val r = RondaCamaras((1..3).map { cam("c$it") }, Random(2))
+        var actual = r.siguiente(0)!!
+        repeat(50) {
+            val s = r.siguiente(0, actual)!!
+            assertNotEquals(actual.id, s.id)
+            actual = s
+        }
+    }
+
+    @Test
+    fun conLaPantallaVaciaEmpiezaPorUnaRapida() {
+        val rapida = Camara("r", "r", FuenteCamara.HLS, "https://x/r", Grupo.LIBRES)
+        val lista = (1..20).map { cam("c$it") } + rapida
+        repeat(10) { assertEquals(rapida, RondaCamaras(lista, Random(it)).siguiente(0)) }
+    }
+
+    @Test
+    fun conUnaSolaNoHayOtra() {
+        val c = cam("sola")
+        assertNull(RondaCamaras(listOf(c)).siguiente(0, c))
+        assertNull(RondaCamaras(emptyList()).siguiente(0))
+    }
+
+    @Test
+    fun laQueMuestraPublicidadDescansaYDespuesVuelve() {
+        val a = cam("a")
+        val r = RondaCamaras(listOf(a))
+        r.anotar(a, ResultadoCamara.PUBLICIDAD, 0)
+        assertNull(r.siguiente(RondaCamaras.DESCANSO_PUBLICIDAD_MS - 1))
+        assertEquals(a, r.siguiente(RondaCamaras.DESCANSO_PUBLICIDAD_MS))
+    }
+
+    @Test
+    fun sinSesionDescansaElSitioEntero() {
+        val libre = cam("libre", Grupo.LIBRES)
+        val r = RondaCamaras(listOf(cam("a"), cam("b"), libre))
+        r.anotar(cam("a"), ResultadoCamara.SIN_SESION, 0)
+        repeat(4) { assertEquals(libre, r.siguiente(1)) }
+    }
+
+    @Test
+    fun tresFallosSeguidosDescansanElSitioPeroNoLasLibres() {
+        val antel = (1..5).map { cam("a$it") }
+        val r = RondaCamaras(antel)
+        antel.take(3).forEach { r.anotar(it, ResultadoCamara.FALLO, 0) }
+        assertNull(r.siguiente(1))
+
+        val libres = (1..5).map { cam("l$it", Grupo.LIBRES) }
+        val s = RondaCamaras(libres)
+        libres.take(3).forEach { s.anotar(it, ResultadoCamara.FALLO, 0) }
+        assertNotNull(s.siguiente(1))
+    }
+
+    @Test
+    fun unaBuenaCortaLaCuentaDeFallos() {
+        val antel = (1..5).map { cam("a$it") }
+        val r = RondaCamaras(antel)
+        r.anotar(antel[0], ResultadoCamara.FALLO, 0)
+        r.anotar(antel[1], ResultadoCamara.FALLO, 0)
+        r.anotar(antel[2], ResultadoCamara.LISTA, 0)
+        r.anotar(antel[3], ResultadoCamara.FALLO, 0)
+        assertTrue(r.siguiente(1)!!.id in setOf("a3", "a5"))
+    }
+
+    @Test
+    fun leeLaDireccionDeIpcam() {
+        val html = "var groupaddress = 'http://g2.x/'; var address = 'http://s5.x/';\nvar streamid = 'abc123';"
+        assertEquals("http://s5.x/streams/abc123/stream.m3u8", Camaras.direccionIpcam(html))
+        assertNull(Camaras.direccionIpcam("var address = 'http://s5.x/'; var streamid = '';"))
+    }
+}

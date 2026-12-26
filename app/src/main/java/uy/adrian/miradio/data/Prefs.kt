@@ -68,8 +68,12 @@ object Prefs {
     const val PANTALLA_GRANDE = "pantalla_grande"
     /** Salvapantallas: "no", "si" (corrimiento chico) o "movimiento" (de entrada; recorre toda la pantalla). */
     const val SALVAPANTALLAS = "salvapantallas"
-    /** Estilo del salvapantallas: "clasica" (de entrada), "tunel", "ondas", "circulo", "reloj" o "noche". */
+    /** Estilo del salvapantallas: "clasica" (de entrada), "tunel", "ondas", "circulo", "reloj", "noche" o "camaras". */
     const val SALVA_ESTILO = "salva_estilo"
+    /** Cámaras que no se quieren ver en el salvapantallas (ids de [Camaras.TODAS]). */
+    const val CAMARAS_APAGADAS = "camaras_apagadas"
+    /** Cada cuántos segundos pasa a la cámara siguiente. */
+    const val CAMARAS_SEG = "camaras_seg"
     /** Segundos sin tocar nada hasta que aparece la pantalla grande: 20 (de entrada), 60 o 180. */
     const val PANTALLA_GRANDE_SEG = "pantalla_grande_seg"
     /** Clima en la pantalla grande (de entrada, sí). */
@@ -166,4 +170,4 @@ fun modoSalvapantallas(nuevo: String?, viejo: String?, esTele: Boolean = true): 
 
 /** Estilo del salvapantallas válido: lo desconocido o vacío es la radio clásica. */
 fun estiloSalvapantallas(valor: String?): String =
-    if (valor == "tunel" || valor == "ondas" || valor == "circulo" || valor == "reloj" || valor == "noche") valor else "clasica"
+    if (valor == "tunel" || valor == "ondas" || valor == "circulo" || valor == "reloj" || valor == "noche" || valor == "camaras") valor else "clasica"
