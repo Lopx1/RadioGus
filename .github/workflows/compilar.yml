@@ -31,8 +31,8 @@ jobs:
           fi
 
       - name: Número de versión
-        # Igual que en app/build.gradle.kts: corrida + 8
-        run: echo "VERSION=$(( GITHUB_RUN_NUMBER + 8 ))" >> "$GITHUB_ENV"
+        # Igual que en app/build.gradle.kts: corrida + 955000
+        run: echo "VERSION=$(( GITHUB_RUN_NUMBER + 955000 ))" >> "$GITHUB_ENV"
 
       - name: Compilar
         env:

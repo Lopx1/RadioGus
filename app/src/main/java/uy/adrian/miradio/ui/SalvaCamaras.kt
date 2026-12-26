@@ -71,6 +71,8 @@ import uy.adrian.miradio.data.RondaCamaras
 private const val ANTICIPO_MS = 12_000L
 /** Lo máximo que se espera a que una cámara dé imagen. */
 private const val ESPERA_MS = 25_000L
+/** Las que abren una página entera tardan más, sobre todo en la tele, y Lineup pasa antes un aviso suyo. */
+private const val ESPERA_WEB_MS = 50_000L
 /** Sin avanzar este rato, la cámara que se está viendo se da por cortada. */
 private const val TRABADA_MS = 12_000L
 
@@ -78,6 +80,10 @@ private const val TRABADA_MS = 12_000L
 private class Capa(val n: Int, val camara: Camara) {
     var estado by mutableStateOf<ResultadoCamara?>(null)
     val opacidad = Animatable(1f)
+    /** Ya dio imagen: si después se traba, queda quieta la última en vez de una pantalla negra. */
+    var yaSeVio by mutableStateOf(false)
+    /** Lo último que dijo la página, para el registro. */
+    var detalle = ""
 }
 
 /**
@@ -115,10 +121,13 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
                 hayAlguna = true
                 val capa = Capa(n++, camara)
                 capas.add(0, capa)
-                val r = withTimeoutOrNull(ESPERA_MS) { snapshotFlow { capa.estado }.first { it != null } } ?: ResultadoCamara.FALLO
-                Log.i("Camaras", "${camara.id}: $r")
+                val r = withTimeoutOrNull(if (camara.fuente == FuenteCamara.WEB) ESPERA_WEB_MS else ESPERA_MS) { snapshotFlow { capa.estado }.first { it != null } } ?: ResultadoCamara.FALLO
+                Log.i("Camaras", "${camara.id}: $r ${capa.detalle}")
                 ronda.anotar(camara, r, SystemClock.elapsedRealtime())
-                if (r == ResultadoCamara.LISTA) return capa
+                if (r == ResultadoCamara.LISTA) {
+                    capa.yaSeVio = true
+                    return capa
+                }
                 capas.remove(capa)
             }
         }
@@ -132,7 +141,7 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
             val falta = ANTICIPO_MS - (SystemClock.elapsedRealtime() - desde)
             if (falta > 0) withTimeoutOrNull(falta) { snapshotFlow { actual.estado }.first { it != ResultadoCamara.LISTA } }
             actual.estado?.takeIf { it != ResultadoCamara.LISTA }?.let {
-                Log.i("Camaras", "${actual.camara.id} se cortó: $it")
+                Log.i("Camaras", "${actual.camara.id} se cortó: $it ${actual.detalle}")
                 ronda.anotar(actual.camara, it, SystemClock.elapsedRealtime())
             }
             vuelta++
@@ -143,19 +152,19 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
     }
 
     val arriba = capas.lastOrNull()
-    val seVe = arriba?.estado == ResultadoCamara.LISTA
+    val seVe = arriba != null && (arriba.estado == ResultadoCamara.LISTA || (arriba.estado == ResultadoCamara.FALLO && arriba.yaSeVio))
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
         // Acostado llena la pantalla (corta un poco los bordes); parado se ve entera
         val recorta = maxWidth > maxHeight
         capas.forEach { capa ->
             key(capa.n) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = capa.opacidad.value }.background(Color.Black)) {
-                    if (capa.camara.fuente == FuenteCamara.WEB) CamaraWeb(capa.camara, recorta) { capa.estado = it }
+                    if (capa.camara.fuente == FuenteCamara.WEB) CamaraWeb(capa.camara, recorta, alDecir = { capa.detalle = it }) { capa.estado = it }
                     else CamaraDirecta(capa.camara, recorta, esTele) { capa.estado = it }
                 }
             }
         }
-        // Mientras no hay ninguna para mostrar (al empezar, o si la que se veía se cortó)
+        // Mientras no hay ninguna para mostrar (al empezar, o si la que se veía pasó un aviso)
         if (!seVe) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Text(
@@ -268,7 +277,7 @@ private fun CamaraDirecta(camara: Camara, recorta: Boolean, esTele: Boolean, alC
 
 /** Una cámara que solo se ve en su página: se abre con la sesión de este aparato y se agranda el video. */
 @Composable
-private fun CamaraWeb(camara: Camara, recorta: Boolean, alCambiar: (ResultadoCamara) -> Unit) {
+private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Unit, alCambiar: (ResultadoCamara) -> Unit) {
     val context = LocalContext.current
     val web: WebView? = remember {
         // Sin WebView instalado (o actualizándose) crearlo tira excepción
@@ -298,7 +307,9 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alCambiar: (ResultadoCam
             delay(1_000)
             web.evaluateJavascript(js) { r ->
                 val ahora = SystemClock.elapsedRealtime()
-                when (r?.trim('"')) {
+                val dice = r?.trim('"').orEmpty()
+                alDecir(dice)
+                when (dice.substringBefore('|')) {
                     "bien" -> {
                         seguidas++
                         ultimoBien = ahora
@@ -306,6 +317,8 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alCambiar: (ResultadoCam
                         if (seguidas == 2) alCambiar(ResultadoCamara.LISTA)
                     }
                     "publicidad" -> alCambiar(ResultadoCamara.PUBLICIDAD)
+                    // Antes de mostrarla se espera escondida a que termine; si ya se veía, se pasa a otra
+                    "anuncio" -> if (seguidas >= 2) alCambiar(ResultadoCamara.PUBLICIDAD) else seguidas = 0
                     "sesion" -> if (++pideSesion >= 6) alCambiar(ResultadoCamara.SIN_SESION)
                     else -> {
                         pideSesion = 0

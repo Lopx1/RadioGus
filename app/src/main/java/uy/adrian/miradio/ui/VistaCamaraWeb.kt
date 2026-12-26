@@ -3,6 +3,8 @@ package uy.adrian.miradio.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -20,6 +22,8 @@ import androidx.webkit.WebViewFeature
  */
 @SuppressLint("SetJavaScriptEnabled")
 internal fun crearWeb(context: Context, muda: Boolean, alMorir: () -> Unit = {}): WebView = WebView(context).apply {
+    // Sin esto Compose lo mide "según el contenido" y la página recibe alto 0: el video a 100vh no se ve
+    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     setBackgroundColor(Color.BLACK)
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
@@ -31,6 +35,9 @@ internal fun crearWeb(context: Context, muda: Boolean, alMorir: () -> Unit = {})
     CookieManager.getInstance().setAcceptCookie(true)
     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
     if (muda) {
+        // En una capa propia: si no, el navegador manda el video a una superficie aparte ("overlay") que no
+        // se funde con la cámara siguiente y en la tele salía negra
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) WebViewCompat.setAudioMuted(this, true)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(this, JS_MUDA, setOf("*"))
@@ -64,8 +71,9 @@ private const val JS_MUDA = """
 """
 
 /**
- * Agranda el video de la página a toda la pantalla y dice cómo va: "bien" (avanza), "carga", "publicidad"
- * o "sesion" (Antel pide entrar). Se llama una vez por segundo. [recorta]: llena la pantalla cortando bordes.
+ * Agranda el video de la página a toda la pantalla y dice cómo va: "bien" (avanza), "carga", "anuncio"
+ * (el sitio pasa un aviso antes o en el medio), "publicidad" (de terceros) o "sesion" (Antel pide entrar); atrás
+ * de un "|" puede venir el detalle. Se llama una vez por segundo. [recorta]: llena la pantalla cortando bordes.
  */
 internal fun jsCamara(recorta: Boolean): String = """
 (function(){
@@ -93,17 +101,17 @@ internal fun jsCamara(recorta: Boolean): String = """
       var hay = Object.keys(localStorage).some(function(k){ return k.indexOf('oidc.user:') === 0; });
       if (!hay && D.readyState === 'complete') return 'sesion';
     }
-    return 'carga';
+    return 'carga|sin video, ' + D.readyState + ', marcos ' + D.querySelectorAll('iframe').length;
   }
   if (!D.getElementById('mr-estilo')) {
     var s = D.createElement('style'); s.id = 'mr-estilo';
     s.textContent = 'html,body{background:#000!important;overflow:hidden!important}' +
       'body *{visibility:hidden!important}' +
-      '.mr-padre{transform:none!important;filter:none!important;perspective:none!important;contain:none!important;' +
+      '.mr-padre{transform:none!important;border-radius:0!important;filter:none!important;perspective:none!important;contain:none!important;' +
       'overflow:visible!important;opacity:1!important;z-index:auto!important;clip-path:none!important;will-change:auto!important}' +
       'video.mr-video{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;' +
       'width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;' +
-      'transform:none!important;opacity:1!important;z-index:2147483647!important;background:#000!important}';
+      'transform:none!important;border-radius:0!important;opacity:0.999!important;z-index:2147483647!important;background:#000!important}';
     D.head.appendChild(s);
   }
   if (!v.classList.contains('mr-video')) {
@@ -116,6 +124,17 @@ internal fun jsCamara(recorta: Boolean): String = """
   v.muted = true;
   if (v.paused) { var q = v.play(); if (q && q.catch) q.catch(function(){}); }
   var antes = W.__mrT; W.__mrT = v.currentTime;
-  return (v.videoWidth > 0 && antes !== undefined && v.currentTime > antes) ? 'bien' : 'carga';
+  // Un aviso es un video corto de duración fija; el vivo no tiene fin o se va alargando mientras se mira
+  var dura = v.duration, src = v.currentSrc || '';
+  if (W.__mrS !== src) { W.__mrS = src; W.__mrD = 0; W.__mrVivo = false; }
+  if (isFinite(dura)) {
+    if (W.__mrD > 0 && dura > W.__mrD + 0.5) W.__mrVivo = true;
+    W.__mrD = dura;
+  }
+  var anuncio = isFinite(dura) && dura > 0 && dura < 180 && !W.__mrVivo;
+  var avanza = v.videoWidth > 0 && antes !== undefined && v.currentTime > antes;
+  return (anuncio ? 'anuncio' : avanza ? 'bien' : 'carga') + '|video ' + v.readyState + ', ' + v.videoWidth + 'x' + v.videoHeight +
+    ', dura ' + Math.round(dura) + ', va ' + Math.round(v.currentTime) + ', ' + src.split(':')[0] +
+    ', error ' + (v.error ? v.error.code : 0) + ', pausa ' + v.paused;
 })()
 """
