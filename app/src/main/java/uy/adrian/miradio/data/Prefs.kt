@@ -86,6 +86,8 @@ object Prefs {
     const val CLIMA_CACHE = "clima_cache"
     /** Ya se explicó el permiso de la radio flotante (se pregunta una sola vez). */
     const val FLOTANTE_PREGUNTADO = "flotante_preguntado"
+    /** Cuáles fueron las últimas novedades que se mostraron (Novedades.ID). */
+    const val NOVEDADES_VISTAS = "novedades_vistas"
     /** Posición del recuadro flotante en píxeles, esquina de arriba a la izquierda (-1 = la de fábrica). */
     const val FLOTANTE_X = "flotante_x"
     const val FLOTANTE_Y = "flotante_y"

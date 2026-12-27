@@ -1,0 +1,68 @@
+package uy.adrian.miradio.ui
+
+import android.content.SharedPreferences
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import uy.adrian.miradio.data.Prefs
+
+/**
+ * Lo nuevo de la versión: sale una sola vez, la primera vez que se abre la app después de instalarla.
+ * Para la próxima: cambiar [ID] y los textos. Si una versión no trae nada para contar, no se toca y no sale.
+ */
+object Novedades {
+    const val ID = "2026-12-camaras"
+
+    val TEXTOS = listOf(
+        "Salvapantallas Cámaras: playas y lugares de Uruguay en vivo mientras suena la radio.",
+        "Se pone en Ajustes, Diseño, Estilo.",
+        "Las de Antel y Lineup piden iniciar sesión una vez, con cuenta gratis.",
+        "Gastan datos mientras se ven.",
+    )
+
+    fun faltaVer(p: SharedPreferences): Boolean = p.getString(Prefs.NOVEDADES_VISTAS, null) != ID
+
+    fun yaVistas(p: SharedPreferences) = p.edit().putString(Prefs.NOVEDADES_VISTAS, ID).apply()
+}
+
+@Composable
+fun DialogoNovedades(onCerrar: () -> Unit) {
+    // Con el control de la tele, "Entendido" ya viene marcado: se cierra con un OK
+    val foco = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        // Más ancho que un cartel común: en el teléfono acostado entra entero, sin deslizar
+        modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 880.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        title = { Text("Novedades de esta versión", fontSize = 24.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            // Horizontal en pantalla baja: que se pueda leer todo
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Novedades.TEXTOS.forEach { Text(it, fontSize = 18.sp, lineHeight = 24.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onCerrar, modifier = Modifier.heightIn(min = 56.dp).focoTv().focusRequester(foco)) {
+                Text("Entendido", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Retro.acento)
+            }
+        },
+    )
+}

@@ -70,8 +70,10 @@ import uy.adrian.miradio.data.VigiaVivos
 import uy.adrian.miradio.ui.Agregar
 import uy.adrian.miradio.ui.ControlRemoto
 import uy.adrian.miradio.ui.DialogoCompartido
+import uy.adrian.miradio.ui.DialogoNovedades
 import uy.adrian.miradio.ui.DialogoRadioFlotante
 import uy.adrian.miradio.ui.DialogoUsarArchivo
+import uy.adrian.miradio.ui.Novedades
 import uy.adrian.miradio.ui.EfectosDeAuto
 import uy.adrian.miradio.ui.EstadoAudio
 import uy.adrian.miradio.ui.PantallaAjustes
@@ -188,8 +190,10 @@ class MainActivity : ComponentActivity() {
                 val segundosGrande by prefEntera(prefs, Prefs.PANTALLA_GRANDE_SEG, 20)
                 val editando by DisenoStore.editando
                 val compartido by Agregar.compartido.collectAsState()
-                // Un cartel abierto (usar archivo, canal compartido) no se tapa con la pantalla grande
-                val hayCartel = Compartir.pendiente.value != null || compartido != null
+                // Lo nuevo de la versión, una sola vez al abrirla después de instalarla
+                var novedades by remember { mutableStateOf(Novedades.faltaVer(prefs)) }
+                // Un cartel abierto (usar archivo, canal compartido, novedades) no se tapa con la pantalla grande
+                val hayCartel = Compartir.pendiente.value != null || compartido != null || novedades
                 val permitida = modoGrande != "no"
                 var grande by remember { mutableStateOf(false) }
                 val viendoVideo = ControlRemoto.viendoVideo
@@ -227,7 +231,13 @@ class MainActivity : ComponentActivity() {
                 DialogoUsarArchivo()
                 // Radio flotante: explica y pide el permiso una sola vez, la primera vez que suena con la app a la vista
                 // En la tele no: ahí no hay Waze ni Maps
-                if (!esTele) DialogoRadioFlotante(sonando = audio.quiereSonar)
+                if (!esTele && !novedades) DialogoRadioFlotante(sonando = audio.quiereSonar)
+                if (novedades) {
+                    DialogoNovedades {
+                        Novedades.yaVistas(prefs)
+                        novedades = false
+                    }
+                }
                 // "¿Agregar el canal X?" (enlace compartido desde YouTube u otra app): al guardar, abre su banda
                 DialogoCompartido { e ->
                     Repositorio.cambiarBanda(e.banda)
