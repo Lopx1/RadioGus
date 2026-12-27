@@ -55,6 +55,17 @@ class CamarasTest {
     }
 
     @Test
+    fun conLaPantallaVaciaEmpiezaPorUnaRapidaYDespuesAntel() {
+        val rapida = Camara("r", "r", FuenteCamara.HLS, "https://x/r", Grupo.LIBRES)
+        val lista = (1..8).map { cam("a$it") } + (1..5).map { cam("l$it", Grupo.LIBRES) } + rapida
+        repeat(10) {
+            val r = RondaCamaras(lista, Random(it))
+            assertEquals(rapida, r.siguiente(0))
+            assertEquals(Grupo.ANTEL, r.siguiente(0, rapida)!!.grupo)
+        }
+    }
+
+    @Test
     fun siUnGrupoNoTieneSigueElOtro() {
         val antel = (1..3).map { cam("a$it") }
         assertEquals(Grupo.ANTEL, RondaCamaras(antel).siguiente(0, antel[0])!!.grupo)

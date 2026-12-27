@@ -71,8 +71,8 @@ import uy.adrian.miradio.data.RondaCamaras
 private const val ANTICIPO_MS = 12_000L
 /** Lo máximo que se espera a que una cámara dé imagen. */
 private const val ESPERA_MS = 25_000L
-/** Las que abren una página entera tardan más, sobre todo en la tele. */
-private const val ESPERA_WEB_MS = 50_000L
+/** Las que abren una página entera tardan más, sobre todo en la tele, y pueden pasar un aviso antes. */
+private const val ESPERA_WEB_MS = 75_000L
 /** Sin avanzar este rato, la cámara que se está viendo se da por cortada. */
 private const val TRABADA_MS = 12_000L
 
@@ -316,9 +316,8 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Uni
                         // Dos veces seguidas avanzando: ya hay imagen de verdad
                         if (seguidas == 2) alCambiar(ResultadoCamara.LISTA)
                     }
-                    "publicidad" -> alCambiar(ResultadoCamara.PUBLICIDAD)
-                    // Antes de mostrarla se espera escondida a que termine; si ya se veía, se pasa a otra
-                    "anuncio" -> if (seguidas >= 2) alCambiar(ResultadoCamara.PUBLICIDAD) else seguidas = 0
+                    // Antes de mostrarla se espera escondida a que termine (el botón de saltear se toca solo); si ya se veía, se pasa a otra
+                    "publicidad", "anuncio" -> if (seguidas >= 2) alCambiar(ResultadoCamara.PUBLICIDAD) else seguidas = 0
                     "sesion" -> if (++pideSesion >= 6) alCambiar(ResultadoCamara.SIN_SESION)
                     else -> {
                         pideSesion = 0

@@ -28,11 +28,12 @@ import uy.adrian.miradio.data.Prefs
  * Para la próxima: cambiar [ID] y los textos. Si una versión no trae nada para contar, no se toca y no sale.
  */
 object Novedades {
-    const val ID = "2026-12-camaras-3"
+    const val ID = "2026-12-camaras-4"
 
     val TEXTOS = listOf(
         "Salvapantallas Cámaras: ahora cambia cada minuto y medio, y alterna una de Antel y una sin cuenta.",
         "Nueva: Punta del Este, La Mano, con los colores corregidos.",
+        "Los avisos de Antel se saltean solos apenas se puede.",
         "Ya no están las cámaras de Lineup.",
         "Se pone en Ajustes, Diseño, Estilo. Las de Antel piden iniciar sesión una vez, con cuenta gratis.",
         "Gastan datos mientras se ven.",

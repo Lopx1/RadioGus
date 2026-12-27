@@ -67,6 +67,11 @@ private const val JS_MUDA = """
 (function(){
   var p = HTMLMediaElement.prototype, play = p.play;
   p.play = function(){ this.muted = true; return play.apply(this, arguments); };
+  // Los avisos de Google van en un marco aparte, con el botón de saltear adentro
+  if (location.hostname === 'imasdk.googleapis.com') setInterval(function(){
+    var b = document.querySelector('.videoAdUiSkipButton,.videoAdUiSkipContainer button');
+    if (b && !b.disabled && b.offsetWidth) b.click();
+  }, 500);
 })();
 """
 
@@ -99,13 +104,20 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
       if (seVe(e)) aviso = true;
     });
   }
-  if (aviso) return 'publicidad';
+  if (aviso) {
+    // El botón de saltear del propio reproductor, apenas lo habilita
+    var saltar = D.querySelector('.bmpui-ui-button-ad-skip:not(.bmpui-disabled),.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern');
+    if (saltar && !saltar.disabled) saltar.click();
+    return 'publicidad';
+  }
   if (!v) {
     if (/anteltv/.test(location.hostname)) {
+      if (D.readyState === 'complete' && /Iniciá sesión o registrate/i.test(D.body.innerText)) return 'sesion';
       var hay = Object.keys(localStorage).some(function(k){ return k.indexOf('oidc.user:') === 0; });
       if (!hay && D.readyState === 'complete') return 'sesion';
     }
-    return 'carga|sin video, ' + D.readyState + ', marcos ' + D.querySelectorAll('iframe').length;
+    var cartel = D.querySelector('[role=dialog],[class*=modal],[class*=Modal]');
+    return 'carga|sin video, ' + D.readyState + ', marcos ' + D.querySelectorAll('iframe').length + (cartel ? ', cartel: ' + cartel.innerText.replace(/[\s"]+/g, ' ').slice(0, 80) : '');
   }
   if (!D.getElementById('mr-estilo')) {
     var s = D.createElement('style'); s.id = 'mr-estilo';

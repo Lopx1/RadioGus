@@ -140,17 +140,18 @@ class RondaCamaras(private val camaras: List<Camara>, private val azar: Random =
 
     /**
      * La cámara siguiente, distinta de [actual], o null si ahora no hay ninguna otra disponible. Se alternan los
-     * grupos: después de una de Antel va una sin cuenta, y al revés; al empezar, una de Antel. Si el que toca no
-     * tiene ninguna, sigue el otro. Dentro de cada grupo pasan todas antes de repetir.
+     * grupos: después de una de Antel va una sin cuenta, y al revés. Con la pantalla vacía va primero una que carga
+     * enseguida, y después Antel. Si el que toca no tiene ninguna, sigue el otro. Dentro de cada grupo pasan todas antes de repetir.
      */
     fun siguiente(ahora: Long, actual: Camara? = null): Camara? {
+        if (actual == null) delGrupo(Grupo.LIBRES, ahora, null) { it.fuente != FuenteCamara.WEB }?.let { return it }
         val orden = if (actual?.grupo == Grupo.ANTEL) listOf(Grupo.LIBRES, Grupo.ANTEL) else listOf(Grupo.ANTEL, Grupo.LIBRES)
         return orden.firstNotNullOfOrNull { delGrupo(it, ahora, actual) }
     }
 
-    private fun delGrupo(g: Grupo, ahora: Long, actual: Camara?): Camara? {
+    private fun delGrupo(g: Grupo, ahora: Long, actual: Camara?, sirve: (Camara) -> Boolean = { true }): Camara? {
         val cola = colas.getOrPut(g) { ArrayDeque() }
-        fun sacar() = cola.indexOfFirst { it.id != actual?.id && puede(it, ahora) }.takeIf { it >= 0 }?.let { cola.removeAt(it) }
+        fun sacar() = cola.indexOfFirst { it.id != actual?.id && sirve(it) && puede(it, ahora) }.takeIf { it >= 0 }?.let { cola.removeAt(it) }
         sacar()?.let { return it }
         cola.clear()
         cola.addAll(camaras.filter { it.grupo == g }.shuffled(azar))
