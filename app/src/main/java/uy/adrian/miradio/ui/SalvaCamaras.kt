@@ -299,7 +299,7 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Uni
             alCambiar(ResultadoCamara.FALLO)
             return@LaunchedEffect
         }
-        val js = jsCamara(recorta)
+        val js = jsCamara(recorta, camara.filtro)
         var ultimoBien = 0L
         var seguidas = 0
         var pideSesion = 0

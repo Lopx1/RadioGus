@@ -21,7 +21,7 @@ class CamarasTest {
     fun laListaNoRepiteYTieneLosDosGrupos() {
         assertEquals(Camaras.TODAS.size, Camaras.TODAS.map { it.id }.toSet().size)
         assertEquals(Camaras.TODAS.size, Camaras.TODAS.map { it.url }.toSet().size)
-        assertEquals(mapOf(Grupo.LIBRES to 6, Grupo.ANTEL to 27), Camaras.TODAS.groupingBy { it.grupo }.eachCount())
+        assertEquals(mapOf(Grupo.LIBRES to 7, Grupo.ANTEL to 27), Camaras.TODAS.groupingBy { it.grupo }.eachCount())
     }
 
     @Test

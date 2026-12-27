@@ -23,9 +23,10 @@ enum class Grupo(val titulo: String, val entrada: String?) {
     ANTEL("Antel", "https://anteltv.com.uy/camaras"),
 }
 
-data class Camara(val id: String, val nombre: String, val fuente: FuenteCamara, val url: String, val grupo: Grupo)
+/** [filtro]: corrección de color (filtro de CSS) para las que se ven lavadas; solo en las [FuenteCamara.WEB]. */
+data class Camara(val id: String, val nombre: String, val fuente: FuenteCamara, val url: String, val grupo: Grupo, val filtro: String? = null)
 
-/** Cámaras en vivo que sus dueños publican, gratis o gratis con cuenta. Nada pago, ni fotos quietas, ni SkylineWebcams (trae publicidad). */
+/** Cámaras en vivo que sus dueños publican, gratis o gratis con cuenta. Nada pago, ni fotos quietas. */
 object Camaras {
     private fun canelones(n: String, nombre: String) =
         Camara("canelones_$n", nombre, FuenteCamara.HLS, "https://camaras.imcanelones.gub.uy/camaras/cam$n.m3u8", Grupo.LIBRES)
@@ -40,6 +41,11 @@ object Camaras {
         Camara(
             "tcp", "Puerto de Montevideo", FuenteCamara.IPCAM,
             "https://g2.ipcamlive.com/player/player.php?alias=669fb4b4675c1&autoplay=1&mute=1", Grupo.LIBRES,
+        ),
+        Camara(
+            "skyline_lamano", "Punta del Este, La Mano", FuenteCamara.WEB,
+            "https://www.skylinewebcams.com/es/webcam/uruguay/maldonado/punta-del-este/punta-del-este-uruguay.html", Grupo.LIBRES,
+            filtro = "brightness(1.14) contrast(1.2) saturate(1.3)",
         ),
         Camara("radiomundo", "Plaza Independencia, Radiomundo", FuenteCamara.YOUTUBE, "UCuSw-epowLm6MF3hcWA3wqw", Grupo.LIBRES),
 

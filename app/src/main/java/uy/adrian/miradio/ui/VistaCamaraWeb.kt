@@ -74,8 +74,9 @@ private const val JS_MUDA = """
  * Agranda el video de la página a toda la pantalla y dice cómo va: "bien" (avanza), "carga", "anuncio"
  * (el sitio pasa un aviso antes o en el medio), "publicidad" (de terceros) o "sesion" (Antel pide entrar); atrás
  * de un "|" puede venir el detalle. Se llama una vez por segundo. [recorta]: llena la pantalla cortando bordes.
+ * [filtro]: corrección de color, en CSS.
  */
-internal fun jsCamara(recorta: Boolean): String = """
+internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
 (function(){
   var W = window, D = document;
   if (/(^|\.)login\./.test(location.hostname)) return 'sesion';
@@ -87,9 +88,12 @@ internal fun jsCamara(recorta: Boolean): String = """
   });
   var total = W.innerWidth * W.innerHeight;
   var aviso = false;
+  // Skyline no arranca solo: espera el botón de reproducir. Sus avisos están en la página, alrededor: cuentan solo los del reproductor
+  var skyline = /skylinewebcams/.test(location.hostname);
+  if (skyline && v && !v.currentSrc) { var b = D.querySelector('.player-poster'); if (b) b.click(); }
   if (v) {
     D.querySelectorAll('iframe').forEach(function(f){
-      if (/imasdk\.googleapis|doubleclick|2mdn/.test(f.src || '') && seVe(f) && area(f) > total * 0.15) aviso = true;
+      if ((!skyline || f.closest('.player')) && /imasdk\.googleapis|doubleclick|2mdn/.test(f.src || '') && seVe(f) && area(f) > total * 0.15) aviso = true;
     });
     D.querySelectorAll('.ad-showing,.bmpui-ui-ads-status,.bmpui-ui-skipbutton,.bmpui-ui-label-ad-message').forEach(function(e){
       if (seVe(e)) aviso = true;
@@ -120,6 +124,7 @@ internal fun jsCamara(recorta: Boolean): String = """
     for (var p = v.parentElement; p && p !== D.body; p = p.parentElement) p.classList.add('mr-padre');
   }
   v.style.setProperty('object-fit', '${if (recorta) "cover" else "contain"}', 'important');
+  v.style.setProperty('filter', '${filtro ?: "none"}', 'important');
   v.controls = false;
   v.muted = true;
   if (v.paused) { var q = v.play(); if (q && q.catch) q.catch(function(){}); }
