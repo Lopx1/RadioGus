@@ -18,10 +18,10 @@ class CamarasTest {
     private fun cam(id: String, g: Grupo = Grupo.ANTEL) = Camara(id, id, FuenteCamara.WEB, "https://x/$id", g)
 
     @Test
-    fun laListaNoRepiteYTieneLosTresGrupos() {
+    fun laListaNoRepiteYTieneLosDosGrupos() {
         assertEquals(Camaras.TODAS.size, Camaras.TODAS.map { it.id }.toSet().size)
         assertEquals(Camaras.TODAS.size, Camaras.TODAS.map { it.url }.toSet().size)
-        assertEquals(mapOf(Grupo.LIBRES to 6, Grupo.ANTEL to 27, Grupo.LINEUP to 14), Camaras.TODAS.groupingBy { it.grupo }.eachCount())
+        assertEquals(mapOf(Grupo.LIBRES to 6, Grupo.ANTEL to 27), Camaras.TODAS.groupingBy { it.grupo }.eachCount())
     }
 
     @Test
@@ -42,10 +42,24 @@ class CamarasTest {
     }
 
     @Test
-    fun conLaPantallaVaciaEmpiezaPorUnaRapida() {
-        val rapida = Camara("r", "r", FuenteCamara.HLS, "https://x/r", Grupo.LIBRES)
-        val lista = (1..20).map { cam("c$it") } + rapida
-        repeat(10) { assertEquals(rapida, RondaCamaras(lista, Random(it)).siguiente(0)) }
+    fun alternaAntelYLibresEmpezandoPorAntel() {
+        val lista = (1..8).map { cam("a$it") } + (1..3).map { cam("l$it", Grupo.LIBRES) }
+        repeat(10) { semilla ->
+            val r = RondaCamaras(lista, Random(semilla))
+            var actual: Camara? = null
+            val vistas = (1..16).map { r.siguiente(0, actual)!!.also { c -> actual = c } }
+            vistas.forEachIndexed { i, c -> assertEquals(if (i % 2 == 0) Grupo.ANTEL else Grupo.LIBRES, c.grupo) }
+            assertEquals(8, vistas.filter { it.grupo == Grupo.ANTEL }.toSet().size) // pasan todas antes de repetir
+            assertEquals(3, vistas.filter { it.grupo == Grupo.LIBRES }.take(3).toSet().size)
+        }
+    }
+
+    @Test
+    fun siUnGrupoNoTieneSigueElOtro() {
+        val antel = (1..3).map { cam("a$it") }
+        assertEquals(Grupo.ANTEL, RondaCamaras(antel).siguiente(0, antel[0])!!.grupo)
+        val libres = (1..3).map { cam("l$it", Grupo.LIBRES) }
+        assertEquals(Grupo.LIBRES, RondaCamaras(libres).siguiente(0)!!.grupo)
     }
 
     @Test

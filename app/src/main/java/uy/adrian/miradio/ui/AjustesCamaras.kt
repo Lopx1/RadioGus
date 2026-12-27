@@ -41,7 +41,7 @@ import uy.adrian.miradio.data.Prefs
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AjustesCamaras(prefs: SharedPreferences) {
-    var segundos by remember { mutableIntStateOf(prefs.getInt(Prefs.CAMARAS_SEG, Camaras.SEGUNDOS)) }
+    var segundos by remember { mutableIntStateOf(Camaras.segundos(prefs)) }
     var apagadas by remember { mutableStateOf(prefs.getStringSet(Prefs.CAMARAS_APAGADAS, emptySet()).orEmpty().toSet()) }
     var entrarEn by remember { mutableStateOf<Grupo?>(null) }
     var eligiendo by remember { mutableStateOf(false) }
@@ -52,7 +52,7 @@ internal fun AjustesCamaras(prefs: SharedPreferences) {
         Modifier.padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        listOf(15 to "15 s", 30 to "30 s", 60 to "1 min", 180 to "3 min").forEach { (seg, titulo) ->
+        listOf(60 to "1 min", 90 to "1 min y medio", 180 to "3 min", 300 to "5 min").forEach { (seg, titulo) ->
             OpcionRetro(titulo, elegida = segundos == seg) {
                 segundos = seg
                 prefs.edit().putInt(Prefs.CAMARAS_SEG, seg).apply()
@@ -74,7 +74,7 @@ internal fun AjustesCamaras(prefs: SharedPreferences) {
             ) { entrarEn = g }
         }
     }
-    NotaChica("Las de Antel y Lineup piden una cuenta gratis: se entra una vez y la sesión queda en este aparato. Las cámaras gastan datos mientras se ven.")
+    NotaChica("Se alternan una de Antel y una sin cuenta. Las de Antel piden una cuenta gratis: se entra una vez y la sesión queda en este aparato. Las cámaras gastan datos mientras se ven.")
 
     entrarEn?.let { g -> PantallaCuenta(g) { entrarEn = null } }
     if (eligiendo) {

@@ -71,7 +71,7 @@ import uy.adrian.miradio.data.RondaCamaras
 private const val ANTICIPO_MS = 12_000L
 /** Lo máximo que se espera a que una cámara dé imagen. */
 private const val ESPERA_MS = 25_000L
-/** Las que abren una página entera tardan más, sobre todo en la tele, y Lineup pasa antes un aviso suyo. */
+/** Las que abren una página entera tardan más, sobre todo en la tele. */
 private const val ESPERA_WEB_MS = 50_000L
 /** Sin avanzar este rato, la cámara que se está viendo se da por cortada. */
 private const val TRABADA_MS = 12_000L
@@ -96,7 +96,7 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
     val context = LocalContext.current
     val prefs = remember { Prefs.of(context) }
     val elegidas = remember { Camaras.elegidas(prefs) }
-    val cadaMs = remember { prefs.getInt(Prefs.CAMARAS_SEG, Camaras.SEGUNDOS).coerceAtLeast(15) * 1_000L }
+    val cadaMs = remember { Camaras.segundos(prefs) * 1_000L }
     val aLaVista by EstadoApp.aLaVista.collectAsState()
     // La primera es la de abajo; la última, la que se ve
     val capas = remember { mutableStateListOf<Capa>() }

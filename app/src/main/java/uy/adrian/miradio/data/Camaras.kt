@@ -21,7 +21,6 @@ enum class FuenteCamara {
 enum class Grupo(val titulo: String, val entrada: String?) {
     LIBRES("Sin cuenta", null),
     ANTEL("Antel", "https://anteltv.com.uy/camaras"),
-    LINEUP("Lineup", "https://lineup.surf/es"),
 }
 
 data class Camara(val id: String, val nombre: String, val fuente: FuenteCamara, val url: String, val grupo: Grupo)
@@ -71,24 +70,14 @@ object Camaras {
         web("antel_2sth5", "Parque de Minas", "https://anteltv.com.uy/play/2sth5", Grupo.ANTEL),
         web("antel_2st0n", "Casapueblo, Punta Ballena", "https://anteltv.com.uy/play/2st0n", Grupo.ANTEL),
         web("antel_2sppf", "Playa del Rivero, Punta del Diablo", "https://anteltv.com.uy/play/2sppf", Grupo.ANTEL),
-
-        web("lineup_53", "Malvín", "https://lineup.surf/es/spots/uruguay/montevideo/montevideo/malvin-nuevo/playa-malvin-53", Grupo.LINEUP),
-        web("lineup_70", "El Pinar", "https://lineup.surf/es/spots/uruguay/canelones/el-pinar/el-pinar-70", Grupo.LINEUP),
-        web("lineup_67", "Neptunia, arroyo Pando", "https://lineup.surf/es/spots/uruguay/canelones/neptunia/arroyo-pando-67", Grupo.LINEUP),
-        web("lineup_1", "Atlántida, playa Brava", "https://lineup.surf/es/spots/uruguay/canelones/atlantida/playa-brava-1", Grupo.LINEUP),
-        web("lineup_6", "Cuchilla Alta", "https://lineup.surf/es/spots/uruguay/canelones/cuchilla-alta/cuchilla-alta-6", Grupo.LINEUP),
-        web("lineup_17", "Punta Colorada", "https://lineup.surf/es/spots/uruguay/maldonado/punta-colorada/punta-colorada-17", Grupo.LINEUP),
-        web("lineup_20", "Punta Ballena, Punta del Chileno", "https://lineup.surf/es/spots/uruguay/maldonado/punta-ballena/punta-del-chileno-20", Grupo.LINEUP),
-        web("lineup_23", "Punta del Este, El Emir", "https://lineup.surf/es/spots/uruguay/maldonado/punta-del-este/el-emir-23", Grupo.LINEUP),
-        web("lineup_25", "Punta del Este, Los Dedos", "https://lineup.surf/es/spots/uruguay/maldonado/punta-del-este/los-dedos-25", Grupo.LINEUP),
-        web("lineup_73", "Punta del Este, skatepark", "https://lineup.surf/es/spots/uruguay/maldonado/punta-del-este/los-dedos/skatepark-73", Grupo.LINEUP),
-        web("lineup_76", "Punta del Este, La Olla", "https://lineup.surf/es/spots/uruguay/maldonado/punta-del-este/la-olla-76", Grupo.LINEUP),
-        web("lineup_47", "La Paloma, La Aguada", "https://lineup.surf/es/spots/uruguay/rocha/la-paloma/la-aguada-47", Grupo.LINEUP),
-        web("lineup_37", "Punta del Diablo, La Viuda", "https://lineup.surf/es/spots/uruguay/rocha/punta-del-diablo/la-viuda-37", Grupo.LINEUP),
-        web("lineup_51", "Punta del Diablo, Los Pescadores", "https://lineup.surf/es/spots/uruguay/rocha/punta-del-diablo/los-pescadores-51", Grupo.LINEUP),
     )
 
-    const val SEGUNDOS = 30
+    /** Cada cuánto cambia. Más seguido, abrir páginas sin que nadie toque nada parece un robot y el sitio puede cerrar la cuenta. */
+    const val SEGUNDOS = 90
+    const val MINIMO = 60
+
+    /** Lo elegido en Ajustes; lo que quedó guardado de cuando se podía cambiar cada 15 o 30 segundos pasa a [SEGUNDOS]. */
+    fun segundos(p: SharedPreferences): Int = p.getInt(Prefs.CAMARAS_SEG, SEGUNDOS).takeIf { it >= MINIMO } ?: SEGUNDOS
 
     fun elegidas(p: SharedPreferences): List<Camara> {
         val no = p.getStringSet(Prefs.CAMARAS_APAGADAS, emptySet()).orEmpty()
@@ -135,7 +124,7 @@ enum class ResultadoCamara { LISTA, FALLO, PUBLICIDAD, SIN_SESION }
  * Los tiempos llegan de afuera (en ms) para poder probarlo.
  */
 class RondaCamaras(private val camaras: List<Camara>, private val azar: Random = Random.Default) {
-    private val cola = ArrayDeque<Camara>()
+    private val colas = HashMap<Grupo, ArrayDeque<Camara>>()
     private val descansaCamara = HashMap<String, Long>()
     private val descansaGrupo = HashMap<Grupo, Long>()
     private val fallosSeguidos = HashMap<Grupo, Int>()
@@ -144,23 +133,22 @@ class RondaCamaras(private val camaras: List<Camara>, private val azar: Random =
         (descansaCamara[c.id] ?: 0L) <= ahora && (descansaGrupo[c.grupo] ?: 0L) <= ahora
 
     /**
-     * La cámara siguiente, distinta de [actual], o null si ahora no hay ninguna otra disponible. Sin [actual]
-     * (pantalla vacía) van primero las que no necesitan abrir una página, que cargan enseguida.
+     * La cámara siguiente, distinta de [actual], o null si ahora no hay ninguna otra disponible. Se alternan los
+     * grupos: después de una de Antel va una sin cuenta, y al revés; al empezar, una de Antel. Si el que toca no
+     * tiene ninguna, sigue el otro. Dentro de cada grupo pasan todas antes de repetir.
      */
     fun siguiente(ahora: Long, actual: Camara? = null): Camara? {
-        if (actual == null) {
-            camaras.filter { it.fuente != FuenteCamara.WEB && puede(it, ahora) }.randomOrNull(azar)?.let { rapida ->
-                cola.removeAll { it.id == rapida.id }
-                return rapida
-            }
-        }
-        repeat(2) {
-            val i = cola.indexOfFirst { it.id != actual?.id && puede(it, ahora) }
-            if (i >= 0) return cola.removeAt(i)
-            cola.clear()
-            cola.addAll(camaras.shuffled(azar))
-        }
-        return cola.indexOfFirst { it.id != actual?.id && puede(it, ahora) }.takeIf { it >= 0 }?.let { cola.removeAt(it) }
+        val orden = if (actual?.grupo == Grupo.ANTEL) listOf(Grupo.LIBRES, Grupo.ANTEL) else listOf(Grupo.ANTEL, Grupo.LIBRES)
+        return orden.firstNotNullOfOrNull { delGrupo(it, ahora, actual) }
+    }
+
+    private fun delGrupo(g: Grupo, ahora: Long, actual: Camara?): Camara? {
+        val cola = colas.getOrPut(g) { ArrayDeque() }
+        fun sacar() = cola.indexOfFirst { it.id != actual?.id && puede(it, ahora) }.takeIf { it >= 0 }?.let { cola.removeAt(it) }
+        sacar()?.let { return it }
+        cola.clear()
+        cola.addAll(camaras.filter { it.grupo == g }.shuffled(azar))
+        return sacar()
     }
 
     fun anotar(c: Camara, r: ResultadoCamara, ahora: Long) {
