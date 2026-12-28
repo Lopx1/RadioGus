@@ -70,6 +70,37 @@ private const val JS_MUDA = """
   p.play = function(){ this.muted = true; return play.apply(this, arguments); };
   // Los que arrancan solos no pasan por play()
   ['play', 'volumechange'].forEach(function(t){ addEventListener(t, function(e){ if (e.target.muted === false) e.target.muted = true; }, true); });
+  // Hay páginas que se vuelven a cargar solas (Clima ao Vivo, cada minuto y pico): mientras tanto queda la última imagen
+  if (window.top === window && /climaaovivo/.test(location.hostname)) {
+    var foto = null;
+    try { foto = JSON.parse(sessionStorage.getItem('mr-foto')); sessionStorage.removeItem('mr-foto'); } catch (e) {}
+    if (foto) {
+      var tapa = document.createElement('img'), vista = true; tapa.id = 'mr-tapa'; tapa.src = foto.foto;
+      tapa.style.cssText = 'position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;margin:0!important;' +
+        'z-index:2147483647!important;background:#000!important;object-fit:' + foto.ajuste + '!important;filter:' + foto.filtro + '!important';
+      // Siempre la última: si no, el video le gana. Cuando la cámara vuelve a andar la saca el código de abajo
+      var poner = function(){
+        if (!vista || !document.documentElement || (tapa.isConnected && !tapa.nextElementSibling)) return;
+        document.documentElement.appendChild(tapa);
+      };
+      window.__mrDestapar = function(){ vista = false; tapa.remove(); };
+      poner(); new MutationObserver(poner).observe(document, {childList: true, subtree: true});
+      setTimeout(window.__mrDestapar, 45000);
+    }
+    // La página puede sacar el video antes de irse: por las dudas se copia cada unos segundos
+    var copia = document.createElement('canvas'), hay = false, filtro = 'none', ajuste = 'cover';
+    var copiar = function(){
+      var v = document.querySelector('.mr-video'); if (!v || !v.videoWidth || v.readyState < 2 || document.getElementById('mr-tapa')) return;
+      copia.width = Math.min(1280, v.videoWidth); copia.height = Math.round(copia.width * v.videoHeight / v.videoWidth);
+      copia.getContext('2d').drawImage(v, 0, 0, copia.width, copia.height);
+      var s = getComputedStyle(v); filtro = s.filter; ajuste = s.objectFit; hay = true;
+    };
+    setInterval(function(){ try { copiar(); } catch (e) {} }, 4000);
+    ['beforeunload', 'pagehide'].forEach(function(t){ addEventListener(t, function(){
+      try { copiar(); } catch (e) {}
+      try { if (hay) sessionStorage.setItem('mr-foto', JSON.stringify({foto: copia.toDataURL('image/jpeg', 0.85), filtro: filtro, ajuste: ajuste})); } catch (e) {}
+    }); });
+  }
   // Los avisos de Google van en un marco aparte, con el botón de saltear adentro
   if (location.hostname === 'imasdk.googleapis.com') setInterval(function(){
     var b = document.querySelector('.videoAdUiSkipButton,.videoAdUiSkipContainer button');
@@ -149,7 +180,7 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
     for (var p = v.parentElement; p && p !== D.body; p = p.parentElement) p.classList.add('mr-padre');
   }
   // Algunos avisos de la página (el cartel de Google pegado abajo, en Skyline) se imponen al estilo de arriba: se recortan aparte
-  D.querySelectorAll('ins.adsbygoogle,body>*,html>:not(head):not(body)').forEach(function(e){
+  D.querySelectorAll('ins.adsbygoogle,body>*,html>:not(head):not(body):not(#mr-tapa)').forEach(function(e){
     if (!e.contains(v) && getComputedStyle(e).visibility === 'visible') e.style.setProperty('clip-path', 'inset(50%)', 'important');
   });
   v.style.setProperty('object-fit', '${if (recorta) "cover" else "contain"}', 'important');
@@ -165,9 +196,11 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
     if (W.__mrD > 0 && dura > W.__mrD + 0.5) W.__mrVivo = true;
     W.__mrD = dura;
   }
-  var anuncio = isFinite(dura) && dura > 0 && dura < 180 && !W.__mrVivo;
+  // Fuera de Antel el vivo también dura poco al arrancar, pero viene de a pedazos (blob); un aviso es un archivo suelto
+  var anuncio = isFinite(dura) && dura > 0 && dura < 180 && !W.__mrVivo && (/anteltv/.test(location.hostname) || !/^blob:/.test(src));
   var avanza = v.videoWidth > 0 && antes !== undefined && v.currentTime > antes;
   if (/anteltv/.test(location.hostname) && v.videoWidth > 0) { try { if (sinSenal(v)) return 'sinsenal'; } catch (e) {} }
+  if (avanza && W.__mrDestapar) W.__mrDestapar();
   return (anuncio ? 'anuncio' : avanza ? 'bien' : 'carga') + '|video ' + v.readyState + ', ' + v.videoWidth + 'x' + v.videoHeight +
     ', dura ' + Math.round(dura) + ', va ' + Math.round(v.currentTime) + ', ' + src.split(':')[0] +
     ', error ' + (v.error ? v.error.code : 0) + ', pausa ' + v.paused;
