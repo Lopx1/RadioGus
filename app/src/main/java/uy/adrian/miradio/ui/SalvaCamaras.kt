@@ -69,6 +69,7 @@ import uy.adrian.miradio.data.Camara
 import uy.adrian.miradio.data.Camaras
 import uy.adrian.miradio.data.FuenteCamara
 import uy.adrian.miradio.data.Grupo
+import uy.adrian.miradio.data.SesionAntel
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.ResultadoCamara
 import uy.adrian.miradio.data.RondaCamaras
@@ -100,6 +101,8 @@ private class Capa(val n: Int, val camara: Camara) {
     /** El sitio pide entrar y en este aparato ya se había entrado. */
     var vencida = false
 }
+
+private const val REINTENTO_SESION_MS = 10 * 60_000L
 
 /**
  * Estilo Cámaras: una cámara en vivo a pantalla completa y sin sonido, que pasa a otra cada tanto con un
@@ -178,11 +181,42 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
         }
     }
 
+    // La sesión de Antel dura 8 horas: mientras se ven las cámaras se pide otra cada tanto, antes de que venza
+    var sesion by remember { mutableStateOf(SesionAntel.leer(prefs)) }
+    fun guardar(s: SesionAntel) {
+        if (s == sesion) return
+        sesion = s
+        s.guardar(prefs)
+    }
+    var renovando by remember { mutableStateOf(false) }
+    LaunchedEffect(aLaVista) {
+        renovando = false
+        if (!aLaVista || elegidas.none { it.grupo == Grupo.ANTEL }) return@LaunchedEffect
+        // Primero que arranque la cámara, y sin insistir enseguida si no se pudo
+        delay(20_000)
+        while (true) {
+            val toca = sesion.tocaRenovar(System.currentTimeMillis())
+            if (toca) renovando = true
+            delay(if (toca) REINTENTO_SESION_MS else 30_000)
+        }
+    }
+
     val arriba = capas.lastOrNull()
     val seVe = arriba != null && (arriba.estado == ResultadoCamara.LISTA || (arriba.estado == ResultadoCamara.FALLO && arriba.yaSeVio))
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
         // Acostado llena la pantalla (corta un poco los bordes); parado se ve entera
         val recorta = maxWidth > maxHeight
+        if (renovando) RenovarAntel { r, vence ->
+            val ahora = System.currentTimeMillis()
+            Log.i("Camaras", "sesión de Antel: $r, abierta hace ${(ahora - sesion.desde) / 60_000} min, vence en ${(vence * 1_000 - ahora) / 60_000} min")
+            when (r) {
+                Renovacion.RENOVADA -> guardar(sesion.renovo(ahora, vence * 1_000))
+                Renovacion.PIDE_CLAVE -> guardar(sesion.pideClave(ahora))
+                Renovacion.SIN_SESION -> guardar(SesionAntel())
+                Renovacion.NO_SE_PUDO -> {}
+            }
+            renovando = false
+        }
         capas.forEach { capa ->
             key(capa.n) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = capa.opacidad.value }.background(Color.Black)) {
@@ -192,6 +226,7 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
                             capa.detalle = it
                             if (it == "sesion|vencida") capa.vencida = true
                         },
+                        alVencer = { guardar(sesion.vista(System.currentTimeMillis(), it * 1_000)) },
                     ) { capa.estado = it }
                     else CamaraDirecta(capa.camara, recorta, esTele) { capa.estado = it }
                 }
@@ -336,7 +371,9 @@ private fun CamaraDirecta(camara: Camara, recorta: Boolean, esTele: Boolean, alC
 
 /** Una cámara que solo se ve en su página: se abre con la sesión de este aparato y se agranda el video. */
 @Composable
-private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Unit, alCambiar: (ResultadoCamara) -> Unit) {
+private fun CamaraWeb(
+    camara: Camara, recorta: Boolean, alDecir: (String) -> Unit, alVencer: (Long) -> Unit, alCambiar: (ResultadoCamara) -> Unit,
+) {
     val context = LocalContext.current
     val web: WebView? = remember {
         // Sin WebView instalado (o actualizándose) crearlo tira excepción
@@ -387,7 +424,10 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Uni
                         seguidas++
                         ultimoBien = ahora
                         // Dos veces seguidas avanzando: ya hay imagen de verdad
-                        if (seguidas == 2) alCambiar(ResultadoCamara.LISTA)
+                        if (seguidas == 2) {
+                            alCambiar(ResultadoCamara.LISTA)
+                            if (camara.grupo == Grupo.ANTEL) web.evaluateJavascript(JS_CUANDO_VENCE) { v -> v?.toLongOrNull()?.let(alVencer) }
+                        }
                     }
                     // Antes de mostrarla se espera escondida a que termine (el botón de saltear se toca solo); si ya se veía, se pasa a otra
                     "publicidad", "anuncio" -> if (seguidas >= 2) alCambiar(ResultadoCamara.PUBLICIDAD) else seguidas = 0

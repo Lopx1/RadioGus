@@ -74,6 +74,8 @@ object Prefs {
     const val CAMARAS_APAGADAS = "camaras_apagadas"
     /** Cada cuántos segundos pasa a la cámara siguiente. */
     const val CAMARAS_SEG = "camaras_seg"
+    /** Horas de la sesión de Antel (ver [SesionAntel]); nunca la clave. */
+    const val ANTEL_SESION = "antel_sesion"
     /** Segundos sin tocar nada hasta que aparece la pantalla grande: 20 (de entrada), 60 o 180. */
     const val PANTALLA_GRANDE_SEG = "pantalla_grande_seg"
     /** Clima en la pantalla grande (de entrada, sí). */

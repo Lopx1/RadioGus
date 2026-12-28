@@ -36,6 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import uy.adrian.miradio.data.Camaras
 import uy.adrian.miradio.data.Grupo
 import uy.adrian.miradio.data.Prefs
+import uy.adrian.miradio.data.SesionAntel
 
 /** Lo del estilo Cámaras en Ajustes: cada cuánto cambia, las cuentas y cuáles se ven. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -70,7 +71,7 @@ internal fun AjustesCamaras(prefs: SharedPreferences) {
         Grupo.entries.filter { it.entrada != null }.forEach { g ->
             OpcionRetro(
                 "Cuenta de ${g.titulo}", Modifier.heightIn(min = 56.dp), conLuz = false,
-                detalle = "Iniciar sesión en este aparato",
+                detalle = SesionAntel.leer(prefs).resumen(System.currentTimeMillis()),
             ) { entrarEn = g }
         }
     }

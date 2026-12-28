@@ -28,11 +28,11 @@ import uy.adrian.miradio.data.Prefs
  * Para la próxima: cambiar [ID] y los textos. Si una versión no trae nada para contar, no se toca y no sale.
  */
 object Novedades {
-    const val ID = "2026-12-camaras-8"
+    const val ID = "2026-12-camaras-9"
 
     val TEXTOS = listOf(
         "En la tele, el salvapantallas de la radio queda a la vista aunque la radio se calle. Con el apagado automático, se cierra.",
-        "Cuando se vence la sesión de Antel, la app prueba entrar de nuevo sola. Si Antel pide la clave, avisa en la pantalla. La app nunca guarda la clave.",
+        "La sesión de Antel se renueva sola mientras se ven las cámaras. Si igual vence, avisa en la pantalla. La app nunca guarda la clave.",
         "Salvapantallas Cámaras: alterna una de Antel y una sin cuenta, y saltea las que están caídas.",
         "Se pone en Ajustes, Diseño, Estilo. Gasta datos mientras se ve.",
     )
