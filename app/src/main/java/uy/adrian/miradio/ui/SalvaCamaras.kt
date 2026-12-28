@@ -332,7 +332,10 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Uni
             alCambiar(ResultadoCamara.FALLO)
             return@LaunchedEffect
         }
-        val js = jsCamara(recorta, camara.noche?.takeIf { esDeNocheEnMontevideo(System.currentTimeMillis()) }?.css() ?: camara.filtro)
+        val noche = camara.noche?.takeIf { esDeNocheEnMontevideo(System.currentTimeMillis()) }
+        // El color de noche va sobre la capa y no como filtro de la página: el navegador de la tele lo dibujaba corrido
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, noche?.let(::pincel))
+        val js = jsCamara(recorta, if (noche == null) camara.filtro else null)
         var ultimoBien = 0L
         var seguidas = 0
         var pideSesion = 0

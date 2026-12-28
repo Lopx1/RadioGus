@@ -27,19 +27,7 @@ enum class Grupo(val titulo: String, val entrada: String?) {
 data class Aclarado(
     val rojo: Float, val verde: Float, val azul: Float, val saturacion: Float,
     val masRojo: Float = 0f, val masVerde: Float = 0f, val masAzul: Float = 0f,
-) {
-    /** La misma corrección como filtro de CSS, para las que se ven en su página. */
-    fun css(): String {
-        val luz = floatArrayOf(0.213f, 0.715f, 0.072f)
-        val filas = listOf(rojo to masRojo, verde to masVerde, azul to masAzul).mapIndexed { i, (por, mas) ->
-            luz.mapIndexed { j, l -> ((1 - saturacion) * l + (if (i == j) saturacion else 0f)) * por }.joinToString(" ") + " 0 $mas"
-        }
-        val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><filter id=\"f\" color-interpolation-filters=\"sRGB\">" +
-            "<feColorMatrix values=\"${filas.joinToString(" ")} 0 0 0 1 0\"/></filter></svg>"
-        val enlace = svg.replace("\"", "%22").replace("<", "%3C").replace(">", "%3E").replace("#", "%23").replace(" ", "%20")
-        return "url(\"data:image/svg+xml,$enlace#f\")"
-    }
-}
+)
 
 /**
  * [filtro]: corrección de color (filtro de CSS) para las que se ven lavadas; solo en las [FuenteCamara.WEB].
@@ -77,7 +65,7 @@ object Camaras {
         ),
         web("skyline_piriapolis", "Piriápolis, playa Grande", "https://www.skylinewebcams.com/es/webcam/uruguay/maldonado/piriapolis/playa-grande.html", Grupo.LIBRES),
         web("clima_laspiedras_ne", "Maldonado, aeropuerto Las Piedras", "https://www.climaaovivo.com.br/ma/maldonado/maldonado-aeroporto-las-piedras-nordeste", Grupo.LIBRES)
-            .copy(noche = Aclarado(1.25f, 1.5f, 1.72f, 1.1f, -0.145f, -0.055f, -0.08f)),
+            .copy(noche = Aclarado(1.05f, 1.15f, 1.35f, 0.95f, -0.09f, -0.035f, -0.05f)),
         Camara("radiomundo", "Plaza Independencia, Radiomundo", FuenteCamara.YOUTUBE, "UCuSw-epowLm6MF3hcWA3wqw", Grupo.LIBRES, noche = Aclarado(3f, 2.4f, 2.5f, 1.15f)),
 
         web("antel_2strc", "Pocitos desde Kibón", "https://anteltv.com.uy/play/2strc", Grupo.ANTEL),

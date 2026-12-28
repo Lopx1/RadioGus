@@ -6,7 +6,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import uy.adrian.miradio.data.Aclarado
 import uy.adrian.miradio.data.Camara
 import uy.adrian.miradio.data.Camaras
 import uy.adrian.miradio.data.FuenteCamara
@@ -138,14 +137,6 @@ class CamarasTest {
         // Verano: el sol sale 5:30 y se pone 20:05. Invierno: 7:50 y 17:40
         assertEquals(listOf(true, false, false, false, true), listOf("04:45", "05:45", "13:00", "19:55", "20:45").map { noche("2026-12-27T$it") })
         assertEquals(listOf(true, false, false, false, true), listOf("07:10", "08:05", "13:00", "17:30", "18:20").map { noche("2026-06-21T$it") })
-    }
-
-    @Test
-    fun elFiltroDeNocheEntraEnLaPagina() {
-        val css = Aclarado(1.25f, 1.5f, 1.72f, 1f, -0.145f).css()
-        assertTrue(css, css.contains("values=%221.25%200.0%200.0%200%20-0.145%20"))
-        // Va adentro de comillas simples en el código de la página: nada que las corte
-        assertTrue(css.none { it in "'<>\n " } && css.count { it == '"' } == 2 && css.count { it == '#' } == 1)
     }
 
     @Test
