@@ -27,7 +27,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,7 +43,6 @@ import uy.adrian.miradio.data.Prefs
 internal fun AjustesCamaras(prefs: SharedPreferences) {
     var segundos by remember { mutableIntStateOf(Camaras.segundos(prefs)) }
     var apagadas by remember { mutableStateOf(prefs.getStringSet(Prefs.CAMARAS_APAGADAS, emptySet()).orEmpty().toSet()) }
-    var lineup by remember { mutableStateOf(Camaras.lineupElegidas(prefs)) }
     var entrarEn by remember { mutableStateOf<Grupo?>(null) }
     var eligiendo by remember { mutableStateOf(false) }
 
@@ -67,7 +65,7 @@ internal fun AjustesCamaras(prefs: SharedPreferences) {
     ) {
         OpcionRetro(
             "Elegir cámaras", Modifier.heightIn(min = 56.dp), conLuz = false,
-            detalle = "${Camaras.TODAS.count { it.grupo != Grupo.LINEUP && it.id !in apagadas } + lineup.size} elegidas",
+            detalle = "${Camaras.TODAS.count { it.id !in apagadas }} de ${Camaras.TODAS.size}",
         ) { eligiendo = true }
         Grupo.entries.filter { it.entrada != null }.forEach { g ->
             OpcionRetro(
@@ -76,20 +74,15 @@ internal fun AjustesCamaras(prefs: SharedPreferences) {
             ) { entrarEn = g }
         }
     }
-    NotaChica("Se alternan una de Antel y una sin cuenta. Cada tanto va una de Lineup, de las ${Camaras.MAX_LINEUP} que elijas: nunca dos seguidas, y de 1 a 8 de la mañana descansa. Las de Antel y Lineup piden una cuenta gratis: se entra una vez y la sesión queda en este aparato. Las cámaras gastan datos mientras se ven.")
+    NotaChica("Se alternan una de Antel y una sin cuenta. Las de Antel piden una cuenta gratis: se entra una vez y la sesión queda en este aparato. Las cámaras gastan datos mientras se ven.")
 
     entrarEn?.let { g -> PantallaCuenta(g) { entrarEn = null } }
     if (eligiendo) {
         ElegirCamaras(
             apagadas,
-            lineup,
             alCambiar = {
                 apagadas = it
                 prefs.edit().putStringSet(Prefs.CAMARAS_APAGADAS, it).apply()
-            },
-            alCambiarLineup = {
-                lineup = it
-                prefs.edit().putStringSet(Prefs.CAMARAS_LINEUP, it).apply()
             },
             onCerrar = { eligiendo = false },
         )
@@ -125,18 +118,12 @@ private fun PantallaCuenta(g: Grupo, onCerrar: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ElegirCamaras(
-    apagadas: Set<String>,
-    lineup: Set<String>,
-    alCambiar: (Set<String>) -> Unit,
-    alCambiarLineup: (Set<String>) -> Unit,
-    onCerrar: () -> Unit,
-) {
+private fun ElegirCamaras(apagadas: Set<String>, alCambiar: (Set<String>) -> Unit, onCerrar: () -> Unit) {
     PantallaEntera(onCerrar) {
         Column(Modifier.fillMaxSize().background(Retro.fondo)) {
             BarraArriba("Elegir cámaras") { onCerrar() }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Grupo.entries.filter { it != Grupo.LINEUP }.forEach { g ->
+                Grupo.entries.forEach { g ->
                     val del = Camaras.TODAS.filter { it.grupo == g }
                     val ids = del.map { it.id }.toSet()
                     Text(g.titulo, color = Retro.texto, fontSize = 20.sp)
@@ -151,20 +138,6 @@ private fun ElegirCamaras(
                         del.forEach { cam ->
                             val prendida = cam.id !in apagadas
                             OpcionRetro(cam.nombre, elegida = prendida) { alCambiar(if (prendida) apagadas + cam.id else apagadas - cam.id) }
-                        }
-                    }
-                }
-                Text("${Grupo.LINEUP.titulo}: ${lineup.size} de ${Camaras.MAX_LINEUP}", color = Retro.texto, fontSize = 20.sp)
-                if (lineup.size >= Camaras.MAX_LINEUP) NotaChica("Para poner otra, primero sacá una.")
-                FlowRow(
-                    Modifier.padding(top = 8.dp, bottom = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val llena = lineup.size >= Camaras.MAX_LINEUP
-                    Camaras.TODAS.filter { it.grupo == Grupo.LINEUP }.forEach { cam ->
-                        val prendida = cam.id in lineup
-                        OpcionRetro(cam.nombre, elegida = prendida, colorTexto = if (llena && !prendida) Retro.textoSuave else Color.White) {
-                            if (prendida) alCambiarLineup(lineup - cam.id) else if (!llena) alCambiarLineup(lineup + cam.id)
                         }
                     }
                 }

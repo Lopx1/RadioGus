@@ -72,8 +72,6 @@ object Prefs {
     const val SALVA_ESTILO = "salva_estilo"
     /** Cámaras que no se quieren ver en el salvapantallas (ids de [Camaras.TODAS]). */
     const val CAMARAS_APAGADAS = "camaras_apagadas"
-    /** Las de Lineup, al revés: las que sí se ven, hasta [Camaras.MAX_LINEUP]. */
-    const val CAMARAS_LINEUP = "camaras_lineup"
     /** Cada cuántos segundos pasa a la cámara siguiente. */
     const val CAMARAS_SEG = "camaras_seg"
     /** Segundos sin tocar nada hasta que aparece la pantalla grande: 20 (de entrada), 60 o 180. */

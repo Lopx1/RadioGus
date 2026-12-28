@@ -63,7 +63,6 @@ import uy.adrian.miradio.EstadoApp
 import uy.adrian.miradio.data.Camara
 import uy.adrian.miradio.data.Camaras
 import uy.adrian.miradio.data.FuenteCamara
-import uy.adrian.miradio.data.Grupo
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.ResultadoCamara
 import uy.adrian.miradio.data.RondaCamaras
@@ -76,8 +75,6 @@ private const val ESPERA_MS = 25_000L
 private const val ESPERA_WEB_MS = 75_000L
 /** Sin avanzar este rato, la cámara que se está viendo se da por cortada. */
 private const val TRABADA_MS = 12_000L
-/** Cuándo se abrió la última de Lineup: vale aunque el salvapantallas se cierre y se vuelva a abrir. */
-private var ultimaLineup: Long? = null
 
 /** Si lo que dijo la página ([jsCamara]) es que está pasando un aviso. */
 private fun esAviso(dice: String) = dice.substringBefore('|').let { it == "publicidad" || it == "anuncio" }
@@ -112,17 +109,14 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
     LaunchedEffect(aLaVista) {
         capas.clear()
         if (!aLaVista) return@LaunchedEffect
-        val ronda = RondaCamaras(elegidas, ultimaLineup = ultimaLineup) { Camaras.horaDeLineup() }
+        val ronda = RondaCamaras(elegidas)
         var n = 0
 
         // Carga cámaras debajo hasta que una dé imagen
         suspend fun traer(): Capa {
             while (true) {
                 val camara = ronda.siguiente(SystemClock.elapsedRealtime(), capas.lastOrNull()?.camara)
-                ultimaLineup = ronda.ultimaLineup
                 if (camara == null) {
-                    // Sin otra para poner en su lugar, igual no queda una de Lineup abierta toda la noche
-                    if (capas.lastOrNull()?.camara?.grupo == Grupo.LINEUP && !Camaras.horaDeLineup()) capas.clear()
                     hayAlguna = capas.isNotEmpty()
                     delay(5_000)
                     continue
