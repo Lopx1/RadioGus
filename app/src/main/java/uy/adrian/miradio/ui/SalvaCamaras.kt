@@ -63,6 +63,7 @@ import uy.adrian.miradio.EstadoApp
 import uy.adrian.miradio.data.Camara
 import uy.adrian.miradio.data.Camaras
 import uy.adrian.miradio.data.FuenteCamara
+import uy.adrian.miradio.data.Grupo
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.ResultadoCamara
 import uy.adrian.miradio.data.RondaCamaras
@@ -75,6 +76,11 @@ private const val ESPERA_MS = 25_000L
 private const val ESPERA_WEB_MS = 75_000L
 /** Sin avanzar este rato, la cámara que se está viendo se da por cortada. */
 private const val TRABADA_MS = 12_000L
+/** Cuándo se abrió la última de Lineup: vale aunque el salvapantallas se cierre y se vuelva a abrir. */
+private var ultimaLineup: Long? = null
+
+/** Si lo que dijo la página ([jsCamara]) es que está pasando un aviso. */
+private fun esAviso(dice: String) = dice.substringBefore('|').let { it == "publicidad" || it == "anuncio" }
 
 /** Una cámara en pantalla o cargándose abajo. [estado] null = todavía carga. */
 private class Capa(val n: Int, val camara: Camara) {
@@ -106,14 +112,17 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
     LaunchedEffect(aLaVista) {
         capas.clear()
         if (!aLaVista) return@LaunchedEffect
-        val ronda = RondaCamaras(elegidas)
+        val ronda = RondaCamaras(elegidas, ultimaLineup = ultimaLineup) { Camaras.horaDeLineup() }
         var n = 0
 
         // Carga cámaras debajo hasta que una dé imagen
         suspend fun traer(): Capa {
             while (true) {
                 val camara = ronda.siguiente(SystemClock.elapsedRealtime(), capas.lastOrNull()?.camara)
+                ultimaLineup = ronda.ultimaLineup
                 if (camara == null) {
+                    // Sin otra para poner en su lugar, igual no queda una de Lineup abierta toda la noche
+                    if (capas.lastOrNull()?.camara?.grupo == Grupo.LINEUP && !Camaras.horaDeLineup()) capas.clear()
                     hayAlguna = capas.isNotEmpty()
                     delay(5_000)
                     continue
@@ -121,7 +130,8 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
                 hayAlguna = true
                 val capa = Capa(n++, camara)
                 capas.add(0, capa)
-                val r = withTimeoutOrNull(if (camara.fuente == FuenteCamara.WEB) ESPERA_WEB_MS else ESPERA_MS) { snapshotFlow { capa.estado }.first { it != null } } ?: ResultadoCamara.FALLO
+                val r = withTimeoutOrNull(if (camara.fuente == FuenteCamara.WEB) ESPERA_WEB_MS else ESPERA_MS) { snapshotFlow { capa.estado }.first { it != null } }
+                    ?: if (esAviso(capa.detalle)) ResultadoCamara.PUBLICIDAD else ResultadoCamara.FALLO
                 Log.i("Camaras", "${camara.id}: $r ${capa.detalle}")
                 ronda.anotar(camara, r, SystemClock.elapsedRealtime())
                 if (r == ResultadoCamara.LISTA) {
@@ -303,12 +313,22 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Uni
         var ultimoBien = 0L
         var seguidas = 0
         var pideSesion = 0
+        var avisoDesde = 0L
+        var ultimoAviso = ""
         while (true) {
             delay(1_000)
             web.evaluateJavascript(js) { r ->
                 val ahora = SystemClock.elapsedRealtime()
                 val dice = r?.trim('"').orEmpty()
                 alDecir(dice)
+                // Para el registro: cuánto duró cada aviso y si se llegó a tocar el botón de saltear
+                if (esAviso(dice)) {
+                    if (avisoDesde == 0L) avisoDesde = ahora
+                    ultimoAviso = dice
+                } else if (avisoDesde > 0L) {
+                    Log.i("Camaras", "${camara.id}: pasó un aviso de ${(ahora - avisoDesde) / 1000} s, $ultimoAviso")
+                    avisoDesde = 0L
+                }
                 when (dice.substringBefore('|')) {
                     "bien" -> {
                         seguidas++
@@ -318,6 +338,7 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Uni
                     }
                     // Antes de mostrarla se espera escondida a que termine (el botón de saltear se toca solo); si ya se veía, se pasa a otra
                     "publicidad", "anuncio" -> if (seguidas >= 2) alCambiar(ResultadoCamara.PUBLICIDAD) else seguidas = 0
+                    "sinsenal" -> alCambiar(ResultadoCamara.SIN_SENAL)
                     "sesion" -> if (++pideSesion >= 6) alCambiar(ResultadoCamara.SIN_SESION)
                     else -> {
                         pideSesion = 0

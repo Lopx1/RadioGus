@@ -18,10 +18,10 @@ class CamarasTest {
     private fun cam(id: String, g: Grupo = Grupo.ANTEL) = Camara(id, id, FuenteCamara.WEB, "https://x/$id", g)
 
     @Test
-    fun laListaNoRepiteYTieneLosDosGrupos() {
+    fun laListaNoRepiteYTieneLosTresGrupos() {
         assertEquals(Camaras.TODAS.size, Camaras.TODAS.map { it.id }.toSet().size)
         assertEquals(Camaras.TODAS.size, Camaras.TODAS.map { it.url }.toSet().size)
-        assertEquals(mapOf(Grupo.LIBRES to 7, Grupo.ANTEL to 27), Camaras.TODAS.groupingBy { it.grupo }.eachCount())
+        assertEquals(mapOf(Grupo.LIBRES to 7, Grupo.ANTEL to 27, Grupo.LINEUP to 14), Camaras.TODAS.groupingBy { it.grupo }.eachCount())
     }
 
     @Test
@@ -71,6 +71,67 @@ class CamarasTest {
         assertEquals(Grupo.ANTEL, RondaCamaras(antel).siguiente(0, antel[0])!!.grupo)
         val libres = (1..3).map { cam("l$it", Grupo.LIBRES) }
         assertEquals(Grupo.LIBRES, RondaCamaras(libres).siguiente(0)!!.grupo)
+    }
+
+    /** Una noche y un día de cambios cada 90 s: devuelve cada cámara con el momento en que tocó. */
+    private fun rotar(r: RondaCamaras, vueltas: Int): List<Pair<Long, Camara>> {
+        var actual: Camara? = null
+        return (0 until vueltas).map { i -> i * 90_000L to r.siguiente(i * 90_000L, actual)!!.also { actual = it } }
+    }
+
+    @Test
+    fun lineupVaUnaCadaTantoYNuncaDosSeguidas() {
+        repeat(10) { semilla ->
+            val vistas = rotar(RondaCamaras(Camaras.TODAS, Random(semilla)), 400)
+            assertTrue(vistas.zipWithNext().none { (a, b) -> a.second.grupo == Grupo.LINEUP && b.second.grupo == Grupo.LINEUP })
+            val lineup = vistas.filter { it.second.grupo == Grupo.LINEUP }
+            assertTrue(lineup.zipWithNext().all { (a, b) -> b.first - a.first >= RondaCamaras.CADA_LINEUP_MS })
+            assertEquals(14, lineup.take(14).map { it.second.id }.toSet().size) // pasan todas, con Malvín, antes de repetir
+        }
+    }
+
+    @Test
+    fun deLineupSeEligenHastaTres() {
+        val todas = Camaras.TODAS.filter { it.grupo == Grupo.LINEUP }.map { it.id }.toSet()
+        assertEquals(Camaras.LINEUP_DE_ENTRADA, Camaras.soloLineup(null))
+        assertTrue("lineup_53" in Camaras.soloLineup(null))
+        assertEquals(emptySet<String>(), Camaras.soloLineup(emptySet()))
+        assertEquals(3, Camaras.soloLineup(todas).size)
+        assertEquals(setOf("lineup_70"), Camaras.soloLineup(setOf("lineup_70", "antel_2strc")))
+    }
+
+    @Test
+    fun laQueNoTieneSenalDescansaSinCastigarAlSitio() {
+        val antel = (1..4).map { cam("a$it") }
+        val r = RondaCamaras(antel)
+        antel.take(3).forEach { r.anotar(it, ResultadoCamara.SIN_SENAL, 0) }
+        repeat(2) { assertEquals("a4", r.siguiente(1)!!.id) }
+        assertNull(r.siguiente(RondaCamaras.DESCANSO_SIN_SENAL_MS - 1, antel[3]))
+    }
+
+    @Test
+    fun lineupDescansaDeMadrugada() {
+        assertEquals((1..7).toList(), (0..23).filterNot { Camaras.horaDeLineup(it) })
+        assertTrue(rotar(RondaCamaras(Camaras.TODAS, Random(3)) { false }, 200).none { it.second.grupo == Grupo.LINEUP })
+        assertNull(RondaCamaras(listOf(cam("u", Grupo.LINEUP))) { false }.siguiente(0))
+    }
+
+    @Test
+    fun lineupNoSeApuraSiLaRondaEmpiezaDeNuevoNiSiEsLaUnica() {
+        val lista = listOf(cam("u1", Grupo.LINEUP), cam("u2", Grupo.LINEUP), cam("a1"), cam("a2"))
+        val r = RondaCamaras(lista, ultimaLineup = 0)
+        assertEquals(Grupo.ANTEL, r.siguiente(RondaCamaras.CADA_LINEUP_MS - 1, cam("a1"))!!.grupo)
+        assertEquals(Grupo.LINEUP, r.siguiente(RondaCamaras.CADA_LINEUP_MS, cam("a1"))!!.grupo)
+        assertNull(RondaCamaras(lista.take(2)).siguiente(RondaCamaras.CADA_LINEUP_MS * 2, lista[0])) // se queda la que está
+    }
+
+    @Test
+    fun siLineupNoDaVideoNoSeInsiste() {
+        val u = (1..3).map { cam("u$it", Grupo.LINEUP) }
+        val r = RondaCamaras(u + cam("a1") + cam("a2"))
+        u.take(2).forEach { r.anotar(it, ResultadoCamara.FALLO, 0) }
+        assertEquals(Grupo.ANTEL, r.siguiente(RondaCamaras.DESCANSO_LINEUP_MS - 1, cam("a1"))!!.grupo)
+        assertEquals(Grupo.LINEUP, r.siguiente(RondaCamaras.DESCANSO_LINEUP_MS, cam("a1"))!!.grupo)
     }
 
     @Test

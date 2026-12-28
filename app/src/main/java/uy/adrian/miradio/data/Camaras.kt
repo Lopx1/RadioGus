@@ -3,6 +3,7 @@ package uy.adrian.miradio.data
 import android.content.SharedPreferences
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Calendar
 import kotlin.random.Random
 
 /** De dónde sale el video de una cámara. */
@@ -21,6 +22,7 @@ enum class FuenteCamara {
 enum class Grupo(val titulo: String, val entrada: String?) {
     LIBRES("Sin cuenta", null),
     ANTEL("Antel", "https://anteltv.com.uy/camaras"),
+    LINEUP("Lineup", "https://lineup.surf/es"),
 }
 
 /** [filtro]: corrección de color (filtro de CSS) para las que se ven lavadas; solo en las [FuenteCamara.WEB]. */
@@ -76,6 +78,21 @@ object Camaras {
         web("antel_2sth5", "Parque de Minas", "https://anteltv.com.uy/play/2sth5", Grupo.ANTEL),
         web("antel_2st0n", "Casapueblo, Punta Ballena", "https://anteltv.com.uy/play/2st0n", Grupo.ANTEL),
         web("antel_2sppf", "Playa del Rivero, Punta del Diablo", "https://anteltv.com.uy/play/2sppf", Grupo.ANTEL),
+
+        web("lineup_53", "Malvín", "https://lineup.surf/es/spots/uruguay/montevideo/montevideo/malvin-nuevo/playa-malvin-53", Grupo.LINEUP),
+        web("lineup_70", "El Pinar", "https://lineup.surf/es/spots/uruguay/canelones/el-pinar/el-pinar-70", Grupo.LINEUP),
+        web("lineup_67", "Neptunia, arroyo Pando", "https://lineup.surf/es/spots/uruguay/canelones/neptunia/arroyo-pando-67", Grupo.LINEUP),
+        web("lineup_1", "Atlántida, playa Brava", "https://lineup.surf/es/spots/uruguay/canelones/atlantida/playa-brava-1", Grupo.LINEUP),
+        web("lineup_6", "Cuchilla Alta", "https://lineup.surf/es/spots/uruguay/canelones/cuchilla-alta/cuchilla-alta-6", Grupo.LINEUP),
+        web("lineup_17", "Punta Colorada", "https://lineup.surf/es/spots/uruguay/maldonado/punta-colorada/punta-colorada-17", Grupo.LINEUP),
+        web("lineup_20", "Punta Ballena, Punta del Chileno", "https://lineup.surf/es/spots/uruguay/maldonado/punta-ballena/punta-del-chileno-20", Grupo.LINEUP),
+        web("lineup_23", "Punta del Este, El Emir", "https://lineup.surf/es/spots/uruguay/maldonado/punta-del-este/el-emir-23", Grupo.LINEUP),
+        web("lineup_25", "Punta del Este, Los Dedos", "https://lineup.surf/es/spots/uruguay/maldonado/punta-del-este/los-dedos-25", Grupo.LINEUP),
+        web("lineup_73", "Punta del Este, skatepark", "https://lineup.surf/es/spots/uruguay/maldonado/punta-del-este/los-dedos/skatepark-73", Grupo.LINEUP),
+        web("lineup_76", "Punta del Este, La Olla", "https://lineup.surf/es/spots/uruguay/maldonado/punta-del-este/la-olla-76", Grupo.LINEUP),
+        web("lineup_47", "La Paloma, La Aguada", "https://lineup.surf/es/spots/uruguay/rocha/la-paloma/la-aguada-47", Grupo.LINEUP),
+        web("lineup_37", "Punta del Diablo, La Viuda", "https://lineup.surf/es/spots/uruguay/rocha/punta-del-diablo/la-viuda-37", Grupo.LINEUP),
+        web("lineup_51", "Punta del Diablo, Los Pescadores", "https://lineup.surf/es/spots/uruguay/rocha/punta-del-diablo/los-pescadores-51", Grupo.LINEUP),
     )
 
     /** Cada cuánto cambia. Más seguido, abrir páginas sin que nadie toque nada parece un robot y el sitio puede cerrar la cuenta. */
@@ -85,10 +102,23 @@ object Camaras {
     /** Lo elegido en Ajustes; lo que quedó guardado de cuando se podía cambiar cada 15 o 30 segundos pasa a [SEGUNDOS]. */
     fun segundos(p: SharedPreferences): Int = p.getInt(Prefs.CAMARAS_SEG, SEGUNDOS).takeIf { it >= MINIMO } ?: SEGUNDOS
 
+    /** De 1 a 8 de la mañana Lineup no se usa: nadie mira, y abrir páginas toda la noche es lo que hace un robot. */
+    fun horaDeLineup(hora: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): Boolean = hora !in 1..7
+
     fun elegidas(p: SharedPreferences): List<Camara> {
         val no = p.getStringSet(Prefs.CAMARAS_APAGADAS, emptySet()).orEmpty()
-        return TODAS.filter { it.id !in no }
+        val lineup = lineupElegidas(p)
+        return TODAS.filter { if (it.grupo == Grupo.LINEUP) it.id in lineup else it.id !in no }
     }
+
+    /** De Lineup se ven pocas, para no cargarle el sitio: hasta [MAX_LINEUP], a elección. */
+    const val MAX_LINEUP = 3
+    internal val LINEUP_DE_ENTRADA = setOf("lineup_53", "lineup_23", "lineup_76")
+
+    fun lineupElegidas(p: SharedPreferences): Set<String> = p.getStringSet(Prefs.CAMARAS_LINEUP, null).let(::soloLineup)
+
+    internal fun soloLineup(guardadas: Set<String>?): Set<String> =
+        TODAS.filter { it.grupo == Grupo.LINEUP && it.id in (guardadas ?: LINEUP_DE_ENTRADA) }.take(MAX_LINEUP).map { it.id }.toSet()
 
     /**
      * Bloqueante: la dirección del video para el reproductor. null si ahora no hay. Tira excepción sin red.
@@ -122,14 +152,26 @@ object Camaras {
 }
 
 /** Cómo terminó el intento de mostrar una cámara. */
-enum class ResultadoCamara { LISTA, FALLO, PUBLICIDAD, SIN_SESION }
+enum class ResultadoCamara {
+    LISTA, FALLO, PUBLICIDAD, SIN_SESION,
+    /** El sitio anda, pero en lugar de la cámara pasa el cartel de "señal no disponible". */
+    SIN_SENAL,
+}
 
 /**
  * El orden de las cámaras: al azar, sin repetir hasta haberlas pasado todas. La que falla o muestra
  * publicidad descansa un rato, y un sitio entero descansa si pide sesión o si falla varias veces seguidas.
  * Los tiempos llegan de afuera (en ms) para poder probarlo.
+ *
+ * Lineup va aparte, para no cargarle el sitio: una sola cada [CADA_LINEUP_MS], nunca dos seguidas y solo si
+ * [horaDeLineup]. [ultimaLineup]: cuándo se abrió la última, para que valga aunque la ronda empiece de nuevo.
  */
-class RondaCamaras(private val camaras: List<Camara>, private val azar: Random = Random.Default) {
+class RondaCamaras(
+    private val camaras: List<Camara>,
+    private val azar: Random = Random.Default,
+    var ultimaLineup: Long? = null,
+    private val horaDeLineup: () -> Boolean = { true },
+) {
     private val colas = HashMap<Grupo, ArrayDeque<Camara>>()
     private val descansaCamara = HashMap<String, Long>()
     private val descansaGrupo = HashMap<Grupo, Long>()
@@ -142,12 +184,21 @@ class RondaCamaras(private val camaras: List<Camara>, private val azar: Random =
      * La cámara siguiente, distinta de [actual], o null si ahora no hay ninguna otra disponible. Se alternan los
      * grupos: después de una de Antel va una sin cuenta, y al revés. Con la pantalla vacía va primero una que carga
      * enseguida, y después Antel. Si el que toca no tiene ninguna, sigue el otro. Dentro de cada grupo pasan todas antes de repetir.
+     * Cuando ya pasó su tiempo, en el lugar que sigue va una de Lineup; con la pantalla vacía, solo si no hay otra.
      */
     fun siguiente(ahora: Long, actual: Camara? = null): Camara? {
         if (actual == null) delGrupo(Grupo.LIBRES, ahora, null) { it.fuente != FuenteCamara.WEB }?.let { return it }
-        val orden = if (actual?.grupo == Grupo.ANTEL) listOf(Grupo.LIBRES, Grupo.ANTEL) else listOf(Grupo.ANTEL, Grupo.LIBRES)
-        return orden.firstNotNullOfOrNull { delGrupo(it, ahora, actual) }
+        val otras = if (actual?.grupo == Grupo.ANTEL) listOf(Grupo.LIBRES, Grupo.ANTEL) else listOf(Grupo.ANTEL, Grupo.LIBRES)
+        val orden = when {
+            !tocaLineup(ahora, actual) -> otras
+            actual == null -> otras + Grupo.LINEUP
+            else -> listOf(Grupo.LINEUP) + otras
+        }
+        return orden.firstNotNullOfOrNull { delGrupo(it, ahora, actual) }?.also { if (it.grupo == Grupo.LINEUP) ultimaLineup = ahora }
     }
+
+    private fun tocaLineup(ahora: Long, actual: Camara?) =
+        actual?.grupo != Grupo.LINEUP && horaDeLineup() && (ultimaLineup?.let { ahora - it >= CADA_LINEUP_MS } ?: true)
 
     private fun delGrupo(g: Grupo, ahora: Long, actual: Camara?, sirve: (Camara) -> Boolean = { true }): Camara? {
         val cola = colas.getOrPut(g) { ArrayDeque() }
@@ -162,22 +213,29 @@ class RondaCamaras(private val camaras: List<Camara>, private val azar: Random =
         when (r) {
             ResultadoCamara.LISTA -> fallosSeguidos[c.grupo] = 0
             ResultadoCamara.PUBLICIDAD -> descansaCamara[c.id] = ahora + DESCANSO_PUBLICIDAD_MS
-            ResultadoCamara.SIN_SESION -> descansaGrupo[c.grupo] = ahora + DESCANSO_MS
+            ResultadoCamara.SIN_SENAL -> descansaCamara[c.id] = ahora + DESCANSO_SIN_SENAL_MS
+            ResultadoCamara.SIN_SESION -> descansaGrupo[c.grupo] = ahora + descansoDelSitio(c.grupo)
             ResultadoCamara.FALLO -> {
                 descansaCamara[c.id] = ahora + DESCANSO_MS
                 val n = (fallosSeguidos[c.grupo] ?: 0) + 1
                 fallosSeguidos[c.grupo] = n
                 // Las libres son de sitios distintos: que falle una no dice nada de las otras
-                if (n >= 3 && c.grupo != Grupo.LIBRES) {
-                    descansaGrupo[c.grupo] = ahora + DESCANSO_MS
+                if (n >= (if (c.grupo == Grupo.LINEUP) 2 else 3) && c.grupo != Grupo.LIBRES) {
+                    descansaGrupo[c.grupo] = ahora + descansoDelSitio(c.grupo)
                     fallosSeguidos[c.grupo] = 0
                 }
             }
         }
     }
 
+    // Lineup no avisa que falta la cuenta: si no da video, no se insiste
+    private fun descansoDelSitio(g: Grupo) = if (g == Grupo.LINEUP) DESCANSO_LINEUP_MS else DESCANSO_MS
+
     companion object {
         const val DESCANSO_MS = 10 * 60_000L
         const val DESCANSO_PUBLICIDAD_MS = 20 * 60_000L
+        const val DESCANSO_SIN_SENAL_MS = 60 * 60_000L
+        const val CADA_LINEUP_MS = 9 * 60_000L
+        const val DESCANSO_LINEUP_MS = 3 * 60 * 60_000L
     }
 }

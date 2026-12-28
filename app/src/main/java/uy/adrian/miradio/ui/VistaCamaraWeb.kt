@@ -76,7 +76,7 @@ private const val JS_MUDA = """
 """
 
 /**
- * Agranda el video de la página a toda la pantalla y dice cómo va: "bien" (avanza), "carga", "anuncio"
+ * Agranda el video de la página a toda la pantalla y dice cómo va: "bien" (avanza), "carga", "sinsenal" (Antel pasa su cartel de cámara caída), "anuncio"
  * (el sitio pasa un aviso antes o en el medio), "publicidad" (de terceros) o "sesion" (Antel pide entrar); atrás
  * de un "|" puede venir el detalle. Se llama una vez por segundo. [recorta]: llena la pantalla cortando bordes.
  * [filtro]: corrección de color, en CSS.
@@ -87,6 +87,16 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
   if (/(^|\.)login\./.test(location.hostname)) return 'sesion';
   function area(e){ var r = e.getBoundingClientRect(); return r.width * r.height; }
   function seVe(e){ var s = getComputedStyle(e); return s.display !== 'none' && s.opacity !== '0' && area(e) > 0; }
+  // El cartel "La señal no está disponible" de Antel es un video: se reconoce por su fondo, azul casi negro y
+  // parejo en todo el costado izquierdo, que se aclara hacia la derecha
+  function sinSenal(v){
+    var c = W.__mrC || (W.__mrC = D.createElement('canvas')); c.width = 32; c.height = 18;
+    var g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(v, 0, 0, 32, 18);
+    var p = g.getImageData(0, 0, 32, 18).data;
+    function cerca(x, y, r, gr, b, m){ var i = (y * 32 + x) * 4; return Math.abs(p[i] - r) <= m && Math.abs(p[i + 1] - gr) <= m && Math.abs(p[i + 2] - b) <= m; }
+    for (var x = 0; x < 7; x++) for (var y = 2; y < 16; y++) if ((y < 7 || y > 11) && !cerca(x, y, 0, 0, 34, 14)) return false;
+    return cerca(28, 5, 20, 55, 107, 26) && cerca(20, 5, 15, 43, 95, 26) && cerca(12, 5, 4, 13, 63, 26);
+  }
   var v = null;
   D.querySelectorAll('video').forEach(function(x){
     if (!v || (x.readyState > v.readyState) || (x.readyState === v.readyState && area(x) > area(v))) v = x;
@@ -107,8 +117,8 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
   if (aviso) {
     // El botón de saltear del propio reproductor, apenas lo habilita
     var saltar = D.querySelector('.bmpui-ui-button-ad-skip:not(.bmpui-disabled),.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern');
-    if (saltar && !saltar.disabled) saltar.click();
-    return 'publicidad';
+    if (saltar && !saltar.disabled) { saltar.click(); W.__mrSaltos = (W.__mrSaltos || 0) + 1; }
+    return 'publicidad|toques en saltear: ' + (W.__mrSaltos || 0);
   }
   if (!v) {
     if (/anteltv/.test(location.hostname)) {
@@ -150,6 +160,7 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
   }
   var anuncio = isFinite(dura) && dura > 0 && dura < 180 && !W.__mrVivo;
   var avanza = v.videoWidth > 0 && antes !== undefined && v.currentTime > antes;
+  if (/anteltv/.test(location.hostname) && v.videoWidth > 0) { try { if (sinSenal(v)) return 'sinsenal'; } catch (e) {} }
   return (anuncio ? 'anuncio' : avanza ? 'bien' : 'carga') + '|video ' + v.readyState + ', ' + v.videoWidth + 'x' + v.videoHeight +
     ', dura ' + Math.round(dura) + ', va ' + Math.round(v.currentTime) + ', ' + src.split(':')[0] +
     ', error ' + (v.error ? v.error.code : 0) + ', pausa ' + v.paused;
