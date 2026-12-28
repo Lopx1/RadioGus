@@ -151,11 +151,13 @@ fun EfectosDeAuto(quiereSonar: Boolean, pantallaGrandeALaVista: Boolean = false)
     val modoNoche by prefBooleana(prefs, Prefs.MODO_NOCHE, false)
     val hora by horaActual()
 
-    // En la tele siempre: si no, el protector de pantalla del televisor tapa la radio (y la pantalla grande)
+    // En la tele, mientras suena o con la pantalla grande a la vista (las cámaras se miran también sin radio): si no,
+    // el protector del televisor las tapa. Con la radio callada y sin pantalla grande, que salga el del televisor
     val esTele = remember(context) { ControlRemoto.sinTactil(context) }
     // En el teléfono, con la pantalla grande a la vista y enchufado (el auto), la pantalla no se apaga
     val cargandoAhora by cargando(pantallaGrandeALaVista && !esTele)
-    val mantener = ((pantallaPrendida || esTele) && quiereSonar) || (pantallaGrandeALaVista && !esTele && cargandoAhora)
+    val mantener = if (esTele) quiereSonar || pantallaGrandeALaVista
+    else (pantallaPrendida && quiereSonar) || (pantallaGrandeALaVista && cargandoAhora)
     DisposableEffect(window, mantener) {
         if (mantener) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }

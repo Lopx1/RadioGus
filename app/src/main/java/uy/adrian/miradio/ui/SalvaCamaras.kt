@@ -68,6 +68,7 @@ import uy.adrian.miradio.data.Aclarado
 import uy.adrian.miradio.data.Camara
 import uy.adrian.miradio.data.Camaras
 import uy.adrian.miradio.data.FuenteCamara
+import uy.adrian.miradio.data.Grupo
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.ResultadoCamara
 import uy.adrian.miradio.data.RondaCamaras
@@ -96,6 +97,8 @@ private class Capa(val n: Int, val camara: Camara) {
     var yaSeVio by mutableStateOf(false)
     /** Lo último que dijo la página, para el registro. */
     var detalle = ""
+    /** El sitio pide entrar y en este aparato ya se había entrado. */
+    var vencida = false
 }
 
 /**
@@ -116,12 +119,21 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
     val capas = remember { mutableStateListOf<Capa>() }
     var vuelta by remember { mutableIntStateOf(0) }
     var hayAlguna by remember { mutableStateOf(true) }
+    var antelVencida by remember { mutableStateOf(false) }
 
     LaunchedEffect(aLaVista, sola) {
         capas.clear()
         if (!aLaVista) return@LaunchedEffect
         val ronda = RondaCamaras(elegidas)
         var n = 0
+
+        fun anotar(capa: Capa, r: ResultadoCamara) {
+            ronda.anotar(capa.camara, r, SystemClock.elapsedRealtime())
+            if (capa.camara.grupo == Grupo.ANTEL) {
+                if (r == ResultadoCamara.LISTA) antelVencida = false
+                else if (r == ResultadoCamara.SIN_SESION) antelVencida = capa.vencida
+            }
+        }
 
         // Carga cámaras debajo hasta que una dé imagen
         suspend fun traer(): Capa {
@@ -138,7 +150,7 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
                 val r = withTimeoutOrNull(if (camara.fuente == FuenteCamara.WEB) ESPERA_WEB_MS else ESPERA_MS) { snapshotFlow { capa.estado }.first { it != null } }
                     ?: if (esAviso(capa.detalle)) ResultadoCamara.PUBLICIDAD else ResultadoCamara.FALLO
                 Log.i("Camaras", "${camara.id}: $r ${capa.detalle}")
-                ronda.anotar(camara, r, SystemClock.elapsedRealtime())
+                anotar(capa, r)
                 if (r == ResultadoCamara.LISTA) {
                     capa.yaSeVio = true
                     return capa
@@ -157,7 +169,7 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
             if (falta > 0) withTimeoutOrNull(falta) { snapshotFlow { actual.estado }.first { it != ResultadoCamara.LISTA } }
             actual.estado?.takeIf { it != ResultadoCamara.LISTA }?.let {
                 Log.i("Camaras", "${actual.camara.id} se cortó: $it ${actual.detalle}")
-                ronda.anotar(actual.camara, it, SystemClock.elapsedRealtime())
+                anotar(actual, it)
             }
             vuelta++
             actual.opacidad.animateTo(0f, tween(900))
@@ -174,7 +186,13 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
         capas.forEach { capa ->
             key(capa.n) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = capa.opacidad.value }.background(Color.Black)) {
-                    if (capa.camara.fuente == FuenteCamara.WEB) CamaraWeb(capa.camara, recorta, alDecir = { capa.detalle = it }) { capa.estado = it }
+                    if (capa.camara.fuente == FuenteCamara.WEB) CamaraWeb(
+                        capa.camara, recorta,
+                        alDecir = {
+                            capa.detalle = it
+                            if (it == "sesion|vencida") capa.vencida = true
+                        },
+                    ) { capa.estado = it }
                     else CamaraDirecta(capa.camara, recorta, esTele) { capa.estado = it }
                 }
             }
@@ -195,13 +213,13 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
         // El cartel cambia de esquina con cada cámara: nada queda fijo en la pantalla
         val esquina = listOf(Alignment.BottomStart, Alignment.BottomEnd, Alignment.TopEnd, Alignment.TopStart)[vuelta % 4]
         val nombre = (if ((arriba?.opacidad?.targetValue ?: 1f) < 1f) capas.getOrNull(capas.size - 2) ?: arriba else arriba)?.camara?.nombre
-        CartelCamara(c, nombre.takeIf { seVe }, Modifier.align(esquina).safeDrawingPadding().padding(16.dp))
+        CartelCamara(c, nombre.takeIf { seVe }, antelVencida, Modifier.align(esquina).safeDrawingPadding().padding(16.dp))
     }
 }
 
 /** Hora, clima, velocidad, qué radio suena y qué cámara es, sobre una placa oscura para que se lea siempre. */
 @Composable
-private fun CartelCamara(c: Contenido, camara: String?, modifier: Modifier) {
+private fun CartelCamara(c: Contenido, camara: String?, antelVencida: Boolean, modifier: Modifier) {
     Column(
         modifier.widthIn(max = 420.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -217,6 +235,9 @@ private fun CartelCamara(c: Contenido, camara: String?, modifier: Modifier) {
         }
         c.emisora?.let {
             Text(it.nombre, color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (antelVencida) {
+            Text("Sesión de Antel vencida. Se inicia otra vez en Ajustes, Diseño.", color = Color(0xFFFFC857), fontSize = 16.sp)
         }
     }
 }
@@ -344,6 +365,7 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Uni
         var ultimoBien = 0L
         var seguidas = 0
         var pideSesion = 0
+        var probeEntrar = false
         var avisoDesde = 0L
         var ultimoAviso = ""
         while (true) {
@@ -370,7 +392,14 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Uni
                     // Antes de mostrarla se espera escondida a que termine (el botón de saltear se toca solo); si ya se veía, se pasa a otra
                     "publicidad", "anuncio" -> if (seguidas >= 2) alCambiar(ResultadoCamara.PUBLICIDAD) else seguidas = 0
                     "sinsenal" -> alCambiar(ResultadoCamara.SIN_SENAL)
-                    "sesion" -> if (++pideSesion >= 6) alCambiar(ResultadoCamara.SIN_SESION)
+                    "sesion" -> if (++pideSesion >= 6) {
+                        // Una sola vez por cámara: si el sitio todavía lo recuerda, entra sin pedir la clave
+                        if (!probeEntrar && dice == "sesion|vencida") {
+                            probeEntrar = true
+                            pideSesion = -6
+                            web.evaluateJavascript(JS_VOLVER_A_ENTRAR) { Log.i("Camaras", "${camara.id}: vuelve a entrar, $it") }
+                        } else alCambiar(ResultadoCamara.SIN_SESION)
+                    }
                     else -> {
                         pideSesion = 0
                         if (ultimoBien > 0 && ahora - ultimoBien > TRABADA_MS) alCambiar(ResultadoCamara.FALLO)

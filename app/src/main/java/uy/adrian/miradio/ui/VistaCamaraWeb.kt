@@ -121,8 +121,23 @@ private const val JS_MUDA = """
 """
 
 /**
+ * Toca el botón de iniciar sesión de la página de Antel. Si el sitio de las cuentas todavía recuerda a este
+ * aparato, vuelve solo a la cámara sin pedir nada; si pide la clave, ahí no se toca nada. Devuelve qué tocó.
+ */
+internal const val JS_VOLVER_A_ENTRAR = """
+(function(){
+  if (!/(^|\.)anteltv\.com\.uy$/.test(location.hostname)) return 'fuera de Antel';
+  var botones = Array.prototype.filter.call(document.querySelectorAll('button,a,[role=button]'), function(e){ return e.offsetWidth > 0; });
+  var b = botones.find(function(e){ return /^(inici(ar|á|a)|ingres(ar|á|a))( sesi[oó]n)?$/i.test(e.innerText.trim()); });
+  if (b) { b.click(); return 'tocó ' + b.innerText.trim(); }
+  return 'sin botón: ' + botones.map(function(e){ return e.innerText.trim().slice(0, 20); }).filter(Boolean).slice(0, 12).join(', ');
+})()
+"""
+
+/**
  * Agranda el video de la página a toda la pantalla y dice cómo va: "bien" (avanza), "carga", "sinsenal" (Antel pasa su cartel de cámara caída), "anuncio"
- * (el sitio pasa un aviso antes o en el medio), "publicidad" (de terceros) o "sesion" (Antel pide entrar); atrás
+ * (el sitio pasa un aviso antes o en el medio), "publicidad" (de terceros) o "sesion" (Antel pide entrar; con
+ * "vencida" atrás si en este aparato ya se había entrado); atrás
  * de un "|" puede venir el detalle. Se llama una vez por segundo. [recorta]: llena la pantalla cortando bordes.
  * [filtro]: corrección de color, en CSS.
  */
@@ -167,9 +182,8 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
   }
   if (!v) {
     if (/anteltv/.test(location.hostname)) {
-      if (D.readyState === 'complete' && /Iniciá sesión o registrate/i.test(D.body.innerText)) return 'sesion';
       var hay = Object.keys(localStorage).some(function(k){ return k.indexOf('oidc.user:') === 0; });
-      if (!hay && D.readyState === 'complete') return 'sesion';
+      if (D.readyState === 'complete' && (!hay || /Iniciá sesión o registrate/i.test(D.body.innerText))) return 'sesion' + (hay ? '|vencida' : '');
     }
     var cartel = D.querySelector('[role=dialog],[class*=modal],[class*=Modal]');
     return 'carga|sin video, ' + D.readyState + ', marcos ' + D.querySelectorAll('iframe').length + (cartel ? ', cartel: ' + cartel.innerText.replace(/[\s"]+/g, ' ').slice(0, 80) : '');

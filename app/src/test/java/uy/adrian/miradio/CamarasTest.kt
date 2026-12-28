@@ -105,6 +105,8 @@ class CamarasTest {
         val r = RondaCamaras(listOf(cam("a"), cam("b"), libre))
         r.anotar(cam("a"), ResultadoCamara.SIN_SESION, 0)
         repeat(4) { assertEquals(libre, r.siguiente(1)) }
+        assertEquals(libre, r.siguiente(RondaCamaras.DESCANSO_SIN_SESION_MS - 1))
+        assertEquals(Grupo.ANTEL, r.siguiente(RondaCamaras.DESCANSO_SIN_SESION_MS, libre)!!.grupo)
     }
 
     @Test

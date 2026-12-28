@@ -187,7 +187,7 @@ class RondaCamaras(private val camaras: List<Camara>, private val azar: Random =
             ResultadoCamara.LISTA -> fallosSeguidos[c.grupo] = 0
             ResultadoCamara.PUBLICIDAD -> descansaCamara[c.id] = ahora + DESCANSO_PUBLICIDAD_MS
             ResultadoCamara.SIN_SENAL -> descansaCamara[c.id] = ahora + DESCANSO_SIN_SENAL_MS
-            ResultadoCamara.SIN_SESION -> descansaGrupo[c.grupo] = ahora + DESCANSO_MS
+            ResultadoCamara.SIN_SESION -> descansaGrupo[c.grupo] = ahora + DESCANSO_SIN_SESION_MS
             ResultadoCamara.FALLO -> {
                 descansaCamara[c.id] = ahora + DESCANSO_MS
                 val n = (fallosSeguidos[c.grupo] ?: 0) + 1
@@ -205,5 +205,7 @@ class RondaCamaras(private val camaras: List<Camara>, private val azar: Random =
         const val DESCANSO_MS = 10 * 60_000L
         const val DESCANSO_PUBLICIDAD_MS = 20 * 60_000L
         const val DESCANSO_SIN_SENAL_MS = 60 * 60_000L
+        /** Hasta que el usuario entre no cambia nada, y al volver de Ajustes la ronda empieza de cero. */
+        const val DESCANSO_SIN_SESION_MS = 60 * 60_000L
     }
 }

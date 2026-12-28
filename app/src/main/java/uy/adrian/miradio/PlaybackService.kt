@@ -77,6 +77,9 @@ class PlaybackService : MediaSessionService() {
         @Volatile var sonando = false
             private set
 
+        /** true desde que el apagado automático corta la radio hasta que vuelve a sonar. */
+        @Volatile var apagadaPorReloj = false
+
         /** Por qué se pide arrancar sola: el arranque solo (Bluetooth/cargador) o el asistente. */
         const val MOTIVO_ARRANQUE_SOLO = "arranque_solo"
         const val MOTIVO_ASISTENTE = "asistente"
@@ -140,6 +143,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val apagar = Runnable {
+        apagadaPorReloj = true
         player.pause()
         player.stop()
         prefs.edit().putLong(Prefs.APAGAR_EN, 0L).apply()

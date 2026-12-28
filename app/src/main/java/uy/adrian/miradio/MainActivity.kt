@@ -198,7 +198,15 @@ class MainActivity : ComponentActivity() {
                 val permitida = modoGrande != "no"
                 var grande by remember { mutableStateOf(false) }
                 val viendoVideo = ControlRemoto.viendoVideo
-                LaunchedEffect(permitida, segundosGrande, audio.quiereSonar, pantalla, ultimaActividad, viendoVideo, editando, hayCartel) {
+                val loDemas = listOf(permitida, segundosGrande, pantalla, ultimaActividad, viendoVideo, editando, hayCartel)
+                val loDemasAntes = remember { arrayOf<Any?>(null) }
+                LaunchedEffect(loDemas, audio.quiereSonar) {
+                    val soloCambioElSonido = loDemasAntes[0] == loDemas
+                    loDemasAntes[0] = loDemas
+                    if (audio.quiereSonar) PlaybackService.apagadaPorReloj = false
+                    // En la tele, si la radio se calla o vuelve, la pantalla grande (las cámaras) sigue a la vista;
+                    // con el apagado automático no, así después el televisor pone su protector
+                    if (esTele && grande && soloCambioElSonido && !PlaybackService.apagadaPorReloj) return@LaunchedEffect
                     grande = false
                     // Mirando el video de YouTube o editando el diseño no se tapa con la pantalla grande
                     if (permitida && audio.quiereSonar && pantalla == "radio" && !viendoVideo && !editando && !hayCartel) {
