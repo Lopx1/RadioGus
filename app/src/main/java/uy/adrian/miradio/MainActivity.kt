@@ -191,7 +191,7 @@ class MainActivity : ComponentActivity() {
                 val editando by DisenoStore.editando
                 val compartido by Agregar.compartido.collectAsState()
                 // Lo nuevo de la versión, una sola vez al abrirla después de instalarla
-                var novedades by remember { mutableStateOf(Novedades.faltaVer(prefs)) }
+                var novedades by remember { mutableStateOf(Novedades.mostrar(prefs)) }
                 // Un cartel abierto (usar archivo, canal compartido, novedades) no se tapa con la pantalla grande
                 val hayCartel = Compartir.pendiente.value != null || compartido != null || novedades
                 val permitida = modoGrande != "no"
@@ -234,7 +234,7 @@ class MainActivity : ComponentActivity() {
                 if (!esTele && !novedades) DialogoRadioFlotante(sonando = audio.quiereSonar)
                 if (novedades) {
                     DialogoNovedades {
-                        Novedades.yaVistas(prefs)
+                        Novedades.cerrar()
                         novedades = false
                     }
                 }

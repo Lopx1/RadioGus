@@ -40,9 +40,24 @@ object Novedades {
         "Gastan datos mientras se ven.",
     )
 
-    fun faltaVer(p: SharedPreferences): Boolean = p.getString(Prefs.NOVEDADES_VISTAS, null) != ID
+    /** Está en pantalla: al girar el teléfono se vuelve a crear todo, y tiene que seguir ahí hasta que la cierren. */
+    private var abiertas = false
 
-    fun yaVistas(p: SharedPreferences) = p.edit().putString(Prefs.NOVEDADES_VISTAS, ID).apply()
+    /**
+     * Si hay que mostrarlas. Quedan como vistas acá mismo, no al tocar "Entendido": si se sale de la app con el
+     * cartel abierto, no vuelve a salir.
+     */
+    fun mostrar(p: SharedPreferences): Boolean {
+        if (p.getString(Prefs.NOVEDADES_VISTAS, null) != ID) {
+            p.edit().putString(Prefs.NOVEDADES_VISTAS, ID).apply()
+            abiertas = true
+        }
+        return abiertas
+    }
+
+    fun cerrar() {
+        abiertas = false
+    }
 }
 
 @Composable

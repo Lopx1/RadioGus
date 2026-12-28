@@ -12,6 +12,7 @@ import uy.adrian.miradio.data.FuenteCamara
 import uy.adrian.miradio.data.Grupo
 import uy.adrian.miradio.data.ResultadoCamara
 import uy.adrian.miradio.data.RondaCamaras
+import uy.adrian.miradio.data.esDeNocheEnMontevideo
 import kotlin.random.Random
 
 class CamarasTest {
@@ -128,6 +129,14 @@ class CamarasTest {
         r.anotar(antel[2], ResultadoCamara.LISTA, 0)
         r.anotar(antel[3], ResultadoCamara.FALLO, 0)
         assertTrue(r.siguiente(1)!!.id in setOf("a3", "a5"))
+    }
+
+    @Test
+    fun sabeCuandoEsDeNocheEnMontevideo() {
+        fun noche(cuando: String) = esDeNocheEnMontevideo(java.time.Instant.parse("$cuando:00-03:00".let { java.time.OffsetDateTime.parse(it).toInstant().toString() }).toEpochMilli())
+        // Verano: el sol sale 5:30 y se pone 20:05. Invierno: 7:50 y 17:40
+        assertEquals(listOf(true, false, false, false, true), listOf("04:45", "05:45", "13:00", "19:55", "20:45").map { noche("2026-12-27T$it") })
+        assertEquals(listOf(true, false, false, false, true), listOf("07:10", "08:05", "13:00", "17:30", "18:20").map { noche("2026-06-21T$it") })
     }
 
     @Test

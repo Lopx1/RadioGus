@@ -2,7 +2,11 @@ package uy.adrian.miradio.ui
 
 import android.os.SystemClock
 import android.util.Log
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.view.TextureView
+import android.view.View
 import android.webkit.WebView
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.Animatable
@@ -60,12 +64,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import uy.adrian.miradio.EstadoApp
+import uy.adrian.miradio.data.Aclarado
 import uy.adrian.miradio.data.Camara
 import uy.adrian.miradio.data.Camaras
 import uy.adrian.miradio.data.FuenteCamara
 import uy.adrian.miradio.data.Prefs
 import uy.adrian.miradio.data.ResultadoCamara
 import uy.adrian.miradio.data.RondaCamaras
+import uy.adrian.miradio.data.esDeNocheEnMontevideo
 
 /** Cuánto antes del cambio se empieza a cargar la que sigue. */
 private const val ANTICIPO_MS = 12_000L
@@ -210,6 +216,15 @@ private fun CartelCamara(c: Contenido, camara: String?, modifier: Modifier) {
     }
 }
 
+private fun pincel(a: Aclarado) = Paint().apply {
+    colorFilter = ColorMatrixColorFilter(
+        ColorMatrix().apply {
+            setSaturation(a.saturacion)
+            postConcat(ColorMatrix().apply { setScale(a.rojo, a.verde, a.azul, 1f) })
+        },
+    )
+}
+
 /** Una cámara con dirección de video propia, en un reproductor aparte del de la radio y sin pista de audio. */
 @OptIn(UnstableApi::class)
 @Composable
@@ -263,7 +278,12 @@ private fun CamaraDirecta(camara: Camara, recorta: Boolean, esTele: Boolean, alC
         // Quedó cargando para siempre: se da por cortada
         var ultima = -1L
         var quieta = 0L
+        var aclarada = false
         while (true) {
+            if (camara.noche != null && esDeNocheEnMontevideo(System.currentTimeMillis()) != aclarada) {
+                aclarada = !aclarada
+                vista.setLayerType(View.LAYER_TYPE_HARDWARE, if (aclarada) pincel(camara.noche) else null)
+            }
             delay(1_000)
             val p = reproductor.currentPosition
             quieta = if (p != ultima) 0L else quieta + 1_000

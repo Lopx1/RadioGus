@@ -23,8 +23,14 @@ enum class Grupo(val titulo: String, val entrada: String?) {
     ANTEL("Antel", "https://anteltv.com.uy/camaras"),
 }
 
-/** [filtro]: corrección de color (filtro de CSS) para las que se ven lavadas; solo en las [FuenteCamara.WEB]. */
-data class Camara(val id: String, val nombre: String, val fuente: FuenteCamara, val url: String, val grupo: Grupo, val filtro: String? = null)
+/** Corrección solo de noche: cuánto se multiplica cada color, y la saturación (1 = igual). */
+data class Aclarado(val rojo: Float, val verde: Float, val azul: Float, val saturacion: Float)
+
+/**
+ * [filtro]: corrección de color (filtro de CSS) para las que se ven lavadas; solo en las [FuenteCamara.WEB].
+ * [noche]: para las que de noche se ven casi negras; solo en las que tienen dirección de video.
+ */
+data class Camara(val id: String, val nombre: String, val fuente: FuenteCamara, val url: String, val grupo: Grupo, val filtro: String? = null, val noche: Aclarado? = null)
 
 /** Cámaras en vivo que sus dueños publican, gratis o gratis con cuenta. Nada pago, ni fotos quietas. */
 object Camaras {
@@ -54,7 +60,7 @@ object Camaras {
             "https://www.skylinewebcams.com/es/webcam/uruguay/maldonado/punta-del-este/punta-del-este-uruguay.html", Grupo.LIBRES,
             filtro = "brightness(1.14) contrast(1.2) saturate(1.3)",
         ),
-        Camara("radiomundo", "Plaza Independencia, Radiomundo", FuenteCamara.YOUTUBE, "UCuSw-epowLm6MF3hcWA3wqw", Grupo.LIBRES),
+        Camara("radiomundo", "Plaza Independencia, Radiomundo", FuenteCamara.YOUTUBE, "UCuSw-epowLm6MF3hcWA3wqw", Grupo.LIBRES, noche = Aclarado(3f, 2.4f, 2.5f, 1.15f)),
 
         web("antel_2strc", "Pocitos desde Kibón", "https://anteltv.com.uy/play/2strc", Grupo.ANTEL),
         web("antel_2sth7", "Arena de Pocitos", "https://anteltv.com.uy/play/2sth7", Grupo.ANTEL),

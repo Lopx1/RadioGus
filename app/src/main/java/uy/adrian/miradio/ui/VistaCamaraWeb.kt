@@ -34,11 +34,12 @@ internal fun crearWeb(context: Context, muda: Boolean, alMorir: () -> Unit = {})
     settings.mediaPlaybackRequiresUserGesture = !muda
     CookieManager.getInstance().setAcceptCookie(true)
     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    // Sin sonido desde el navegador, también al iniciar sesión: la página no puede volver a prenderlo
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) WebViewCompat.setAudioMuted(this, true)
     if (muda) {
         // En una capa propia: si no, el navegador manda el video a una superficie aparte ("overlay") que no
         // se funde con la cámara siguiente y en la tele salía negra
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) WebViewCompat.setAudioMuted(this, true)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(this, JS_MUDA, setOf("*"))
         }
@@ -67,6 +68,8 @@ private const val JS_MUDA = """
 (function(){
   var p = HTMLMediaElement.prototype, play = p.play;
   p.play = function(){ this.muted = true; return play.apply(this, arguments); };
+  // Los que arrancan solos no pasan por play()
+  ['play', 'volumechange'].forEach(function(t){ addEventListener(t, function(e){ if (e.target.muted === false) e.target.muted = true; }, true); });
   // Los avisos de Google van en un marco aparte, con el botón de saltear adentro
   if (location.hostname === 'imasdk.googleapis.com') setInterval(function(){
     var b = document.querySelector('.videoAdUiSkipButton,.videoAdUiSkipContainer button');
