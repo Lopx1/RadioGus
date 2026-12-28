@@ -145,6 +145,10 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
     v.classList.add('mr-video');
     for (var p = v.parentElement; p && p !== D.body; p = p.parentElement) p.classList.add('mr-padre');
   }
+  // Algunos avisos de la página (el cartel de Google pegado abajo, en Skyline) se imponen al estilo de arriba: se recortan aparte
+  D.querySelectorAll('ins.adsbygoogle,body>*,html>:not(head):not(body)').forEach(function(e){
+    if (!e.contains(v) && getComputedStyle(e).visibility === 'visible') e.style.setProperty('clip-path', 'inset(50%)', 'important');
+  });
   v.style.setProperty('object-fit', '${if (recorta) "cover" else "contain"}', 'important');
   v.style.setProperty('filter', '${filtro ?: "none"}', 'important');
   v.controls = false;
