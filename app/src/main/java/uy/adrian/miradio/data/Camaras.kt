@@ -34,10 +34,17 @@ object Camaras {
     private fun web(id: String, nombre: String, url: String, grupo: Grupo) = Camara(id, nombre, FuenteCamara.WEB, url, grupo)
 
     val TODAS: List<Camara> = listOf(
+        // Las 10 de la página de la Intendencia. Varias pasan épocas apagadas: se saltean solas y vuelven cuando las prenden
+        canelones("01", "Lagomar, bajada 16"),
+        canelones("02", "Villa Argentina, playa El Águila"),
         canelones("03", "Villa Argentina"),
+        canelones("04", "Atlántida, playa Mansa"),
         canelones("05", "Parque del Plata, arroyo Solís Chico"),
         canelones("06", "La Floresta, Prefectura"),
         canelones("07", "La Floresta, puente"),
+        canelones("08", "Cuchilla Alta"),
+        canelones("09", "Costa Azul"),
+        canelones("10", "Marindia"),
         Camara(
             "tcp", "Puerto de Montevideo", FuenteCamara.IPCAM,
             "https://g2.ipcamlive.com/player/player.php?alias=669fb4b4675c1&autoplay=1&mute=1", Grupo.LIBRES,
@@ -95,7 +102,8 @@ object Camaras {
      * Las [FuenteCamara.WEB] no tienen: se ven en su página.
      */
     fun resolver(c: Camara): String? = when (c.fuente) {
-        FuenteCamara.HLS -> c.url
+        // Las apagadas de Canelones igual contestan la lista general; la de una calidad, no: tira excepción y se pasa a otra enseguida
+        FuenteCamara.HLS -> c.url.also { bajar(it.replace(".m3u8", "-854x480.m3u8")) }
         FuenteCamara.IPCAM -> direccionIpcam(bajar(c.url))
         FuenteCamara.YOUTUBE -> YouTube.videoDeCamara(c.url)
         FuenteCamara.WEB -> null
