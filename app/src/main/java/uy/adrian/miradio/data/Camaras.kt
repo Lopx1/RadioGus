@@ -75,6 +75,7 @@ object Camaras {
             "https://www.skylinewebcams.com/es/webcam/uruguay/maldonado/punta-del-este/punta-del-este-uruguay.html", Grupo.LIBRES,
             filtro = "brightness(1.14) contrast(1.2) saturate(1.3)",
         ),
+        web("skyline_piriapolis", "Piriápolis, playa Grande", "https://www.skylinewebcams.com/es/webcam/uruguay/maldonado/piriapolis/playa-grande.html", Grupo.LIBRES),
         web("clima_laspiedras_ne", "Maldonado, aeropuerto Las Piedras", "https://www.climaaovivo.com.br/ma/maldonado/maldonado-aeroporto-las-piedras-nordeste", Grupo.LIBRES)
             .copy(noche = Aclarado(1.25f, 1.5f, 1.72f, 1.1f, -0.145f, -0.055f, -0.08f)),
         Camara("radiomundo", "Plaza Independencia, Radiomundo", FuenteCamara.YOUTUBE, "UCuSw-epowLm6MF3hcWA3wqw", Grupo.LIBRES, noche = Aclarado(3f, 2.4f, 2.5f, 1.15f)),
