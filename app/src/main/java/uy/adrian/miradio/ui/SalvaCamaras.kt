@@ -220,7 +220,16 @@ private fun pincel(a: Aclarado) = Paint().apply {
     colorFilter = ColorMatrixColorFilter(
         ColorMatrix().apply {
             setSaturation(a.saturacion)
-            postConcat(ColorMatrix().apply { setScale(a.rojo, a.verde, a.azul, 1f) })
+            postConcat(
+                ColorMatrix(
+                    floatArrayOf(
+                        a.rojo, 0f, 0f, 0f, a.masRojo * 255,
+                        0f, a.verde, 0f, 0f, a.masVerde * 255,
+                        0f, 0f, a.azul, 0f, a.masAzul * 255,
+                        0f, 0f, 0f, 1f, 0f,
+                    ),
+                ),
+            )
         },
     )
 }
@@ -323,7 +332,7 @@ private fun CamaraWeb(camara: Camara, recorta: Boolean, alDecir: (String) -> Uni
             alCambiar(ResultadoCamara.FALLO)
             return@LaunchedEffect
         }
-        val js = jsCamara(recorta, camara.filtro)
+        val js = jsCamara(recorta, camara.noche?.takeIf { esDeNocheEnMontevideo(System.currentTimeMillis()) }?.css() ?: camara.filtro)
         var ultimoBien = 0L
         var seguidas = 0
         var pideSesion = 0
