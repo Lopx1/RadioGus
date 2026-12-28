@@ -74,8 +74,11 @@ private const val JS_MUDA = """
   p.play = function(){ this.muted = true; return play.apply(this, arguments); };
   // Los que arrancan solos no pasan por play()
   ['play', 'volumechange'].forEach(function(t){ addEventListener(t, function(e){ if (e.target.muted === false) e.target.muted = true; }, true); });
-  // Hay páginas que se vuelven a cargar solas (Clima ao Vivo, cada minuto y pico): mientras tanto queda la última imagen
+  // Clima ao Vivo se vuelve a cargar entera cada 75 segundos, ande o no el video: ese reloj no se pone en marcha.
+  // Si igual se recarga o se reinicia el reproductor, mientras tanto queda la última imagen
   if (window.top === window && /climaaovivo/.test(location.hostname)) {
+    var reloj75 = window.setInterval;
+    window.setInterval = function(f){ return /location\.reload/.test(String(f)) ? 0 : reloj75.apply(window, arguments); };
     var foto = null, tapa = null, reloj = 0;
     // Siempre la última: si no, el video le gana. Cuando la cámara vuelve a andar la saca el código de abajo
     var poner = function(){
