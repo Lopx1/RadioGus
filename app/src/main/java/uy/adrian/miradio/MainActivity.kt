@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         revisarRadiosConLaAppALaVista()
         if (savedInstanceState == null) recibirArchivo(intent)
+        if (savedInstanceState == null) mostrarUnaCamara(intent)
         if (savedInstanceState == null) sonarSiLaAbrioElAsistente()
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -275,6 +276,15 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         sonarSiLaAbrioElAsistente()
         recibirArchivo(intent)
+        mostrarUnaCamara(intent)
+    }
+
+    /** Para probar sin esperar el azar: `am start -n uy.adrian.miradio/.MainActivity --es camara <id>` la deja sola en pantalla. */
+    private fun mostrarUnaCamara(i: Intent?) {
+        val id = i?.getStringExtra("camara") ?: return
+        i.removeExtra("camara")
+        uy.adrian.miradio.ui.soloEstaCamara.value = uy.adrian.miradio.data.Camaras.TODAS.find { it.id == id } ?: return
+        uy.adrian.miradio.ui.PantallaGrandePedido.mostrar()
     }
 
     /** Archivo de radio que llegó desde AbrirArchivoActivity: queda esperando el "¿Usar…?". */

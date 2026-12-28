@@ -2,6 +2,7 @@ package uy.adrian.miradio.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
@@ -55,6 +56,9 @@ internal fun crearWeb(context: Context, muda: Boolean, alMorir: () -> Unit = {})
         }
     }
     webChromeClient = object : WebChromeClient() {
+        // Sin esto, mientras un video no tiene imagen el navegador dibuja un botón de reproducir gigante
+        override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+
         // Solo el video protegido; ni cámara ni micrófono
         override fun onPermissionRequest(request: PermissionRequest) {
             val video = PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
@@ -72,33 +76,37 @@ private const val JS_MUDA = """
   ['play', 'volumechange'].forEach(function(t){ addEventListener(t, function(e){ if (e.target.muted === false) e.target.muted = true; }, true); });
   // Hay páginas que se vuelven a cargar solas (Clima ao Vivo, cada minuto y pico): mientras tanto queda la última imagen
   if (window.top === window && /climaaovivo/.test(location.hostname)) {
-    var foto = null;
-    try { foto = JSON.parse(sessionStorage.getItem('mr-foto')); sessionStorage.removeItem('mr-foto'); } catch (e) {}
-    if (foto) {
-      var tapa = document.createElement('img'), vista = true; tapa.id = 'mr-tapa'; tapa.src = foto.foto;
+    var foto = null, tapa = null, reloj = 0;
+    // Siempre la última: si no, el video le gana. Cuando la cámara vuelve a andar la saca el código de abajo
+    var poner = function(){
+      if (tapa && document.documentElement && (!tapa.isConnected || tapa.nextElementSibling)) document.documentElement.appendChild(tapa);
+    };
+    window.__mrDestapar = function(){ clearTimeout(reloj); if (tapa) tapa.remove(); tapa = null; };
+    var tapar = function(foto){
+      if (tapa) return;
+      tapa = document.createElement('img'); tapa.id = 'mr-tapa'; tapa.src = foto.foto;
       tapa.style.cssText = 'position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;margin:0!important;' +
         'z-index:2147483647!important;background:#000!important;object-fit:' + foto.ajuste + '!important;filter:' + foto.filtro + '!important';
-      // Siempre la última: si no, el video le gana. Cuando la cámara vuelve a andar la saca el código de abajo
-      var poner = function(){
-        if (!vista || !document.documentElement || (tapa.isConnected && !tapa.nextElementSibling)) return;
-        document.documentElement.appendChild(tapa);
-      };
-      window.__mrDestapar = function(){ vista = false; tapa.remove(); };
-      poner(); new MutationObserver(poner).observe(document, {childList: true, subtree: true});
-      setTimeout(window.__mrDestapar, 45000);
-    }
+      poner(); reloj = setTimeout(window.__mrDestapar, 45000);
+    };
+    new MutationObserver(poner).observe(document, {childList: true, subtree: true});
+    try { foto = JSON.parse(sessionStorage.getItem('mr-foto')); sessionStorage.removeItem('mr-foto'); } catch (e) {}
+    if (foto) tapar(foto);
     // La página puede sacar el video antes de irse: por las dudas se copia cada unos segundos
     var copia = document.createElement('canvas'), hay = false, filtro = 'none', ajuste = 'cover';
     var copiar = function(){
-      var v = document.querySelector('.mr-video'); if (!v || !v.videoWidth || v.readyState < 2 || document.getElementById('mr-tapa')) return;
+      var v = document.querySelector('.mr-video'); if (!v || !v.videoWidth || v.readyState < 2 || tapa) return;
       copia.width = Math.min(1280, v.videoWidth); copia.height = Math.round(copia.width * v.videoHeight / v.videoWidth);
       copia.getContext('2d').drawImage(v, 0, 0, copia.width, copia.height);
       var s = getComputedStyle(v); filtro = s.filter; ajuste = s.objectFit; hay = true;
     };
     setInterval(function(){ try { copiar(); } catch (e) {} }, 4000);
+    var sacar = function(){ return {foto: copia.toDataURL('image/jpeg', 0.85), filtro: filtro, ajuste: ajuste}; };
+    // A veces no se recarga la página sino solo el reproductor: el video queda vacío un par de segundos
+    addEventListener('emptied', function(e){ try { if ((hay || foto) && e.target.classList.contains('mr-video')) tapar(hay ? sacar() : foto); } catch (x) {} }, true);
     ['beforeunload', 'pagehide'].forEach(function(t){ addEventListener(t, function(){
       try { copiar(); } catch (e) {}
-      try { if (hay) sessionStorage.setItem('mr-foto', JSON.stringify({foto: copia.toDataURL('image/jpeg', 0.85), filtro: filtro, ajuste: ajuste})); } catch (e) {}
+      try { if (hay) sessionStorage.setItem('mr-foto', JSON.stringify(sacar())); } catch (e) {}
     }); });
   }
   // Los avisos de Google van en un marco aparte, con el botón de saltear adentro

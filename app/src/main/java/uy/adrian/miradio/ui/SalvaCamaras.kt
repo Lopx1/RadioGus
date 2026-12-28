@@ -85,6 +85,9 @@ private const val TRABADA_MS = 12_000L
 /** Si lo que dijo la página ([jsCamara]) es que está pasando un aviso. */
 private fun esAviso(dice: String) = dice.substringBefore('|').let { it == "publicidad" || it == "anuncio" }
 
+/** Para probar: si no es null, la pantalla grande muestra solo esta cámara. Se pide desde MainActivity. */
+internal val soloEstaCamara = mutableStateOf<Camara?>(null)
+
 /** Una cámara en pantalla o cargándose abajo. [estado] null = todavía carga. */
 private class Capa(val n: Int, val camara: Camara) {
     var estado by mutableStateOf<ResultadoCamara?>(null)
@@ -104,7 +107,9 @@ private class Capa(val n: Int, val camara: Camara) {
 internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
     val context = LocalContext.current
     val prefs = remember { Prefs.of(context) }
-    val elegidas = remember { Camaras.elegidas(prefs) }
+    val sola by soloEstaCamara
+    val elegidas = remember(sola) { sola?.let(::listOf) ?: Camaras.elegidas(prefs) }
+    DisposableEffect(Unit) { onDispose { soloEstaCamara.value = null } }
     val cadaMs = remember { Camaras.segundos(prefs) * 1_000L }
     val aLaVista by EstadoApp.aLaVista.collectAsState()
     // La primera es la de abajo; la última, la que se ve
@@ -112,7 +117,7 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
     var vuelta by remember { mutableIntStateOf(0) }
     var hayAlguna by remember { mutableStateOf(true) }
 
-    LaunchedEffect(aLaVista) {
+    LaunchedEffect(aLaVista, sola) {
         capas.clear()
         if (!aLaVista) return@LaunchedEffect
         val ronda = RondaCamaras(elegidas)
