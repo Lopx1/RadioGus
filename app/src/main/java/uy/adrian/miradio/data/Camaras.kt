@@ -191,6 +191,12 @@ class RondaCamaras(private val camaras: List<Camara>, private val azar: Random =
         return sacar()
     }
 
+    /** El sitio volvió a andar (se renovó su sesión): deja de descansar. */
+    fun despertar(g: Grupo) {
+        descansaGrupo.remove(g)
+        fallosSeguidos[g] = 0
+    }
+
     fun anotar(c: Camara, r: ResultadoCamara, ahora: Long) {
         when (r) {
             ResultadoCamara.LISTA -> fallosSeguidos[c.grupo] = 0

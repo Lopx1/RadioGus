@@ -204,8 +204,10 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
   }
   if (!v) {
     if (/anteltv/.test(location.hostname)) {
-      var hay = Object.keys(localStorage).some(function(k){ return k.indexOf('oidc.user:') === 0; });
-      if (D.readyState === 'complete' && (!hay || /Iniciá sesión o registrate/i.test(D.body.innerText))) return 'sesion' + (hay ? '|vencida' : '');
+      var k = Object.keys(localStorage).find(function(k){ return k.indexOf('oidc.user:') === 0; }), hay = !!k, vencio = false;
+      // Si venció hace mucho, Antel no pide entrar: muestra "Error inesperado". Se sabe por la hora de la sesión guardada
+      try { vencio = hay && JSON.parse(localStorage[k]).expires_at * 1000 < Date.now(); } catch (e) {}
+      if (D.readyState === 'complete' && (!hay || vencio || /Iniciá sesión o registrate/i.test(D.body.innerText))) return 'sesion' + (hay ? '|vencida' : '');
     }
     var cartel = D.querySelector('[role=dialog],[class*=modal],[class*=Modal]');
     return 'carga|sin video, ' + D.readyState + ', marcos ' + D.querySelectorAll('iframe').length + (cartel ? ', cartel: ' + cartel.innerText.replace(/[\s"]+/g, ' ').slice(0, 80) : '');

@@ -123,11 +123,12 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
     var vuelta by remember { mutableIntStateOf(0) }
     var hayAlguna by remember { mutableStateOf(true) }
     var antelVencida by remember { mutableStateOf(false) }
+    val rondaActual = remember { arrayOfNulls<RondaCamaras>(1) }
 
     LaunchedEffect(aLaVista, sola) {
         capas.clear()
         if (!aLaVista) return@LaunchedEffect
-        val ronda = RondaCamaras(elegidas)
+        val ronda = RondaCamaras(elegidas).also { rondaActual[0] = it }
         var n = 0
 
         fun anotar(capa: Capa, r: ResultadoCamara) {
@@ -210,7 +211,12 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
             val ahora = System.currentTimeMillis()
             Log.i("Camaras", "sesión de Antel: $r, abierta hace ${(ahora - sesion.desde) / 60_000} min, vence en ${(vence * 1_000 - ahora) / 60_000} min")
             when (r) {
-                Renovacion.RENOVADA -> guardar(sesion.renovo(ahora, vence * 1_000))
+                Renovacion.RENOVADA -> {
+                    guardar(sesion.renovo(ahora, vence * 1_000))
+                    // Si ya había vencido, las de Antel estaban descansando: vuelven enseguida
+                    if (antelVencida) rondaActual[0]?.despertar(Grupo.ANTEL)
+                    antelVencida = false
+                }
                 Renovacion.PIDE_CLAVE -> guardar(sesion.pideClave(ahora))
                 Renovacion.SIN_SESION -> guardar(SesionAntel())
                 Renovacion.NO_SE_PUDO -> {}
@@ -274,7 +280,7 @@ private fun CartelCamara(c: Contenido, camara: String?, antelVencida: Boolean, m
             Text(it.nombre, color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (antelVencida) {
-            Text("Sesión de Antel vencida. Se inicia otra vez en Ajustes, Diseño.", color = Color(0xFFFFC857), fontSize = 16.sp)
+            Text("Sesión de Antel vencida", color = Color(0xFFFFC857), fontSize = 16.sp)
         }
     }
 }

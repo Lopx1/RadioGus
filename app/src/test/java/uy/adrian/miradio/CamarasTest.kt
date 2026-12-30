@@ -32,6 +32,16 @@ class CamarasTest {
     }
 
     @Test
+    fun siSeRenuevaLaSesionAntelVuelveEnseguida() {
+        val libre = cam("l", Grupo.LIBRES)
+        val r = RondaCamaras(listOf(cam("a"), cam("b"), libre), Random(3))
+        r.anotar(cam("a"), ResultadoCamara.SIN_SESION, 0)
+        assertNull(r.siguiente(1_000, libre))
+        r.despertar(Grupo.ANTEL)
+        assertEquals(Grupo.ANTEL, r.siguiente(1_000, libre)!!.grupo)
+    }
+
+    @Test
     fun nuncaRepiteLaQueSeEstaViendo() {
         val r = RondaCamaras((1..3).map { cam("c$it") }, Random(2))
         var actual = r.siguiente(0)!!
