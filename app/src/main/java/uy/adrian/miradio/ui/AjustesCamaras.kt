@@ -3,6 +3,7 @@ package uy.adrian.miradio.ui
 import android.content.SharedPreferences
 import android.webkit.CookieManager
 import android.webkit.WebView
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +48,7 @@ internal fun AjustesCamaras(prefs: SharedPreferences) {
     var apagadas by remember { mutableStateOf(prefs.getStringSet(Prefs.CAMARAS_APAGADAS, emptySet()).orEmpty().toSet()) }
     var entrarEn by remember { mutableStateOf<Grupo?>(null) }
     var eligiendo by remember { mutableStateOf(false) }
+    val sesion = remember(entrarEn) { SesionAntel.leer(prefs) }
 
     Spacer(Modifier.height(10.dp))
     Text("Cambia de cámara cada", color = Retro.texto, fontSize = 16.sp)
@@ -71,13 +74,13 @@ internal fun AjustesCamaras(prefs: SharedPreferences) {
         Grupo.entries.filter { it.entrada != null }.forEach { g ->
             OpcionRetro(
                 "Cuenta de ${g.titulo}", Modifier.heightIn(min = 56.dp), conLuz = false,
-                detalle = SesionAntel.leer(prefs).resumen(System.currentTimeMillis()),
+                detalle = sesion.resumen(System.currentTimeMillis()),
             ) { entrarEn = g }
         }
     }
     NotaChica("Se alternan una de Antel y una sin cuenta. Las de Antel piden una cuenta gratis: se entra una vez y la sesión queda en este aparato. Las cámaras gastan datos mientras se ven.")
 
-    entrarEn?.let { g -> PantallaCuenta(g) { entrarEn = null } }
+    entrarEn?.let { g -> PantallaCuenta(g, prefs) { entrarEn = null } }
     if (eligiendo) {
         ElegirCamaras(
             apagadas,
@@ -91,28 +94,46 @@ internal fun AjustesCamaras(prefs: SharedPreferences) {
 }
 
 @Composable
-private fun PantallaEntera(onCerrar: () -> Unit, contenido: @Composable () -> Unit) {
-    Dialog(onCerrar, DialogProperties(usePlatformDefaultWidth = false)) { contenido() }
+private fun PantallaEntera(onCerrar: () -> Unit, sobreElTeclado: Boolean = false, contenido: @Composable () -> Unit) {
+    Dialog(onCerrar, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = !sobreElTeclado)) { contenido() }
 }
 
-/** La página del sitio, para iniciar sesión ahí mismo. Atrás vuelve en la página y, si no hay más, cierra. */
+/**
+ * La página del sitio, para iniciar sesión ahí mismo. Si hace falta entrar, la app toca una vez el "Ingresar" de la
+ * página, y al quedar abierta la sesión se cierra sola. Atrás vuelve en la página y, si no hay más, cierra.
+ */
 @Composable
-private fun PantallaCuenta(g: Grupo, onCerrar: () -> Unit) {
+private fun PantallaCuenta(g: Grupo, prefs: SharedPreferences, onCerrar: () -> Unit) {
     val entrada = g.entrada ?: return
-    PantallaEntera(onCerrar) {
-        val context = LocalContext.current
-        val web: WebView? = remember { runCatching { crearWeb(context, muda = false).apply { loadUrl(entrada) } }.getOrNull() }
+    val context = LocalContext.current
+    val conPuntero = remember { ControlRemoto.sinTactil(context) }
+    // En la tele la ventana no se achica sola: sin esto el teclado tapa el campo donde se escribe
+    PantallaEntera(onCerrar, sobreElTeclado = conPuntero) {
+        val falta = remember { SesionAntel.leer(prefs).hayQueEntrar(System.currentTimeMillis()) }
+        val web: WebView? = remember {
+            runCatching { crearWeb(context, muda = false).apply { if (falta) abrirParaEntrar() else loadUrl(entrada) } }.getOrNull()
+        }
         DisposableEffect(Unit) {
             onDispose {
                 CookieManager.getInstance().flush()
                 web?.destroy()
             }
         }
+        LaunchedEffect(Unit) {
+            if (!falta || web == null) return@LaunchedEffect
+            val vence = web.esperarQueEntre()
+            SesionAntel().renovo(System.currentTimeMillis(), vence * 1_000).guardar(prefs)
+            Toast.makeText(context, "Listo: sesión de ${g.titulo} abierta", Toast.LENGTH_LONG).show()
+            onCerrar()
+        }
         BackHandler { if (web?.canGoBack() == true) web.goBack() else onCerrar() }
         Column(Modifier.fillMaxSize().background(Retro.fondo).imePadding()) {
             BarraArriba("Cuenta de ${g.titulo}") { onCerrar() }
-            if (web != null) AndroidView(factory = { web }, modifier = Modifier.fillMaxWidth().weight(1f))
-            else NotaChica("Este aparato no puede abrir páginas web dentro de la app.", Modifier.padding(16.dp))
+            if (web == null) NotaChica("Este aparato no puede abrir páginas web dentro de la app.", Modifier.padding(16.dp))
+            else {
+                if (conPuntero) NotaChica("Las flechas mueven el puntero, OK toca y Atrás vuelve.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                AndroidView(factory = { if (conPuntero) PunteroWeb(web) else web }, modifier = Modifier.fillMaxWidth().weight(1f))
+            }
         }
     }
 }

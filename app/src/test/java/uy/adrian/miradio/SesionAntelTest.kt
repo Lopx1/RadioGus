@@ -37,6 +37,16 @@ class SesionAntelTest {
     }
 
     @Test
+    fun hayQueEntrarSinSesionVencidaOSiPidioLaClave() {
+        val s = SesionAntel(t0, t0 + 8 * hora, t0)
+        assertTrue(SesionAntel().hayQueEntrar(t0))
+        assertFalse(s.hayQueEntrar(t0 + hora))
+        assertTrue(s.hayQueEntrar(t0 + 8 * hora))
+        assertTrue(s.pideClave(t0 + hora).hayQueEntrar(t0 + 2 * hora))
+        assertFalse(SesionAntel().renovo(t0, t0 + 8 * hora).hayQueEntrar(t0 + hora))
+    }
+
+    @Test
     fun siElRelojVuelveAtrasNoQuedaTrabada() = assertTrue(SesionAntel(t0, t0 + 8 * hora, t0).tocaRenovar(t0 - 48 * hora))
 
     @Test

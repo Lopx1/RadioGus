@@ -16,6 +16,9 @@ data class SesionAntel(
 ) {
     fun tocaRenovar(ahora: Long): Boolean = vence > 0 && pidioClave == 0L && (ahora - renovada >= CADA_MS || ahora < renovada)
 
+    /** No hay sesión, venció o Antel ya no la renueva sola: el usuario tiene que entrar. */
+    fun hayQueEntrar(ahora: Long): Boolean = vence <= ahora || pidioClave > 0
+
     /** Una cámara de Antel dio imagen y su sesión vence a esa hora: si no es la que ya se conocía, entró el usuario. */
     fun vista(ahora: Long, venceAhora: Long): SesionAntel =
         if (venceAhora <= 0 || venceAhora == vence) this else SesionAntel(desde = ahora, vence = venceAhora)

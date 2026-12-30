@@ -25,7 +25,7 @@ private const val PAGINA = "https://anteltv.com.uy/play/2strc"
 private const val TOPE_MS = 50_000L
 
 /**
- * Solo en la página escondida: Antel cree que nadie entró y así muestra su botón de iniciar sesión. La sesión que
+ * Solo al renovar y al iniciar sesión a mano: Antel cree que nadie entró y así muestra su botón de iniciar sesión. La sesión que
  * hay no se borra ni se cambia: si algo sale mal, sigue sirviendo hasta que venza.
  */
 private const val JS_COMO_SIN_SESION = """
@@ -61,6 +61,34 @@ private const val JS_COMO_VA = """
 private suspend fun WebView.evaluar(js: String): String =
     suspendCancellableCoroutine { c -> evaluateJavascript(js) { if (c.isActive) c.resume(it?.trim('"').orEmpty()) } }
 
+/** Abre Antel como si nadie hubiera entrado: con una sesión vencida la página muestra un error en vez de "Ingresar". */
+internal fun WebView.abrirParaEntrar() {
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+        WebViewCompat.addDocumentStartJavaScript(this, JS_COMO_SIN_SESION, setOf("https://anteltv.com.uy", "https://*.anteltv.com.uy"))
+    loadUrl(PAGINA)
+}
+
+/**
+ * Para la pantalla donde entra el usuario: toca una vez el "Ingresar" de Antel y espera, sin apuro, a que la sesión
+ * quede abierta. Devuelve a qué hora vence, en segundos. En la página de la clave no toca nada.
+ */
+internal suspend fun WebView.esperarQueEntre(): Long {
+    var antes = 0L
+    var toco = false
+    while (true) {
+        delay(1_000)
+        val dice = evaluar(JS_COMO_VA)
+        val vence = dice.substringAfter('|').toLongOrNull() ?: 0
+        when (dice.substringBefore('|')) {
+            "antes" -> {
+                antes = vence
+                if (!toco) toco = evaluar(JS_VOLVER_A_ENTRAR).startsWith("tocó")
+            }
+            "volvio" -> if (vence > antes && vence * 1_000 > System.currentTimeMillis()) return vence
+        }
+    }
+}
+
 /**
  * Pide a Antel una sesión nueva antes de que venza la que hay, en una página que no se ve (va debajo de la cámara).
  * Es lo mismo que tocar "Ingresar": si el sitio de las cuentas todavía recuerda a este aparato, la da sin preguntar;
@@ -71,12 +99,7 @@ internal fun RenovarAntel(alTerminar: (Renovacion, venceSeg: Long) -> Unit) {
     val context = LocalContext.current
     val web: WebView? = remember {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) null
-        else runCatching {
-            crearWeb(context, muda = true).apply {
-                WebViewCompat.addDocumentStartJavaScript(this, JS_COMO_SIN_SESION, setOf("https://anteltv.com.uy", "https://*.anteltv.com.uy"))
-                loadUrl(PAGINA)
-            }
-        }.getOrNull()
+        else runCatching { crearWeb(context, muda = true).apply { abrirParaEntrar() } }.getOrNull()
     }
     DisposableEffect(Unit) {
         onDispose {
