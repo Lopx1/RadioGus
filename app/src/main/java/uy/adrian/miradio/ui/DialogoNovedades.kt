@@ -28,13 +28,13 @@ import uy.adrian.miradio.data.Prefs
  * Para la próxima: cambiar [ID] y los textos. Si una versión no trae nada para contar, no se toca y no sale.
  */
 object Novedades {
-    const val ID = "2026-12-camaras-9"
+    const val ID = "2026-12-auditoria"
 
     val TEXTOS = listOf(
-        "En la tele, el salvapantallas de la radio queda a la vista aunque la radio se calle. Con el apagado automático, se cierra.",
-        "La sesión de Antel se renueva sola mientras se ven las cámaras. Si igual vence, avisa en la pantalla. La app nunca guarda la clave.",
-        "Salvapantallas Cámaras: alterna una de Antel y una sin cuenta, y saltea las que están caídas.",
-        "Se pone en Ajustes, Diseño, Estilo. Gasta datos mientras se ve.",
+        "Las cámaras se ven más nítidas, y algunas mejor de noche. Si el aparato no llega, la mejora se baja sola.",
+        "En la tele se puede entrar en Antel con el control: las flechas mueven un puntero y OK toca. La sesión se renueva sola.",
+        "En la tele, mantener OK apretado quita un canal, una radio agregada o un ajuste propio del ecualizador.",
+        "Apagar corta la radio del todo, aunque esté buscando señal. Sin internet, las radios ya no se marcan como caídas.",
     )
 
     /** Está en pantalla: al girar el teléfono se vuelve a crear todo, y tiene que seguir ahí hasta que la cierren. */
