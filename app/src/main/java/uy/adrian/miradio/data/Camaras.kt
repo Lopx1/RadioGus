@@ -32,8 +32,10 @@ data class Aclarado(
 /**
  * [filtro]: corrección de color (filtro de CSS) para las que se ven lavadas; solo en las [FuenteCamara.WEB].
  * [noche]: para las que de noche se ven casi negras o teñidas; reemplaza a [filtro].
+ * [revelado]: de noche saca el grano y levanta las sombras; [nivel]: color que se mide solo, reemplaza a [filtro]. Son los
+ * mismos valores que en la app Cámaras de la PC (camaras.json) y los usa assets/camaras/imagen.js.
  */
-data class Camara(val id: String, val nombre: String, val fuente: FuenteCamara, val url: String, val grupo: Grupo, val filtro: String? = null, val noche: Aclarado? = null)
+data class Camara(val id: String, val nombre: String, val fuente: FuenteCamara, val url: String, val grupo: Grupo, val filtro: String? = null, val noche: Aclarado? = null, val revelado: String? = null, val nivel: String? = null)
 
 /** Cámaras en vivo que sus dueños publican, gratis o gratis con cuenta. Nada pago, ni fotos quietas. */
 object Camaras {
@@ -62,16 +64,23 @@ object Camaras {
             "skyline_lamano", "Punta del Este, La Mano", FuenteCamara.WEB,
             "https://www.skylinewebcams.com/es/webcam/uruguay/maldonado/punta-del-este/punta-del-este-uruguay.html", Grupo.LIBRES,
             filtro = "brightness(1.14) contrast(1.2) saturate(1.3)",
+            nivel = "[-0.05,0.012,0,-0.04,0,0.045,1.12]",
         ),
-        web("skyline_piriapolis", "Piriápolis, playa Grande", "https://www.skylinewebcams.com/es/webcam/uruguay/maldonado/piriapolis/playa-grande.html", Grupo.LIBRES),
+        web("skyline_piriapolis", "Piriápolis, playa Grande", "https://www.skylinewebcams.com/es/webcam/uruguay/maldonado/piriapolis/playa-grande.html", Grupo.LIBRES)
+            .copy(revelado = """{"neg":[0,0,0.028],"sat":0.88,"sube":2.6,"hasta":0.16,"meta":0.17,"cuadros":10,"ruido":0.012,"liso":0.015,"detalle":0.3}"""),
         web("clima_laspiedras_ne", "Maldonado, aeropuerto Las Piedras", "https://www.climaaovivo.com.br/ma/maldonado/maldonado-aeroporto-las-piedras-nordeste", Grupo.LIBRES)
-            .copy(noche = Aclarado(1.05f, 1.15f, 1.35f, 0.95f, -0.09f, -0.035f, -0.05f)),
+            .copy(
+                noche = Aclarado(1.05f, 1.15f, 1.35f, 0.95f, -0.09f, -0.035f, -0.05f),
+                revelado = """{"grano":true,"cuadros":48,"ruido":0.014}""",
+            ),
         Camara("radiomundo", "Plaza Independencia, Radiomundo", FuenteCamara.YOUTUBE, "UCuSw-epowLm6MF3hcWA3wqw", Grupo.LIBRES, noche = Aclarado(3f, 2.4f, 2.5f, 1.15f)),
 
-        web("antel_2strc", "Pocitos desde Kibón", "https://anteltv.com.uy/play/2strc", Grupo.ANTEL),
+        web("antel_2strc", "Pocitos desde Kibón", "https://anteltv.com.uy/play/2strc", Grupo.ANTEL)
+            .copy(revelado = """{"neg":[0.01,0.02,0.045],"sat":1.05,"sube":3,"hasta":0.12,"meta":0.25,"cuadros":24,"ruido":0.014,"liso":0.015,"detalle":0.35}"""),
         web("antel_2sth7", "Arena de Pocitos", "https://anteltv.com.uy/play/2sth7", Grupo.ANTEL),
         web("antel_2st08", "Acal Náutico Club", "https://anteltv.com.uy/play/2st08", Grupo.ANTEL),
-        web("antel_2sgqv", "Yacht Club, puerto del Buceo", "https://anteltv.com.uy/play/2sgqv", Grupo.ANTEL),
+        web("antel_2sgqv", "Yacht Club, puerto del Buceo", "https://anteltv.com.uy/play/2sgqv", Grupo.ANTEL)
+            .copy(revelado = """{"velo":0.8,"sat":1.1,"sube":2.6,"hasta":0.12,"meta":0.24,"cuadros":24,"ruido":0.014,"liso":0.015,"detalle":0.35}"""),
         web("antel_2st0y", "Club de Pescadores", "https://anteltv.com.uy/play/2st0y", Grupo.ANTEL),
         web("antel_2sss23t6", "La Estacada", "https://anteltv.com.uy/play/2sss23t6", Grupo.ANTEL),
         web("antel_2st01", "Intendencia", "https://anteltv.com.uy/play/2st01", Grupo.ANTEL),

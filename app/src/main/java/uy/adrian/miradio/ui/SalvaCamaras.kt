@@ -217,11 +217,13 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
             }
             renovando = false
         }
-        capas.forEach { capa ->
+        capas.forEachIndexed { i, capa ->
+            // La de arriba, y la que aparece detrás cuando la de arriba se empieza a ir
+            val aLaVistaYa = i == capas.lastIndex || capas[i + 1].opacidad.targetValue < 1f
             key(capa.n) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = capa.opacidad.value }.background(Color.Black)) {
                     if (capa.camara.fuente == FuenteCamara.WEB) CamaraWeb(
-                        capa.camara, recorta,
+                        capa.camara, recorta, aLaVistaYa, capas.size == 1, esTele,
                         alDecir = {
                             capa.detalle = it
                             if (it == "sesion|vencida") capa.vencida = true
@@ -372,7 +374,7 @@ private fun CamaraDirecta(camara: Camara, recorta: Boolean, esTele: Boolean, alC
 /** Una cámara que solo se ve en su página: se abre con la sesión de este aparato y se agranda el video. */
 @Composable
 private fun CamaraWeb(
-    camara: Camara, recorta: Boolean, alDecir: (String) -> Unit, alVencer: (Long) -> Unit, alCambiar: (ResultadoCamara) -> Unit,
+    camara: Camara, recorta: Boolean, ve: Boolean, sola: Boolean, esTele: Boolean, alDecir: (String) -> Unit, alVencer: (Long) -> Unit, alCambiar: (ResultadoCamara) -> Unit,
 ) {
     val context = LocalContext.current
     val web: WebView? = remember {
@@ -388,6 +390,24 @@ private fun CamaraWeb(
         onDispose {
             web?.stopLoading()
             web?.destroy()
+        }
+    }
+    var conImagen by remember { mutableStateOf(false) }
+    LaunchedEffect(recorta, ve, sola, conImagen) {
+        if (web == null || !conImagen) return@LaunchedEffect
+        val codigo = withContext(Dispatchers.IO) { context.assets.open("camaras/imagen.js").bufferedReader().use { it.readText() } }
+        // El chip de la tele no llega con la versión completa: arranca un escalón más abajo
+        val minimo = if (esTele) 1 else 0
+        var antes = ""
+        while (true) {
+            web.evaluateJavascript(jsImagen(camara, recorta, ve, sola, minimo, System.currentTimeMillis())) { r ->
+                val dice = r?.trim('"').orEmpty()
+                if (dice == "falta") web.evaluateJavascript(codigo, null)
+                dice.split('|').getOrNull(1)?.toIntOrNull()?.let { escalonImagen[camara.id] = maxOf(escalonImagen[camara.id] ?: 0, it) }
+                if (dice != antes) Log.i("Camaras", "${camara.id} imagen: $dice")
+                antes = dice
+            }
+            delay(1_000)
         }
     }
     LaunchedEffect(recorta) {
@@ -425,6 +445,7 @@ private fun CamaraWeb(
                         ultimoBien = ahora
                         // Dos veces seguidas avanzando: ya hay imagen de verdad
                         if (seguidas == 2) {
+                            conImagen = true
                             alCambiar(ResultadoCamara.LISTA)
                             if (camara.grupo == Grupo.ANTEL) web.evaluateJavascript(JS_CUANDO_VENCE) { v -> v?.toLongOrNull()?.let(alVencer) }
                         }

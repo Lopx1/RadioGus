@@ -291,6 +291,9 @@ class MainActivity : ComponentActivity() {
     private fun mostrarUnaCamara(i: Intent?) {
         val id = i?.getStringExtra("camara") ?: return
         i.removeExtra("camara")
+        // Con `--es imagen fsr,deband,noche,nivel` (o `no`) van solo esas mejoras y se mide cuánto tardan
+        uy.adrian.miradio.ui.pruebaImagen.value = i.getStringExtra("imagen")
+        android.webkit.WebView.setWebContentsDebuggingEnabled(i.hasExtra("imagen")) // SOLO PRUEBA: sacar antes de publicar
         uy.adrian.miradio.ui.soloEstaCamara.value = uy.adrian.miradio.data.Camaras.TODAS.find { it.id == id } ?: return
         uy.adrian.miradio.ui.PantallaGrandePedido.mostrar()
     }

@@ -13,8 +13,11 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.runtime.mutableStateOf
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import uy.adrian.miradio.data.Camara
+import uy.adrian.miradio.data.cuantaNocheEnMontevideo
 
 /**
  * El navegador para las cámaras que solo se ven en su página. La sesión (cookies) queda en este aparato y la
@@ -120,6 +123,25 @@ private const val JS_MUDA = """
 })();
 """
 
+/** Para probar: qué mejoras de imagen van ("fsr,deband,noche,nivel" o "no"), y se anota cuánto tardan. null = todas, sin medir. */
+internal val pruebaImagen = mutableStateOf<String?>(null)
+
+/** Cuánto aguanta la placa con cada cámara, de 0 (todo) a 3 (nada): imagen.js lo baja si no llega. Vale hasta que se cierra la app. */
+internal val escalonImagen = HashMap<String, Int>()
+
+/**
+ * Le dice a assets/camaras/imagen.js qué hacer con la imagen de [c] y devuelve cómo va; "falta" si todavía no está en la
+ * página (recién abierta o recargada). [ve]: está a la vista; las que se cargan abajo no usan la placa de video.
+ * [juzga]: no hay otra cargando, que ocupa el aparato y haría parecer que la placa no llega. [minimo]: desde qué escalón arranca.
+ */
+internal fun jsImagen(c: Camara, recorta: Boolean, ve: Boolean, juzga: Boolean, minimo: Int, ahora: Long): String {
+    val prueba = pruebaImagen.value
+    fun va(que: String) = prueba == null || que in prueba.split(',')
+    val f = cuantaNocheEnMontevideo(ahora)
+    return "window.__mrImagen?__mrImagen({recorta:$recorta,ve:$ve,juzga:$juzga,placa:${maxOf(minimo, escalonImagen[c.id] ?: 0)},fsr:${va("fsr")},deband:${va("deband")},f:$f,medir:${prueba != null}," +
+        "noche:${c.revelado?.takeIf { f > 0 && va("noche") } ?: "null"},nivel:${c.nivel?.takeIf { va("nivel") } ?: "null"}}):'falta'"
+}
+
 /**
  * Toca el botón de iniciar sesión de la página de Antel. Si el sitio de las cuentas todavía recuerda a este
  * aparato, vuelve solo a la cámara sin pedir nada; si pide la clave, ahí no se toca nada. Devuelve qué tocó.
@@ -205,7 +227,7 @@ internal fun jsCamara(recorta: Boolean, filtro: String? = null): String = """
     for (var p = v.parentElement; p && p !== D.body; p = p.parentElement) p.classList.add('mr-padre');
   }
   // Algunos avisos de la página (el cartel de Google pegado abajo, en Skyline) se imponen al estilo de arriba: se recortan aparte
-  D.querySelectorAll('ins.adsbygoogle,body>*,html>:not(head):not(body):not(#mr-tapa)').forEach(function(e){
+  D.querySelectorAll('ins.adsbygoogle,body>*,html>:not(head):not(body):not(#mr-tapa):not(#mr-imagen)').forEach(function(e){
     if (!e.contains(v) && getComputedStyle(e).visibility === 'visible') e.style.setProperty('clip-path', 'inset(50%)', 'important');
   });
   v.style.setProperty('object-fit', '${if (recorta) "cover" else "contain"}', 'important');
