@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- En la tele: que la renovación de la sesión de Antel siga después de un reinicio -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Arrancar sola: saber que se conectó el Bluetooth del auto -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -116,6 +118,12 @@
             android:name=".audio.ServicioUbicacion"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- En la tele: renovar la sesión de Antel con las cámaras cerradas -->
+        <service
+            android:name=".ui.RenovarAntelDeFondo"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Arrancar sola al conectar el Bluetooth de audio (avisos que Android deja recibir con la app cerrada) -->
         <receiver

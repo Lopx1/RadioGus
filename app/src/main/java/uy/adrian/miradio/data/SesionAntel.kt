@@ -4,7 +4,8 @@ import android.content.SharedPreferences
 
 /**
  * Lo que se sabe de la sesión de Antel en este aparato: solo horas (en ms, 0 = no se sabe). Ni la clave ni el
- * permiso que da Antel pasan por acá. Antel la da por 8 horas; se pide otra cada [CADA_MS] mientras se ven las cámaras.
+ * permiso que da Antel pasan por acá. Antel la da por 8 horas; se pide otra cada [CADA_MS] mientras se ven las cámaras,
+ * y en la tele también con la app cerrada.
  */
 data class SesionAntel(
     /** Cuándo se vio por primera vez después de iniciar sesión a mano. */
@@ -30,15 +31,24 @@ data class SesionAntel(
 
     fun resumen(ahora: Long): String = when {
         vence == 0L -> "Iniciar sesión en este aparato"
+        // Cuánto aguantó sirve para saber si Antel obliga a entrar cada tanto aunque se renueve
+        vence <= ahora && pidioClave > desde && desde > 0 -> "Sesión vencida (duró ${duracion(pidioClave - desde)}): entrar de nuevo"
         vence <= ahora -> "Sesión vencida: entrar de nuevo"
         pidioClave > 0 -> "Sesión abierta, vence pronto"
+        desde in 1 until ahora - 60 * 60_000L -> "Sesión abierta hace ${duracion(ahora - desde)}, se renueva sola"
         else -> "Sesión abierta, se renueva sola"
+    }
+
+    private fun duracion(ms: Long): String {
+        val horas = ms / (60 * 60_000L)
+        return if (horas < 48) "$horas h" else "${horas / 24} días"
     }
 
     fun guardar(p: SharedPreferences) = p.edit().putString(Prefs.ANTEL_SESION, "$desde,$vence,$renovada,$pidioClave").apply()
 
     companion object {
-        const val CADA_MS = 60 * 60_000L
+        /** De las 8 horas que dura: si una falla, quedan otras antes de que venza. */
+        const val CADA_MS = 2 * 60 * 60_000L
 
         fun leer(p: SharedPreferences): SesionAntel = deTexto(p.getString(Prefs.ANTEL_SESION, null))
 

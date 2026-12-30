@@ -16,6 +16,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import uy.adrian.miradio.data.SesionAntel
 import kotlin.coroutines.resume
 
 /** Cómo terminó el pedido de una sesión nueva a Antel. */
@@ -89,6 +90,45 @@ internal suspend fun WebView.esperarQueEntre(): Long {
     }
 }
 
+/** En una página abierta con [abrirParaEntrar]: toca "Ingresar" y dice cómo salió y a qué hora vence (en segundos). */
+internal suspend fun WebView.renovar(topeMs: Long = TOPE_MS): Pair<Renovacion, Long> {
+    val hasta = SystemClock.elapsedRealtime() + topeMs
+    var antes = 0L
+    var toco = false
+    var claves = 0
+    var ultimo = ""
+    while (SystemClock.elapsedRealtime() < hasta) {
+        delay(1_000)
+        val dice = evaluar(JS_COMO_VA)
+        if (dice != ultimo) Log.i("Camaras", "sesión de Antel: $dice")
+        ultimo = dice
+        val vence = dice.substringAfter('|').toLongOrNull() ?: 0
+        when (dice.substringBefore('|')) {
+            "antes" -> {
+                if (vence == 0L) return Renovacion.SIN_SESION to 0L
+                antes = vence
+                if (!toco) {
+                    val r = evaluar(JS_VOLVER_A_ENTRAR)
+                    toco = r.startsWith("tocó")
+                    if (toco) Log.i("Camaras", "sesión de Antel: $r")
+                }
+            }
+            "volvio" -> if (vence > antes) return Renovacion.RENOVADA to vence
+            // Unos segundos de margen: la página de la clave puede pasar de largo sola
+            "clave" -> if (++claves >= 6) return Renovacion.PIDE_CLAVE to antes
+        }
+    }
+    return Renovacion.NO_SE_PUDO to antes
+}
+
+/** Lo que queda anotado de la sesión después de pedir otra. */
+internal fun SesionAntel.conResultado(r: Renovacion, ahora: Long, venceAhora: Long): SesionAntel = when (r) {
+    Renovacion.RENOVADA -> renovo(ahora, venceAhora)
+    Renovacion.PIDE_CLAVE -> pideClave(ahora)
+    Renovacion.SIN_SESION -> SesionAntel()
+    Renovacion.NO_SE_PUDO -> this
+}
+
 /**
  * Pide a Antel una sesión nueva antes de que venza la que hay, en una página que no se ve (va debajo de la cámara).
  * Es lo mismo que tocar "Ingresar": si el sitio de las cuentas todavía recuerda a este aparato, la da sin preguntar;
@@ -108,34 +148,8 @@ internal fun RenovarAntel(alTerminar: (Renovacion, venceSeg: Long) -> Unit) {
         }
     }
     LaunchedEffect(Unit) {
-        if (web == null) return@LaunchedEffect alTerminar(Renovacion.NO_SE_PUDO, 0)
-        val hasta = SystemClock.elapsedRealtime() + TOPE_MS
-        var antes = 0L
-        var toco = false
-        var claves = 0
-        var ultimo = ""
-        while (SystemClock.elapsedRealtime() < hasta) {
-            delay(1_000)
-            val dice = web.evaluar(JS_COMO_VA)
-            if (dice != ultimo) Log.i("Camaras", "sesión de Antel: $dice")
-            ultimo = dice
-            val vence = dice.substringAfter('|').toLongOrNull() ?: 0
-            when (dice.substringBefore('|')) {
-                "antes" -> {
-                    if (vence == 0L) return@LaunchedEffect alTerminar(Renovacion.SIN_SESION, 0)
-                    antes = vence
-                    if (!toco) {
-                        val r = web.evaluar(JS_VOLVER_A_ENTRAR)
-                        toco = r.startsWith("tocó")
-                        if (toco) Log.i("Camaras", "sesión de Antel: $r")
-                    }
-                }
-                "volvio" -> if (vence > antes) return@LaunchedEffect alTerminar(Renovacion.RENOVADA, vence)
-                // Unos segundos de margen: la página de la clave puede pasar de largo sola
-                "clave" -> if (++claves >= 6) return@LaunchedEffect alTerminar(Renovacion.PIDE_CLAVE, antes)
-            }
-        }
-        alTerminar(Renovacion.NO_SE_PUDO, antes)
+        val (r, vence) = web?.renovar() ?: (Renovacion.NO_SE_PUDO to 0L)
+        alTerminar(r, vence)
     }
     if (web != null) AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())
 }

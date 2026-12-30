@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
         uy.adrian.miradio.ui.DisenoStore.cargar(uy.adrian.miradio.data.Prefs.of(this))
         volumeControlStream = AudioManager.STREAM_MUSIC
         revisarRadiosConLaAppALaVista()
+        uy.adrian.miradio.ui.RenovarAntelDeFondo.programar(this)
         if (savedInstanceState == null) recibirArchivo(intent)
         if (savedInstanceState == null) mostrarUnaCamara(intent)
         if (savedInstanceState == null) sonarSiLaAbrioElAsistente()

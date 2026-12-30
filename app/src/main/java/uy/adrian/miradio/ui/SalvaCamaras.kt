@@ -188,6 +188,13 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
         if (s == sesion) return
         sesion = s
         s.guardar(prefs)
+        RenovarAntelDeFondo.programar(context)
+    }
+    DisposableEffect(aLaVista) {
+        RenovarAntelDeFondo.camarasALaVista = aLaVista
+        // Pudo renovarse de fondo mientras no se veían
+        if (aLaVista) sesion = SesionAntel.leer(prefs)
+        onDispose { RenovarAntelDeFondo.camarasALaVista = false }
     }
     var renovando by remember { mutableStateOf(false) }
     LaunchedEffect(aLaVista) {
@@ -210,16 +217,11 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
         if (renovando) RenovarAntel { r, vence ->
             val ahora = System.currentTimeMillis()
             Log.i("Camaras", "sesión de Antel: $r, abierta hace ${(ahora - sesion.desde) / 60_000} min, vence en ${(vence * 1_000 - ahora) / 60_000} min")
-            when (r) {
-                Renovacion.RENOVADA -> {
-                    guardar(sesion.renovo(ahora, vence * 1_000))
-                    // Si ya había vencido, las de Antel estaban descansando: vuelven enseguida
-                    if (antelVencida) rondaActual[0]?.despertar(Grupo.ANTEL)
-                    antelVencida = false
-                }
-                Renovacion.PIDE_CLAVE -> guardar(sesion.pideClave(ahora))
-                Renovacion.SIN_SESION -> guardar(SesionAntel())
-                Renovacion.NO_SE_PUDO -> {}
+            guardar(sesion.conResultado(r, ahora, vence * 1_000))
+            if (r == Renovacion.RENOVADA) {
+                // Si ya había vencido, las de Antel estaban descansando: vuelven enseguida
+                if (antelVencida) rondaActual[0]?.despertar(Grupo.ANTEL)
+                antelVencida = false
             }
             renovando = false
         }

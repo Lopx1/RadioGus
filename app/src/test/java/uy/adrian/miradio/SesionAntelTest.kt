@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uy.adrian.miradio.data.SesionAntel
+import uy.adrian.miradio.ui.Renovacion
+import uy.adrian.miradio.ui.conResultado
 
 class SesionAntelTest {
     private val hora = 60 * 60_000L
@@ -14,12 +16,12 @@ class SesionAntelTest {
     fun sinSesionNoPideNada() = assertFalse(SesionAntel().tocaRenovar(t0))
 
     @Test
-    fun recienIniciadaSeRenuevaYDespuesCadaUnaHora() {
+    fun recienIniciadaSeRenuevaYDespuesCadaDosHoras() {
         val s = SesionAntel().vista(t0, t0 + 8 * hora)
         assertTrue(s.tocaRenovar(t0))
         val r = s.renovo(t0 + 1, t0 + 8 * hora + 1)
-        assertFalse(r.tocaRenovar(t0 + hora / 2))
-        assertTrue(r.tocaRenovar(t0 + 1 + hora))
+        assertFalse(r.tocaRenovar(t0 + hora))
+        assertTrue(r.tocaRenovar(t0 + 1 + 2 * hora))
         assertEquals(t0, r.desde)
     }
 
@@ -55,5 +57,19 @@ class SesionAntelTest {
         assertEquals("Iniciar sesión en este aparato", SesionAntel().resumen(t0))
         assertEquals("Sesión abierta, se renueva sola", s.resumen(t0))
         assertEquals("Sesión vencida: entrar de nuevo", s.resumen(t0 + 9 * hora))
+        assertEquals("Sesión abierta hace 5 h, se renueva sola", s.resumen(t0 + 5 * hora))
+        val larga = SesionAntel(t0, t0 + 80 * hora, t0 + 72 * hora)
+        assertEquals("Sesión abierta hace 3 días, se renueva sola", larga.resumen(t0 + 73 * hora))
+        assertEquals("Sesión vencida (duró 3 días): entrar de nuevo", larga.pideClave(t0 + 74 * hora).resumen(t0 + 81 * hora))
+    }
+
+    @Test
+    fun elResultadoDeRenovarQuedaAnotado() {
+        val s = SesionAntel(t0, t0 + 8 * hora, t0)
+        val ahora = t0 + 2 * hora
+        assertEquals(SesionAntel(t0, ahora + 8 * hora, ahora), s.conResultado(Renovacion.RENOVADA, ahora, ahora + 8 * hora))
+        assertEquals(s.pideClave(ahora), s.conResultado(Renovacion.PIDE_CLAVE, ahora, 0))
+        assertEquals(s, s.conResultado(Renovacion.NO_SE_PUDO, ahora, 0))
+        assertEquals(SesionAntel(), s.conResultado(Renovacion.SIN_SESION, ahora, 0))
     }
 }

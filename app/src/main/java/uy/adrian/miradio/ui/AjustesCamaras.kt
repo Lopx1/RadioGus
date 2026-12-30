@@ -123,6 +123,7 @@ private fun PantallaCuenta(g: Grupo, prefs: SharedPreferences, onCerrar: () -> U
             if (!falta || web == null) return@LaunchedEffect
             val vence = web.esperarQueEntre()
             SesionAntel().renovo(System.currentTimeMillis(), vence * 1_000).guardar(prefs)
+            RenovarAntelDeFondo.programar(context)
             Toast.makeText(context, "Listo: sesión de ${g.titulo} abierta", Toast.LENGTH_LONG).show()
             onCerrar()
         }
