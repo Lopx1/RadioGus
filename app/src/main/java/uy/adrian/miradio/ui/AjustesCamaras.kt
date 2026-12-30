@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -107,8 +107,8 @@ private fun PantallaCuenta(g: Grupo, prefs: SharedPreferences, onCerrar: () -> U
     val entrada = g.entrada ?: return
     val context = LocalContext.current
     val conPuntero = remember { ControlRemoto.sinTactil(context) }
-    // En la tele la ventana no se achica sola: sin esto el teclado tapa el campo donde se escribe
-    PantallaEntera(onCerrar, sobreElTeclado = conPuntero) {
+    // La ventana no se achica sola: sin esto, en la tele y con el teléfono acostado, el teclado tapa el campo donde se escribe
+    PantallaEntera(onCerrar, sobreElTeclado = true) {
         val falta = remember { SesionAntel.leer(prefs).hayQueEntrar(System.currentTimeMillis()) }
         val web: WebView? = remember {
             runCatching { crearWeb(context, muda = false).apply { if (falta) abrirParaEntrar() else loadUrl(entrada) } }.getOrNull()
@@ -128,7 +128,7 @@ private fun PantallaCuenta(g: Grupo, prefs: SharedPreferences, onCerrar: () -> U
             onCerrar()
         }
         BackHandler { if (web?.canGoBack() == true) web.goBack() else onCerrar() }
-        Column(Modifier.fillMaxSize().background(Retro.fondo).imePadding()) {
+        Column(Modifier.fillMaxSize().background(Retro.fondo).safeDrawingPadding()) {
             BarraArriba("Cuenta de ${g.titulo}") { onCerrar() }
             if (web == null) NotaChica("Este aparato no puede abrir páginas web dentro de la app.", Modifier.padding(16.dp))
             else {
