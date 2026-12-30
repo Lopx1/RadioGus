@@ -109,14 +109,12 @@ class ServicioUbicacion : Service() {
     }
 
     private fun armarNotificacion(): android.app.Notification {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val canal = NotificationChannel(CANAL, "Velocidad", NotificationManager.IMPORTANCE_LOW).apply {
-                setSound(null, null)
-                enableVibration(false)
-                setShowBadge(false)
-            }
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(canal)
+        val canal = NotificationChannel(CANAL, "Velocidad", NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
         }
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(canal)
         val abrirApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

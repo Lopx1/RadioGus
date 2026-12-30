@@ -20,7 +20,6 @@ import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQu
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamType
-import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
@@ -616,18 +615,12 @@ internal object DescargadorYT : Downloader() {
             val entrada: InputStream? = if (codigo >= 400) c.errorStream else c.inputStream
             val cuerpo = entrada?.let { e ->
                 val flujo = if ("gzip".equals(c.contentEncoding, ignoreCase = true)) GZIPInputStream(e) else e
-                flujo.use { leerTodo(it) }
+                flujo.use { Http.leerConTope(it, Http.MAX_BYTES) }
             } ?: ""
             val cabeceras = c.headerFields.filterKeys { it != null }
             return Response(codigo, c.responseMessage, cabeceras, cuerpo, c.url.toString())
         } finally {
             c.disconnect()
         }
-    }
-
-    private fun leerTodo(e: InputStream): String {
-        val salida = ByteArrayOutputStream()
-        e.copyTo(salida)
-        return salida.toString("UTF-8")
     }
 }

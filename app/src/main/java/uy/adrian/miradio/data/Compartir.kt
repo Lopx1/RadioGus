@@ -30,7 +30,8 @@ object Compartir {
     const val EXTRA_TEXTO = "uy.adrian.miradio.archivo_radio"
     /** Dentro de "datos": los presets propios del ecualizador, como lista [{nombre, niveles}]. */
     const val CLAVE_PRESETS = PresetsEq.CLAVE_PRESETS_PROPIOS
-    private const val MAX_BYTES = 1_000_000
+    /** Viaja de una pantalla a la otra en un Intent, que tiene tope: uno normal pesa menos de 50 KB. */
+    private const val MAX_BYTES = 200_000
 
     /** Claves de texto que viajan (mismo nombre y formato que en el teléfono). */
     val TEXTOS = listOf(
@@ -305,7 +306,7 @@ object Compartir {
         )
         val codigo = p.getString(Prefs.PAIS_CODIGO, null)
         val nombre = p.getString(Prefs.PAIS_NOMBRE, null)
-        if (codigo != null && nombre != null && codigo != Repositorio.pais.value.codigo) {
+        if (codigo?.length == 2 && nombre != null && codigo != Repositorio.pais.value.codigo) {
             Repositorio.cambiarPais(Pais(codigo, nombre, 0))
         }
         Consumo.refrescar(context)

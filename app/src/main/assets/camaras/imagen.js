@@ -17,7 +17,7 @@
   const D = document, L = D.createElement('canvas'); L.id = 'mr-imagen';
   let gl = null, roto = '', prog = {}, hojas = {}, entrada = null, fino = false;
   let video = null, turno = 0, o = {}, clave = '', hay = false, cero = true, curva = 0, medido = 0, lectura = null, niv = null, nivCuando = 0;
-  let dibujados = 0, primero = 0, ultimoCuadro = 0, llegados = 0, flojas = 0, placa = 0, cadaCuanto = 40, desde = 0, vuelta = 0;
+  let dibujados = 0, llegados = 0, flojas = 0, placa = 0, cadaCuanto = 40, desde = 0, vuelta = 0;
   const M = [48, 27], mide = D.createElement('canvas'); mide.width = 96; mide.height = 54;
 
   // Colores en media precisión (la placa de la tele rinde el doble); los lugares, en precisión entera
@@ -217,17 +217,15 @@ if (fuerza > 0.) e = filo(e, texture(a, u - vec2(0., px.y)).rgb, texture(a, u - 
   }
   function sacar() { video = null; turno++; hay = false; cero = true; medido = 0; niv = null; L.remove(); }
   function fallo(e) { roto = String(e).slice(0, 160); sacar(); }
-  function girar(v, n, meta) {
+  function girar(v, n) {
     if (turno !== n || roto) return;
-    if (meta) { primero ||= meta.presentedFrames; ultimoCuadro = meta.presentedFrames; }
     try { dibujar(v); } catch (e) { fallo(e); return; }
-    v.requestVideoFrameCallback((_, m) => girar(v, n, m));
+    v.requestVideoFrameCallback(() => girar(v, n));
   }
   L.addEventListener('webglcontextlost', () => fallo('se perdió la placa'));
 
   // Se llama una vez por segundo, y apenas la cámara se empieza a ver. `ve`: si está a la vista; escondida no gasta nada.
   // Devuelve cómo va; con `medir`, los cuadros que llegan, los que se dibujan y cuánto tarda la placa
-  window.__mrCosto = (nuevas, n) => { if (!video) return -1; o = nuevas; cero = false; return costo(n); };
   window.__mrImagen = (nuevas) => {
     o = nuevas; placa = Math.max(placa, o.placa || 0); const v = D.querySelector('.mr-video');
     if (roto) return 'roto: ' + roto;
@@ -235,9 +233,9 @@ if (fuerza > 0.) e = filo(e, texture(a, u - vec2(0., px.y)).rgb, texture(a, u - 
     armar(); if (roto) return 'roto: ' + roto;
     if (!o.ve) { if (video) sacar(); return 'escondida'; }
     if (!L.isConnected) { L.style.cssText = 'position:fixed!important;margin:0!important;max-width:none!important;max-height:none!important;transform:none!important;visibility:visible!important;pointer-events:none!important;z-index:2147483647!important;display:none!important'; dibujar.caja = ''; D.documentElement.append(L); }
-    if (video !== v) { video = v; hay = false; cero = true; medido = 0; dibujados = primero = flojas = 0; llegados = v.getVideoPlaybackQuality().totalVideoFrames; desde = performance.now(); girar(v, ++turno); if (roto) return 'roto: ' + roto; }
+    if (video !== v) { video = v; hay = false; cero = true; medido = 0; dibujados = flojas = 0; llegados = v.getVideoPlaybackQuality().totalVideoFrames; desde = performance.now(); girar(v, ++turno); if (roto) return 'roto: ' + roto; }
     const ahora = performance.now(), seg = (ahora - desde) / 1000; if (seg < 5) return 'anda|' + placa;
     vigilar(v, seg); const r = !o.medir ? 'anda|' + placa : `mide|${placa}|${v.videoWidth}x${v.videoHeight} a ${L.width}x${L.height}, llegan ${(1000 / cadaCuanto).toFixed(1)}, dibuja ${(dibujados / seg).toFixed(1)}, cada uno ${costo(4).toFixed(1)} ms, curva ${curva.toFixed(2)}`;
-    desde = ahora; dibujados = 0; primero = ultimoCuadro; return r;
+    desde = ahora; dibujados = 0; return r;
   };
 })();

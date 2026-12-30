@@ -54,10 +54,6 @@ fun reboteDvd(
     return Punto(x.toFloat(), y.toFloat())
 }
 
-/** Número de reacomodo (0, 1, 2...) que toca a los [t] segundos desde que apareció el salvapantallas. */
-fun numeroDeReacomodo(t: Double, cadaSeg: Long = SALVA_REACOMODO_SEG): Int =
-    if (t <= 0.0) 0 else (t / cadaSeg).toInt()
-
 enum class Recorrido { LISSAJOUS, REBOTE }
 
 /**

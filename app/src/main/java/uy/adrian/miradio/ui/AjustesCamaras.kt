@@ -109,9 +109,11 @@ private fun PantallaCuenta(g: Grupo, prefs: SharedPreferences, onCerrar: () -> U
     val conPuntero = remember { ControlRemoto.sinTactil(context) }
     // La ventana no se achica sola: sin esto, en la tele y con el teléfono acostado, el teclado tapa el campo donde se escribe
     PantallaEntera(onCerrar, sobreElTeclado = true) {
-        val falta = remember { SesionAntel.leer(prefs).hayQueEntrar(System.currentTimeMillis()) }
+        val falta = remember { sePuedeRenovar() && SesionAntel.leer(prefs).hayQueEntrar(System.currentTimeMillis()) }
+        // Acá se escribe la clave: se ve de qué sitio es la página
+        var sitio by remember { mutableStateOf("") }
         val web: WebView? = remember {
-            runCatching { crearWeb(context, muda = false).apply { if (falta) abrirParaEntrar() else loadUrl(entrada) } }.getOrNull()
+            runCatching { crearWeb(context, muda = false, alCambiarSitio = { sitio = it }).apply { if (falta) abrirParaEntrar() else loadUrl(entrada) } }.getOrNull()
         }
         DisposableEffect(Unit) {
             onDispose {
@@ -129,7 +131,7 @@ private fun PantallaCuenta(g: Grupo, prefs: SharedPreferences, onCerrar: () -> U
         }
         BackHandler { if (web?.canGoBack() == true) web.goBack() else onCerrar() }
         Column(Modifier.fillMaxSize().background(Retro.fondo).safeDrawingPadding()) {
-            BarraArriba("Cuenta de ${g.titulo}") { onCerrar() }
+            BarraArriba("Cuenta de ${g.titulo}" + if (sitio.isBlank()) "" else " · $sitio") { onCerrar() }
             if (web == null) NotaChica("Este aparato no puede abrir páginas web dentro de la app.", Modifier.padding(16.dp))
             else {
                 if (conPuntero) NotaChica("Las flechas mueven el puntero, OK toca y Atrás vuelve.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))

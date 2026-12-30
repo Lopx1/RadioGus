@@ -1,5 +1,6 @@
 package uy.adrian.miradio.ui
 
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.media3.common.C
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateOf
@@ -122,24 +123,39 @@ fun VideoVivo(player: Player?, modifier: Modifier = Modifier) {
  * app adelante); si no, solo audio para no gastar datos. Al cambiar, vuelve a sintonizar el canal.
  */
 @Composable
-fun ModoVideoDial(verVideo: Boolean, player: Player?, sonando: Boolean, context: Context = LocalContext.current) {
+fun ModoVideoDial(verVideo: Boolean, player: Player?, context: Context = LocalContext.current) {
     val aLaVista by EstadoApp.aLaVista.collectAsState()
     val quiere = verVideo && aLaVista
+    val playerAhora by rememberUpdatedState(player)
     SideEffect { ControlRemoto.viendoVideo = verVideo }
     LaunchedEffect(quiere, player) {
-        // El tope se aplica siempre que llega el reproductor (el MediaController puede conectarse
-        // después de que conVideo ya cambió, o el servicio puede haberse recreado sin el tope)
-        player?.let { p ->
-            runCatching {
-                val b = p.trackSelectionParameters.buildUpon()
-                if (quiere) b.setMaxVideoBitrate(VIDEO_MAX_BPS).setMaxVideoSize(854, 480)
-                else b.setMaxVideoBitrate(Int.MAX_VALUE).setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
-                p.trackSelectionParameters = b.build()
-            }
-        }
-        if (YouTube.conVideo == quiere) return@LaunchedEffect
-        YouTube.conVideo = quiere
-        val e = Repositorio.actual.value
-        if (sonando && e != null && YouTube.esYT(e)) Reproductor.tocar(context, player, e)
+        // Sin reproductor no se cambia nada: al conectarse vuelve a pasar por acá
+        ponerVideo(context, player ?: return@LaunchedEffect, quiere)
     }
+    // Al ir a Ajustes o a Emisoras el dial deja de estar
+    DisposableEffect(Unit) {
+        onDispose {
+            ControlRemoto.viendoVideo = false
+            sacarVideo(context, playerAhora)
+        }
+    }
+}
+
+/** Si estaba bajando el vivo con imagen, sigue solo con el audio. */
+fun sacarVideo(context: Context, player: Player?) {
+    if (YouTube.conVideo && player != null) ponerVideo(context, player, false)
+}
+
+private fun ponerVideo(context: Context, p: Player, quiere: Boolean) {
+    // El tope se aplica siempre: el servicio puede haberse recreado sin él
+    runCatching {
+        val b = p.trackSelectionParameters.buildUpon()
+        if (quiere) b.setMaxVideoBitrate(VIDEO_MAX_BPS).setMaxVideoSize(854, 480)
+        else b.setMaxVideoBitrate(Int.MAX_VALUE).setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+        p.trackSelectionParameters = b.build()
+    }
+    if (YouTube.conVideo == quiere) return
+    YouTube.conVideo = quiere
+    val e = Repositorio.actual.value
+    if (p.playWhenReady && e != null && YouTube.esYT(e)) Reproductor.tocar(context, p, e)
 }

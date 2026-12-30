@@ -17,7 +17,6 @@ import uy.adrian.miradio.ui.largoEnCirculo
 import uy.adrian.miradio.ui.nivelEnCirculo
 import uy.adrian.miradio.ui.nivelesPorGrupo
 import uy.adrian.miradio.ui.zonasDeGrupo
-import uy.adrian.miradio.ui.numeroDeReacomodo
 import uy.adrian.miradio.ui.posicionLissajous
 import uy.adrian.miradio.ui.reboteDvd
 import uy.adrian.miradio.ui.triangular
@@ -125,14 +124,6 @@ class SalvapantallasTest {
         val p = reboteDvd(50.0, 0f, 0f, 20f)
         assertEquals(0f, p.x, 0f)
         assertEquals(0f, p.y, 0f)
-    }
-
-    @Test
-    fun reacomodoCadaCincoMinutos() {
-        assertEquals(0, numeroDeReacomodo(0.0))
-        assertEquals(0, numeroDeReacomodo(299.0))
-        assertEquals(1, numeroDeReacomodo(300.0))
-        assertEquals(3, numeroDeReacomodo(950.0))
     }
 
     @Test

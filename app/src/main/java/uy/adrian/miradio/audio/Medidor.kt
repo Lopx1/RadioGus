@@ -69,13 +69,14 @@ object Medidor {
         }
     }
 
-    /** Empieza una ventana nueva y borra la medición vieja (se pausó o cambió de radio). */
+    /** Lo bajado por la app al empezar la ventana; -1 = el sistema no lo informa. */
     private var rxBase = -1L
 
     /** Bytes bajados por esta app desde que arrancó el teléfono, o -1 si el sistema no lo informa. */
     private fun rxApp(): Long =
         android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()).let { if (it == android.net.TrafficStats.UNSUPPORTED.toLong()) -1L else it }
 
+    /** Empieza una ventana nueva y borra la medición vieja (se pausó o cambió de radio). */
     private fun reiniciar() {
         bytes.set(0)
         rxBase = rxApp()

@@ -71,6 +71,7 @@ import uy.adrian.miradio.data.FuenteCamara
 import uy.adrian.miradio.data.Grupo
 import uy.adrian.miradio.data.SesionAntel
 import uy.adrian.miradio.data.Prefs
+import uy.adrian.miradio.data.Red
 import uy.adrian.miradio.data.ResultadoCamara
 import uy.adrian.miradio.data.RondaCamaras
 import uy.adrian.miradio.data.esDeNocheEnMontevideo
@@ -115,7 +116,12 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
     val prefs = remember { Prefs.of(context) }
     val sola by soloEstaCamara
     val elegidas = remember(sola) { sola?.let(::listOf) ?: Camaras.elegidas(prefs) }
-    DisposableEffect(Unit) { onDispose { soloEstaCamara.value = null } }
+    DisposableEffect(Unit) {
+        onDispose {
+            soloEstaCamara.value = null
+            pruebaImagen.value = null
+        }
+    }
     val cadaMs = remember { Camaras.segundos(prefs) * 1_000L }
     val aLaVista by EstadoApp.aLaVista.collectAsState()
     // La primera es la de abajo; la última, la que se ve
@@ -142,7 +148,13 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
         // Carga cámaras debajo hasta que una dé imagen
         suspend fun traer(): Capa {
             while (true) {
-                val camara = ronda.siguiente(SystemClock.elapsedRealtime(), capas.lastOrNull()?.camara)
+                // Sin internet ninguna tiene la culpa: queda la última imagen y se espera, sin anotarles la falla
+                val camara = if (!Red.hayInternet(context)) null
+                else ronda.siguiente(SystemClock.elapsedRealtime(), capas.lastOrNull()?.camara) ?: run {
+                    // La que se ve se cortó y no hay otra: se saca, así se puede volver a cargar
+                    capas.lastOrNull()?.takeIf { it.estado != ResultadoCamara.LISTA }?.let { capas.remove(it) }
+                    null
+                }
                 if (camara == null) {
                     hayAlguna = capas.isNotEmpty()
                     delay(5_000)
@@ -171,7 +183,7 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
             val proxima = traer()
             val falta = ANTICIPO_MS - (SystemClock.elapsedRealtime() - desde)
             if (falta > 0) withTimeoutOrNull(falta) { snapshotFlow { actual.estado }.first { it != ResultadoCamara.LISTA } }
-            actual.estado?.takeIf { it != ResultadoCamara.LISTA }?.let {
+            actual.estado?.takeIf { it != ResultadoCamara.LISTA && proxima.camara.id != actual.camara.id }?.let {
                 Log.i("Camaras", "${actual.camara.id} se cortó: $it ${actual.detalle}")
                 anotar(actual, it)
             }
@@ -191,7 +203,8 @@ internal fun SalvaCamaras(c: Contenido, modifier: Modifier, esTele: Boolean) {
         RenovarAntelDeFondo.programar(context)
     }
     DisposableEffect(aLaVista) {
-        RenovarAntelDeFondo.camarasALaVista = aLaVista
+        // Sin ninguna de Antel elegida acá no se renueva (abajo): sigue la tarea de fondo
+        RenovarAntelDeFondo.camarasALaVista = aLaVista && elegidas.any { it.grupo == Grupo.ANTEL }
         // Pudo renovarse de fondo mientras no se veían
         if (aLaVista) sesion = SesionAntel.leer(prefs)
         onDispose { RenovarAntelDeFondo.camarasALaVista = false }
@@ -311,6 +324,7 @@ private fun pincel(a: Aclarado) = Paint().apply {
 private fun CamaraDirecta(camara: Camara, recorta: Boolean, esTele: Boolean, alCambiar: (ResultadoCamara) -> Unit) {
     val context = LocalContext.current
     var proporcion by remember { mutableFloatStateOf(16f / 9f) }
+    val dioImagen = remember { booleanArrayOf(false) }
     val vista = remember { TextureView(context) }
     val reproductor = remember {
         ExoPlayer.Builder(context).build().apply {
@@ -331,7 +345,11 @@ private fun CamaraDirecta(camara: Camara, recorta: Boolean, esTele: Boolean, alC
                 }
             }
 
-            override fun onRenderedFirstFrame() = alCambiar(ResultadoCamara.LISTA)
+            override fun onRenderedFirstFrame() {
+                dioImagen[0] = true
+                alCambiar(ResultadoCamara.LISTA)
+            }
+
             override fun onPlayerError(error: PlaybackException) = alCambiar(ResultadoCamara.FALLO)
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) alCambiar(ResultadoCamara.FALLO)
@@ -355,7 +373,7 @@ private fun CamaraDirecta(camara: Camara, recorta: Boolean, esTele: Boolean, alC
         reproductor.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
         reproductor.prepare()
         reproductor.play()
-        // Quedó cargando para siempre: se da por cortada
+        // Se trabó después de verse: se da por cortada. Si todavía no arrancó, corre el plazo de quien la carga (ESPERA_MS)
         var ultima = -1L
         var quieta = 0L
         var aclarada = false
@@ -368,7 +386,7 @@ private fun CamaraDirecta(camara: Camara, recorta: Boolean, esTele: Boolean, alC
             val p = reproductor.currentPosition
             quieta = if (p != ultima) 0L else quieta + 1_000
             ultima = p
-            if (quieta >= TRABADA_MS) alCambiar(ResultadoCamara.FALLO)
+            if (dioImagen[0] && quieta >= TRABADA_MS) alCambiar(ResultadoCamara.FALLO)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {

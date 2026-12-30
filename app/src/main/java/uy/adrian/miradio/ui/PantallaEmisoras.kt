@@ -76,10 +76,12 @@ private val ESPANOL = Locale("es", "UY")
 
 /** Cuánto se espera sin teclas antes de buscar. */
 private const val BUSQUEDA_ESPERA_MS = 200L
+/** Lo mismo con un enlace escrito a mano, antes de pasar a Agregar. */
+private const val ENLACE_ESPERA_MS = 1_500L
 
 /** Nombre del país en español ("Spain" → "España"). */
 fun nombrePais(p: Pais): String =
-    if (p.codigo == Repositorio.UY_AR) p.nombre else Locale("", p.codigo).getDisplayCountry(ESPANOL).takeIf { it.isNotBlank() && it != p.codigo } ?: p.nombre
+    Locale("", p.codigo).getDisplayCountry(ESPANOL).takeIf { it.isNotBlank() && it != p.codigo } ?: p.nombre
 
 private fun tituloBanda(b: Banda) = when (b) {
     Banda.FM -> "FM"
@@ -108,6 +110,9 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     // null = la grilla de categorías
     var categoria by remember { mutableStateOf<Categoria?>(null) }
     var busqueda by remember { mutableStateOf("") }
+    // Lo último entró de golpe (pegado) y no letra por letra
+    val pegado = remember { booleanArrayOf(false) }
+    val alEscribir: (String) -> Unit = { pegado[0] = it.length - busqueda.length > 3; busqueda = it }
     var elegirPais by remember { mutableStateOf(false) }
     var agregando by remember { mutableStateOf(false) }
     /** Enlace pegado en el buscador: se abre Agregar con ese enlace ya puesto. */
@@ -120,7 +125,6 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
     // (solo para esta pantalla y la búsqueda; el dial sigue con el país elegido)
     val faltan = remember(pais.codigo) {
         when (pais.codigo) {
-            Repositorio.UY_AR -> emptyList()
             "UY" -> listOf("AR")
             "AR" -> listOf("UY")
             else -> listOf("UY", "AR")
@@ -163,6 +167,8 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
         // Un enlace (de YouTube o de una radio) no es un nombre para buscar: va directo a Agregar
         val enlace = YouTube.extraerEnlace(busqueda)
         if (enlace != null) {
+            // Escrito a mano, "http://r" ya parece un enlace: se espera a que termine
+            if (!pegado[0]) delay(ENLACE_ESPERA_MS)
             enlacePegado = enlace
             busqueda = ""
             agregando = true
@@ -287,12 +293,12 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                     // El nombre de la categoría ya está en la barra de arriba
                     if (categoria != null && busqueda.isBlank()) BotonCategorias { categoria = null }
                     filaPais(Modifier.width(230.dp))
-                    CampoRetro(busqueda, { busqueda = it }, "Buscar nombre, ciudad o frecuencia", Modifier.weight(1f))
+                    CampoRetro(busqueda, alEscribir, "Buscar nombre, ciudad o frecuencia", Modifier.weight(1f))
                 }
             } else {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     filaPais(Modifier.fillMaxWidth())
-                    CampoRetro(busqueda, { busqueda = it }, "Buscar nombre, ciudad o frecuencia", Modifier.fillMaxWidth())
+                    CampoRetro(busqueda, alEscribir, "Buscar nombre, ciudad o frecuencia", Modifier.fillMaxWidth())
                 }
             }
         }
@@ -316,7 +322,7 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
             }
 
             cat == null -> {
-                if (aviso != null && todas.isEmpty()) Vacio(aviso!!, reintentar = true)
+                if (aviso != null && todas.isEmpty()) Vacio(aviso!!) { Repositorio.cargarEmisoras(true) }
                 GrillaCategorias(
                     cantidades = porCategoria.mapValues { it.value.size },
                     onAgregar = { agregando = true },
@@ -346,7 +352,16 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
                                 else "No se pudo descargar la lista de radios de ${cat.titulo}. Revisá la conexión a internet."
                             else -> aviso ?: "No hay radios de ${cat.titulo} en la lista."
                         },
-                        reintentar = aviso != null && cat !in setOf(Categoria.FAVORITAS, Categoria.HISTORIAL, Categoria.EN_VIVO, Categoria.AGREGADAS),
+                        reintentar = {
+                            Repositorio.cargarEmisoras(true)
+                            faltan.forEach { Repositorio.cargarExtra(it) }
+                        }.takeIf {
+                            when (cat) {
+                                Categoria.FAVORITAS, Categoria.HISTORIAL, Categoria.EN_VIVO, Categoria.AGREGADAS -> false
+                                Categoria.URUGUAY, Categoria.ARGENTINA -> cargandoExtra.isEmpty()
+                                else -> aviso != null
+                            }
+                        },
                     )
                     cat == Categoria.HISTORIAL -> LazyColumn(Modifier.weight(1f)) {
                         items(lista, key = { it.id }) { e -> fila(e, false) }
@@ -381,12 +396,12 @@ fun PantallaEmisoras(onVolver: () -> Unit, onElegir: (Emisora) -> Unit) {
 }
 
 @Composable
-private fun Vacio(texto: String, reintentar: Boolean = false) {
+private fun Vacio(texto: String, reintentar: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(texto, color = Retro.textoSuave, fontSize = 16.sp)
-        if (reintentar) {
+        if (reintentar != null) {
             Spacer(Modifier.size(12.dp))
-            OpcionRetro("Reintentar", conLuz = false) { Repositorio.cargarEmisoras(true) }
+            OpcionRetro("Reintentar", conLuz = false, onClick = reintentar)
         }
     }
 }
@@ -559,6 +574,7 @@ private fun FilaEmisora(
                 },
             )
             .then(if (levantada) Modifier.border(2.dp, Retro.acento) else Modifier)
+            .okMantenido(alSoltar = true, onMantener)
             .combinedClickable(onClick = onTocar, onLongClick = onMantener)
             .padding(start = if (numero != null) 6.dp else 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -630,6 +646,7 @@ private fun FilaEmisora(
 @Composable
 private fun ElegirPais(onCerrar: () -> Unit, onElegir: (Pais) -> Unit) {
     val paises by Repositorio.paises.collectAsState()
+    val fallaron by Repositorio.fallaronPaises.collectAsState()
     var q by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { Repositorio.cargarPaises() }
     BackHandler(onBack = onCerrar)
@@ -643,7 +660,9 @@ private fun ElegirPais(onCerrar: () -> Unit, onElegir: (Pais) -> Unit) {
     Column(Modifier.fillMaxSize().background(Retro.fondo)) {
         BarraArriba("Elegí un país", onCerrar)
         CampoRetro(q, { q = it }, "Buscar país (España, Argentina…)", Modifier.fillMaxWidth().padding(12.dp))
-        if (paises.isEmpty()) {
+        if (fallaron) {
+            Vacio("No se pudo descargar la lista de países. Revisá la conexión a internet.", reintentar = Repositorio::cargarPaises)
+        } else if (paises.isEmpty()) {
             Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator(color = Retro.linea) }
         }
         LazyColumn(Modifier.weight(1f)) {

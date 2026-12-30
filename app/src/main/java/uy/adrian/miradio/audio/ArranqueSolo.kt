@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
@@ -19,6 +20,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import uy.adrian.miradio.PlaybackService
 import uy.adrian.miradio.data.Prefs
 
@@ -111,7 +113,8 @@ class ReceptorArranqueSolo : BroadcastReceiver() {
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
                 if (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) != BluetoothProfile.STATE_CONNECTED) return
             }
-            BluetoothDevice.ACTION_ACL_CONNECTED -> Unit
+            // Se conectó cualquier cosa por Bluetooth: un reloj o un teclado no prenden la radio
+            BluetoothDevice.ACTION_ACL_CONNECTED -> if (!esDeAudio(intent)) return
             else -> return
         }
         val pendiente = goAsync()
@@ -135,4 +138,14 @@ class ReceptorArranqueSolo : BroadcastReceiver() {
         }
         handler.post(mirar)
     }
+
+    /** true también si no se puede saber qué es (falta el permiso): ahí decide que haya audio Bluetooth. */
+    @SuppressLint("MissingPermission")
+    private fun esDeAudio(intent: Intent): Boolean = runCatching {
+        val aparato = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        when (aparato?.bluetoothClass?.majorDeviceClass) {
+            null, BluetoothClass.Device.Major.AUDIO_VIDEO, BluetoothClass.Device.Major.UNCATEGORIZED -> true
+            else -> false
+        }
+    }.getOrDefault(true)
 }

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -91,7 +92,10 @@ object Agregar {
     /** Mira un enlace (pegado o compartido); si la consulta falla, devuelve un error para mostrar. */
     suspend fun analizar(context: Context, texto: String): ResultadoAgregar =
         runCatching { Repositorio.agregarPorEnlace(context, texto) }
-            .getOrElse { ResultadoAgregar.Error(ERROR_VERIFICAR) }
+            .getOrElse {
+                if (it is CancellationException) throw it // se cerró o llegó otro enlace: este ya no importa
+                ResultadoAgregar.Error(ERROR_VERIFICAR)
+            }
 
     fun emisoraDe(r: ResultadoAgregar): Emisora? = when (r) {
         is ResultadoAgregar.Canal -> r.e

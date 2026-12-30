@@ -28,7 +28,7 @@ class VolumenPorVelocidad(ctx: Context, private val prefs: SharedPreferences) {
     var activa = false
         private set
 
-    /** Volumen que eligió el usuario (sin el refuerzo). */
+    /** Volumen que eligió el usuario (sin el refuerzo). Negativo si lo bajó a menos de lo que suma el refuerzo. */
     private var base = 0
     /** Pasos de refuerzo que se quieren ahora (0..3). */
     private var refuerzo = 0
@@ -88,8 +88,7 @@ class VolumenPorVelocidad(ctx: Context, private val prefs: SharedPreferences) {
     /** Si el volumen no es el que puso esta clase, lo movió el usuario: eso (sin el refuerzo puesto) es la nueva base. */
     private fun mirarSiTocoElUsuario(actual: Int) {
         if (ultimoPuesto >= 0 && actual != ultimoPuesto) {
-            val puesto = (ultimoPuesto - base).coerceAtLeast(0)
-            base = (actual - puesto).coerceAtLeast(0)
+            base = actual - refuerzo
             ultimoPuesto = actual
         }
     }
@@ -110,14 +109,14 @@ class VolumenPorVelocidad(ctx: Context, private val prefs: SharedPreferences) {
             refuerzo += if (objetivo > refuerzo) 1 else -1
             ultimoCambio = ahora
         }
-        val deseado = (base + refuerzo).coerceAtMost(maximo())
+        val deseado = (base + refuerzo).coerceIn(0, maximo())
         if (deseado != actual) poner(deseado)
     }
 
     /** Al desactivarse: vuelve a la base solo si el usuario no tocó el volumen. */
     private fun volverABase() {
         val actual = volumen()
-        if (ultimoPuesto >= 0 && actual == ultimoPuesto && actual != base) poner(base)
+        if (ultimoPuesto >= 0 && actual == ultimoPuesto && actual != base) poner(base.coerceAtLeast(0))
         refuerzo = 0
         ultimoPuesto = -1
     }

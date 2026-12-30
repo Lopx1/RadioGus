@@ -270,7 +270,7 @@ object Logos {
         var base = pagina
         var html = ""
         when (val r = descargarUnaVez(
-            pagina, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", ::tipoEsHtml, MAX_HTML, truncar = true, soloPublicas = true,
+            pagina, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", ::tipoEsHtml, MAX_HTML, truncar = true,
         )) {
             is Descarga.Datos -> {
                 html = String(r.bytes, Charsets.UTF_8)
@@ -283,7 +283,7 @@ object Logos {
             .filter { it.url != avatar && Red.esUrlPublica(it.url) }
             .take(MAX_CANDIDATOS)
         for (c in candidatos) {
-            when (val r = bajarUnaVez(c.url, soloPublicas = true)) {
+            when (val r = bajarUnaVez(c.url)) {
                 is Bajada.Ok -> {
                     if (logoAceptable(r.d.ancho, r.d.alto)) return Busqueda(r.d, errorRed)
                     r.d.bmp.recycle()
@@ -407,15 +407,15 @@ object Logos {
     private suspend fun bajar(url: String): Bajada {
         var ultimo: Bajada = Bajada.No
         for (intento in 0..ESPERAS_MS.size) {
-            ultimo = bajarUnaVez(url, soloPublicas = false)
+            ultimo = bajarUnaVez(url)
             if (ultimo != Bajada.ErrorRed) return ultimo
             if (intento < ESPERAS_MS.size) delay(ESPERAS_MS[intento])
         }
         return ultimo
     }
 
-    private fun bajarUnaVez(url: String, soloPublicas: Boolean): Bajada =
-        when (val r = descargarUnaVez(url, "image/*,*/*;q=0.8", { it.startsWith("image/") }, MAX_BYTES, false, soloPublicas)) {
+    private fun bajarUnaVez(url: String): Bajada =
+        when (val r = descargarUnaVez(url, "image/*,*/*;q=0.8", { it.startsWith("image/") }, MAX_BYTES, truncar = false)) {
             is Descarga.Datos -> decodificar(r.bytes)?.let { Bajada.Ok(it) } ?: Bajada.No
             Descarga.Definitivo -> Bajada.No
             Descarga.Reintentable -> Bajada.ErrorRed
@@ -424,7 +424,7 @@ object Logos {
     /**
      * Un GET con redirecciones a mano. [tipoOk] decide si el Content-Type sirve (un tipo vacío pasa
      * en imágenes, que se validan al decodificar, pero no en HTML).
-     * Con [truncar] se queda con los primeros [maxBytes] en vez de rechazar. Con [soloPublicas] ninguna
+     * Con [truncar] se queda con los primeros [maxBytes] en vez de rechazar. Ninguna
      * URL (ni redirección) puede apuntar a una red privada.
      */
     private fun descargarUnaVez(
@@ -433,7 +433,6 @@ object Logos {
         tipoOk: (String) -> Boolean,
         maxBytes: Int,
         truncar: Boolean,
-        soloPublicas: Boolean,
     ): Descarga {
         var actual = urlInicial
         var saltos = 0
@@ -441,7 +440,7 @@ object Logos {
             var c: HttpURLConnection? = null
             try {
                 if (esquemaDe(actual) == null) return Descarga.Definitivo
-                if (soloPublicas && !Red.esUrlPublica(actual)) return Descarga.Definitivo
+                if (!Red.esUrlPublica(actual)) return Descarga.Definitivo
                 c = URL(actual).openConnection() as HttpURLConnection
                 c.connectTimeout = TIMEOUT_MS
                 c.readTimeout = TIMEOUT_MS

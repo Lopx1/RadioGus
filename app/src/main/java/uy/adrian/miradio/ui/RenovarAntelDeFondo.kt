@@ -28,7 +28,8 @@ class RenovarAntelDeFondo : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         val prefs = Prefs.of(this)
-        if (!hayQueSeguir(prefs.getString(Prefs.SALVA_ESTILO, null), SesionAntel.leer(prefs))) {
+        val sesion = SesionAntel.leer(prefs)
+        if (!sePuedeRenovar() || !hayQueSeguir(prefs.getString(Prefs.SALVA_ESTILO, null), sesion)) {
             getSystemService(JobScheduler::class.java).cancel(ID)
             return false
         }
@@ -44,8 +45,9 @@ class RenovarAntelDeFondo : JobService() {
             launch {
                 val (r, vence) = pagina.renovar(topeMs = 90_000)
                 val ahora = System.currentTimeMillis()
-                val nueva = SesionAntel.leer(prefs).conResultado(r, ahora, vence * 1_000)
-                nueva.guardar(prefs)
+                val nueva = sesion.conResultado(r, ahora, vence * 1_000)
+                // Si mientras tanto se entró a mano, lo de la sesión vieja ya no vale
+                if (SesionAntel.leer(prefs) == sesion) nueva.guardar(prefs)
                 Log.i("Camaras", "sesión de Antel, de fondo: $r, abierta hace ${(ahora - nueva.desde) / 60_000} min, vence en ${(nueva.vence - ahora) / 60_000} min")
                 cerrar()
                 jobFinished(params, r == Renovacion.NO_SE_PUDO)

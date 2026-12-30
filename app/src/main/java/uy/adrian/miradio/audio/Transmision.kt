@@ -2,9 +2,11 @@ package uy.adrian.miradio.audio
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -70,6 +72,8 @@ class Transmision(
         const val BLOQUEO_SUBIR_MS = 10 * 60_000L
         const val BLOQUEO_SUBIR_MAX_MS = 60 * 60_000L
         const val TOPE_DATOS_KBPS = 64
+        /** Cada cuánto se vuelve a pedir el audio si otro no lo suelta (una llamada). */
+        const val ESPERA_FOCO_MS = 5_000L
         const val PRUEBA_REINTENTO_MS = 10 * 60_000L
         const val AVISO_SIN_TRANSMISION = "Esta radio no está transmitiendo ahora"
         const val AVISO_SIN_VIVO = "Este canal no está en vivo ahora"
@@ -145,6 +149,7 @@ class Transmision(
         limpiarAvisoDePrueba()
         val nueva = mediaItem?.mediaId
         if (nueva != emisoraId) {
+            cortes.clear()
             Repositorio.sonandoAhora.value = null
             subidaDesde = null
             purgarRecuerdos(nueva)
@@ -182,7 +187,8 @@ class Transmision(
                     }
                 }
             }
-            Player.STATE_ENDED -> if (player.playWhenReady) falla() // una radio en vivo no "termina"
+            // Una radio en vivo no "termina": se cortó
+            Player.STATE_ENDED -> if (player.playWhenReady) { if (noQuedarMuda()) falla() else probarOtraTransmisionComoAntes() }
             Player.STATE_IDLE -> {
                 handler.removeCallbacks(chequeoArranque)
                 handler.removeCallbacks(trabado)
@@ -244,7 +250,65 @@ class Transmision(
         actualizarSenal()
     }
 
-    private fun suprimido() = player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+    private fun suprimido() = audioPrestado || player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
+    // ---------------------------------------------------------------------------------------------
+    // El audio del teléfono mientras se reconecta
+
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private var tengoFoco = false
+    private var audioPrestado = false
+
+    /**
+     * Entre reintentos el player está detenido y suelta el foco de audio: sin pedirlo acá, la estática seguiría
+     * sonando arriba de una llamada o de otra app de música.
+     */
+    private val pedidoDeFoco = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
+        )
+        .setOnAudioFocusChangeListener({ cambio ->
+            if (tengoFoco) when (cambio) {
+                // Otra app se quedó con el audio: como cualquier radio, se pausa
+                AudioManager.AUDIOFOCUS_LOSS -> player.pause()
+                // Alguien lo usa un rato (el asistente): Android avisa cuando lo devuelve
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    audioPrestado = true
+                    SonidoSintonia.fondo(context, false)
+                    esperandoReintento = true
+                    handler.removeCallbacks(reintento)
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    audioPrestado = false
+                    SonidoSintonia.fondo(context, true)
+                    handler.removeCallbacks(reintento)
+                    handler.postDelayed(reintento, 1_000)
+                }
+            }
+        }, handler)
+        .build()
+
+    private fun tomarFoco(): Boolean {
+        val am = audio ?: return true
+        tengoFoco = am.requestAudioFocus(pedidoDeFoco) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        return tengoFoco
+    }
+
+    /** Antes de que el player vuelva a intentar: él pide el suyo. */
+    private fun soltarFoco() {
+        audioPrestado = false
+        if (!tengoFoco) return
+        tengoFoco = false
+        audio?.abandonAudioFocusRequest(pedidoDeFoco)
+    }
+
+    /** Android no da el audio (hay una llamada) y no avisa cuando se puede: sin estática, y se vuelve a pedir cada tanto. */
+    private fun esperarElAudio() {
+        SonidoSintonia.fondo(context, false)
+        esperandoReintento = true
+        handler.removeCallbacks(reintento)
+        handler.postDelayed(reintento, ESPERA_FOCO_MS)
+    }
 
     /** Olvida lo vencido de otras radios (bloqueos de subir calidad, transmisiones de prueba). */
     private fun purgarRecuerdos(actual: String?) {
@@ -259,7 +323,7 @@ class Transmision(
         // Sin internet no es culpa de la radio: no se la marca caída
         if (hayRed()) Salud.marcar(context, emisoraId, anda = false)
         if (esNoEstaEnVivo(error) && (!noQuedarMuda() || intento >= ESPERAS_S.size)) {
-            pararSinVivo()
+            pararConAviso(AVISO_SIN_VIVO)
             actualizarSenal()
             return
         }
@@ -317,15 +381,11 @@ class Transmision(
         return false
     }
 
-    /** El canal no está en vivo: se corta (sin más reintentos) y el visor avisa. */
-    private fun pararSinVivo() {
-        handler.removeCallbacks(chequeoArranque)
-        handler.removeCallbacks(trabado)
-        handler.removeCallbacks(subir)
-        terminarReconexion()
+    /** No hay nada para escuchar: se corta (sin más reintentos) y el visor avisa. La pausa ya frena los relojes. */
+    private fun pararConAviso(aviso: String) {
         player.pause()
         player.stop()
-        Repositorio.aviso.value = AVISO_SIN_VIVO
+        Repositorio.aviso.value = aviso
     }
 
     /** La transmisión actual manda ruido de prueba: se da por caída y se pasa a otra o se para. */
@@ -337,15 +397,9 @@ class Transmision(
             cambiarA(otra)
             return
         }
-        // No queda ninguna: se corta (sin reconexión) y el visor avisa
+        // No queda ninguna
         Salud.marcar(context, emisoraId, anda = false)
-        handler.removeCallbacks(chequeoArranque)
-        handler.removeCallbacks(trabado)
-        handler.removeCallbacks(subir)
-        terminarReconexion()
-        player.pause()
-        player.stop()
-        Repositorio.aviso.value = AVISO_SIN_TRANSMISION
+        pararConAviso(AVISO_SIN_TRANSMISION)
     }
 
     /** Tarda en arrancar: con calidad automática, a una de menos kbps. */
@@ -371,7 +425,6 @@ class Transmision(
         handler.removeCallbacks(chequeoArranque)
         handler.removeCallbacks(trabado)
         handler.removeCallbacks(subir)
-        player.stop() // corta la conexión colgada; playWhenReady queda como estaba
         empezarReconexion()
     }
 
@@ -412,18 +465,26 @@ class Transmision(
         if (calidadAuto()) handler.postDelayed(subir, ESTABLE_PARA_SUBIR_MS)
     }
 
+    private fun reintentarSubir(enMs: Long) {
+        handler.removeCallbacks(subir)
+        handler.postDelayed(subir, enMs.coerceAtLeast(ESTABLE_PARA_SUBIR_MS))
+    }
+
     /** Anduvo bien un rato: si la red da, probar la siguiente mejor. */
     private val subir = Runnable {
         if (!player.isPlaying || !calidadAuto() || sondeando) return@Runnable
         val id = emisoraId ?: return@Runnable
         val ahora = SystemClock.elapsedRealtime()
-        if ((bloqueoSubir[id]?.first ?: 0L) > ahora) return@Runnable
+        // Todavía bloqueada: se vuelve a mirar cuando venza
+        val libreEn = (bloqueoSubir[id]?.first ?: 0L) - ahora
+        if (libreEn > 0) return@Runnable reintentarSubir(libreEn)
         val lista = streamsDeEmisora()
         val url = urlActual()
         val actual = lista.firstOrNull { it.url == url } ?: return@Runnable
         val tope = if (Red.esMedida(context)) TOPE_DATOS_KBPS else Int.MAX_VALUE
         val mejor = lista.filter { kbps(it) > kbps(actual) && kbps(it) <= tope && !cayoPorPrueba(it.url) }.minByOrNull(::kbps)
-            ?: return@Runnable
+            // Ya es la mejor que se permite; con datos el tope es más bajo, y puede volver el Wi‑Fi
+            ?: return@Runnable reintentarSubir(BLOQUEO_SUBIR_MS)
         sondeando = true
         medirRed(mejor) { daLaRed ->
             sondeando = false
@@ -431,6 +492,7 @@ class Transmision(
             if (!sigue) return@medirRed
             if (!daLaRed) {
                 bloquearSubir()
+                reintentarSubir((bloqueoSubir[id]?.first ?: 0L) - SystemClock.elapsedRealtime())
                 return@medirRed
             }
             // Fundido corto de salida y cambio; la nueva entra con el fundido de entrada del nivelador
@@ -501,6 +563,8 @@ class Transmision(
             .build()
         urlPropia = s.url
         cortes.clear()
+        listo = false // el cambio pasa por "cargando": no es un corte
+        soltarFoco()
         player.setMediaItem(nuevo)
         player.prepare()
         if (Repositorio.actual.value?.id == item.mediaId) Repositorio.streamActual.value = s
@@ -529,15 +593,21 @@ class Transmision(
     private fun empezarReconexion() {
         if (!Repositorio.reconectando.value) {
             Repositorio.reconectando.value = true
-            // En una llamada, sin estática: entra cuando la llamada termina
-            if (!suprimido()) SonidoSintonia.fondo(context, true)
             // La rotación arranca por la misma transmisión (casi siempre es un corte de red)
             val lista = streamsDeEmisora()
             baseRotacion = lista.indexOfFirst { it.url == urlActual() }.coerceAtLeast(0)
         }
+        // Corta la conexión colgada y suelta el foco de audio (con un error el player se lo queda, y al pedirlo acá
+        // abajo creería que se lo sacó otra app y pondría pausa). playWhenReady queda como estaba
+        player.stop()
         handler.removeCallbacks(chequeoArranque)
         handler.removeCallbacks(trabado)
         handler.removeCallbacks(reintento)
+        // En una llamada, sin estática ni reintentos: se retoma cuando termina
+        if (!suprimido()) {
+            if (!tomarFoco()) return esperarElAudio()
+            SonidoSintonia.fondo(context, true)
+        }
         val espera = ESPERAS_S[minOf(intento, ESPERAS_S.lastIndex)]
         esperandoReintento = true
         handler.postDelayed(reintento, espera * 1_000L)
@@ -554,6 +624,10 @@ class Transmision(
             esperandoReintento = true
             return@Runnable
         }
+        if (!tengoFoco) {
+            if (!tomarFoco()) return@Runnable esperarElAudio()
+            SonidoSintonia.fondo(context, true)
+        }
         if (!hayRed()) {
             intento++
             empezarReconexion()
@@ -562,6 +636,7 @@ class Transmision(
         val lista = streamsDeEmisora()
         if (lista.isEmpty()) {
             intento++
+            soltarFoco()
             player.prepare()
             return@Runnable
         }
@@ -575,20 +650,18 @@ class Transmision(
     private fun terminarReconexion() {
         handler.removeCallbacks(reintento)
         esperandoReintento = false
+        soltarFoco()
         if (Repositorio.reconectando.value) {
             Repositorio.reconectando.value = false
             SonidoSintonia.fondo(context, false)
         }
     }
 
-    private fun hayRed(): Boolean {
-        val cm = red ?: return true
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }
+    private fun hayRed() = Red.hayInternet(context)
 
     /** Como funcionaba antes de "no quedarse muda": alternativas y hasta 5 reintentos. */
     private fun probarOtraTransmisionComoAntes() {
+        if (!player.playWhenReady) return // se pausó mientras fallaba
         val item = player.currentMediaItem ?: return
         val extras = item.mediaMetadata.extras
         val alternativas = extras?.getStringArrayList(PlaybackService.EXTRA_ALTERNATIVAS) ?: arrayListOf()

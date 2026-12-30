@@ -82,10 +82,18 @@ import uy.adrian.miradio.ui.PantallaEmisoras
 import uy.adrian.miradio.ui.PantallaRadio
 import uy.adrian.miradio.ui.Retro
 import uy.adrian.miradio.ui.TemaRadio
+import uy.adrian.miradio.ui.sacarVideo
 
 class MainActivity : ComponentActivity() {
     private companion object {
         const val REVISION_CADA_MS = 10 * 60_000L
+        /** Con la pantalla grande a la vista, estas teclas hacen lo suyo sin sacarla. */
+        val TECLAS_QUE_NO_LA_SACAN = setOf(
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP,
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN,
+        )
         /** Cuándo empezó la última revisión de radios (elapsedRealtime; 0 = nunca en este proceso). */
         var ultimaRevision = 0L
     }
@@ -101,6 +109,8 @@ class MainActivity : ComponentActivity() {
     private var grandeALaVista = false
     /** true desde el toque que cerró la pantalla grande hasta que se levanta el dedo: no llega a lo de abajo. */
     private var toqueCerroGrande = false
+    /** La tecla que cerró la pantalla grande, hasta soltarla: tampoco llega a lo de abajo (0 = ninguna). */
+    private var teclaCerroGrande = 0
     /** true desde que se pidió la pantalla grande con OK mantenido hasta soltar esa tecla (el soltar no la cierra). */
     private var soltandoTrasPedido = false
     private val esTele by lazy { ControlRemoto.sinTactil(this) }
@@ -110,10 +120,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun actualizar(p: Player) {
+        // Entre reintentos el reproductor está detenido (y con el error a la vista), pero la radio sigue prendida
+        val reconectando = p.playWhenReady && Repositorio.reconectando.value
         audio = EstadoAudio(
-            quiereSonar = p.playWhenReady && p.playbackState != Player.STATE_IDLE,
+            quiereSonar = p.playWhenReady && (reconectando || p.playbackState != Player.STATE_IDLE),
             cargando = p.playbackState == Player.STATE_BUFFERING,
-            error = p.playerError != null,
+            error = p.playerError != null && !reconectando,
         )
     }
 
@@ -123,6 +135,7 @@ class MainActivity : ComponentActivity() {
         uy.adrian.miradio.ui.DisenoStore.cargar(uy.adrian.miradio.data.Prefs.of(this))
         volumeControlStream = AudioManager.STREAM_MUSIC
         revisarRadiosConLaAppALaVista()
+        lifecycleScope.launch { Repositorio.reconectando.collect { controller?.let(::actualizar) } }
         uy.adrian.miradio.ui.RenovarAntelDeFondo.programar(this)
         if (savedInstanceState == null) recibirArchivo(intent)
         if (savedInstanceState == null) mostrarUnaCamara(intent)
@@ -197,6 +210,7 @@ class MainActivity : ComponentActivity() {
                 // Un cartel abierto (usar archivo, canal compartido, novedades) no se tapa con la pantalla grande
                 val hayCartel = Compartir.pendiente.value != null || compartido != null || novedades
                 val permitida = modoGrande != "no"
+                val aLaVista by EstadoApp.aLaVista.collectAsState()
                 var grande by remember { mutableStateOf(false) }
                 val viendoVideo = ControlRemoto.viendoVideo
                 val loDemas = listOf(permitida, segundosGrande, pantalla, ultimaActividad, viendoVideo, editando, hayCartel)
@@ -233,7 +247,8 @@ class MainActivity : ComponentActivity() {
                     val entera = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
                     SideEffect { radioTapada = entera }
                     DisposableEffect(Unit) { onDispose { radioTapada = false } }
-                    PantallaGrande(Modifier.fillMaxSize())
+                    // Con la app en el fondo no se dibuja, ni se miden las barras, el clima o la velocidad para nadie
+                    if (aLaVista) PantallaGrande(Modifier.fillMaxSize())
                 }
                 // Pantalla prendida y modo noche (según Ajustes); la capa no toma toques
                 EfectosDeAuto(audio.quiereSonar, pantallaGrandeALaVista = grande)
@@ -346,19 +361,22 @@ class MainActivity : ComponentActivity() {
 
     /** Cualquier tecla cuenta como actividad; con la pantalla grande a la vista, la primera solo la saca. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val abajo = event.action == KeyEvent.ACTION_DOWN
+        // La tecla que cerró la pantalla grande no le llega a lo de abajo, ni mantenida ni al soltarla: si no, OK
+        // tocaría el botón que quedó con el foco (o, mantenido, guardaría la radio encima de una memoria)
+        if (teclaCerroGrande != 0 && event.keyCode == teclaCerroGrande) {
+            if (!abajo) teclaCerroGrande = 0
+            if (!abajo || event.repeatCount > 0) return true
+        }
+        val saca = grandeALaVista && event.keyCode !in TECLAS_QUE_NO_LA_SACAN
         // OK mantenido sobre el visor abre la pantalla grande: las repeticiones de esa misma tecla no la cierran
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 && grandeALaVista) return true
-        if (event.action == KeyEvent.ACTION_UP && grandeALaVista && soltandoTrasPedido) { soltandoTrasPedido = false; return true }
-        if (event.action == KeyEvent.ACTION_DOWN) {
+        if (saca && abajo && event.repeatCount > 0) return true
+        if (saca && !abajo && soltandoTrasPedido) { soltandoTrasPedido = false; return true }
+        if (abajo) {
             ultimaActividad = SystemClock.elapsedRealtime()
-            val pasaDeLargo = event.keyCode in setOf(
-                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
-                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN,
-            )
-            if (grandeALaVista && !pasaDeLargo) {
+            if (saca) {
                 grandeALaVista = false
+                teclaCerroGrande = event.keyCode
                 return true
             }
         }
@@ -390,7 +408,9 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> Reproductor.saltar(this, controller, 1)
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Reproductor.saltar(this, controller, -1)
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (primera) Reproductor.playPausa(this, controller)
-            KeyEvent.KEYCODE_MEDIA_PLAY -> if (primera && controller?.playWhenReady != true) Reproductor.playPausa(this, controller)
+            // Con error, aunque "quiera sonar" ya se agotaron los reintentos: se prueba de nuevo
+            KeyEvent.KEYCODE_MEDIA_PLAY ->
+                if (primera && (controller?.playWhenReady != true || audio.error)) Reproductor.playPausa(this, controller)
             KeyEvent.KEYCODE_MEDIA_PAUSE -> if (primera) controller?.pause()
             // Flecha u OK sin nada enfocado en la pantalla principal: el foco va al dial
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
@@ -428,6 +448,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // Si se va al fondo en medio de un arrastre, la estática se apaga y la radio vuelve a su volumen
         SonidoSintonia.callar()
+        // El video del vivo se corta acá, con el controlador todavía conectado: después ya no se le puede pedir nada
+        sacarVideo(this, controller)
         VigiaVivos.detener("app")
         EstadoApp.aLaVista.value = false
         runCatching { Consumo.muestrear(this) }

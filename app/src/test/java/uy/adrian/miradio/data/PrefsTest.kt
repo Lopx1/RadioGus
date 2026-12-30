@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PrefsTest {
+    /** Un archivo compartido con la frecuencia rota: antes cerraba la app al tocar esa radio. */
+    @Test
+    fun unaFrecuenciaQueNoEsNumeroSeIgnora() {
+        val e = Emisora.fromJson(org.json.JSONObject("""{"id":"a","nombre":"A","banda":"FM","frecuencia":"abc","streams":[]}"""))
+        org.junit.Assert.assertNull(e.frecuencia)
+        e.toJson()
+    }
+
     @Test
     fun unaEntradaMalaNoVaciaLaLista() {
         val texto = """[

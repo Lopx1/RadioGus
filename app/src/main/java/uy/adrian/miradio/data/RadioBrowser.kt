@@ -110,13 +110,23 @@ class RadioBrowser(private val cacheDir: File) {
         val f = File(cacheDir, archivo)
         val vigente = f.exists() &&
             System.currentTimeMillis() - f.lastModified() < Config.CACHE_HORAS * 3_600_000L
-        if (vigente && !forzar) return f.readText()
+        val guardado = { if (f.exists()) f.readText().takeIf { it.trimEnd().endsWith("]") } else null }
+        if (vigente && !forzar) guardado()?.let { return it }
         return try {
-            cargar().also { JSONArray(it); f.writeText(it) }
+            cargar().also {
+                JSONArray(it)
+                // Primero aparte: si el auto corta la energía en el medio, no queda una lista por la mitad
+                val nuevo = File(cacheDir, "$archivo.nuevo")
+                nuevo.writeText(it)
+                if (!nuevo.renameTo(f)) f.writeText(it)
+            }
         } catch (e: Exception) {
-            if (f.exists()) f.readText() else throw e
+            guardado() ?: throw e
         }
     }
+
+    /** Cuándo se bajó de verdad la lista guardada de un país (0 = nunca). */
+    fun fechaDe(codigo: String): Long = File(cacheDir, "rb_$codigo.json").lastModified()
 
     fun emisorasDePais(codigo: String, forzar: Boolean = false): List<RbStation> {
         val texto = conCache("rb_$codigo.json", forzar) {
@@ -146,8 +156,8 @@ class RadioBrowser(private val cacheDir: File) {
         }
     }
 
-    fun paises(forzar: Boolean = false): List<Pais> {
-        val texto = conCache("rb_paises.json", forzar) { pedir("/json/countries?hidebroken=true") }
+    fun paises(): List<Pais> {
+        val texto = conCache("rb_paises.json", forzar = false) { pedir("/json/countries?hidebroken=true") }
         val arr = JSONArray(texto)
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null

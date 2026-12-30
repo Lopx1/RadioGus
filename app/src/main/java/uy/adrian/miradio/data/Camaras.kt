@@ -1,8 +1,6 @@
 package uy.adrian.miradio.data
 
 import android.content.SharedPreferences
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.random.Random
 
 /** De dónde sale el video de una cámara. */
@@ -138,16 +136,7 @@ object Camaras {
         return "${servidor.trimEnd('/')}/streams/$video/stream.m3u8"
     }
 
-    private fun bajar(url: String): String {
-        val con = URL(url).openConnection() as HttpURLConnection
-        try {
-            con.connectTimeout = 8_000
-            con.readTimeout = 8_000
-            return con.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            con.disconnect()
-        }
-    }
+    private fun bajar(url: String): String = Http.get(url, timeoutMs = 8_000, maxBytes = 2 * 1024 * 1024)
 }
 
 /** Cómo terminó el intento de mostrar una cámara. */

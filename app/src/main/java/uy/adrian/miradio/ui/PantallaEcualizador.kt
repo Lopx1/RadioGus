@@ -390,6 +390,7 @@ private fun ChipPropio(texto: String, elegida: Boolean, onClick: () -> Unit, onL
         modifier.heightIn(min = 56.dp).clip(forma)
             .background(if (elegida) Retro.boton else Retro.botonOscuro)
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, forma)
+            .okMantenido(alSoltar = true, onLarga)
             .combinedClickable(onClick = onClick, onLongClick = onLarga, role = Role.RadioButton, onLongClickLabel = "Borrar")
             .semantics { selected = elegida }
             .padding(horizontal = 12.dp, vertical = 10.dp),

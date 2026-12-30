@@ -248,7 +248,9 @@ void soltarPaseo(Tunel* t) {
 }
 
 void alPedirCambio(bool /*corteSeco*/, void* usuario) {
-    static_cast<Tunel*>(usuario)->pideCambio = true;
+    auto* t = static_cast<Tunel*>(usuario);
+    t->pideCambio = true;
+    t->fallas = 0; // cumplió su tiempo: anduvo. Solo cuentan las fallas seguidas
 }
 
 void alFallar(const char* /*archivo*/, const char* mensaje, void* usuario) {
@@ -359,7 +361,7 @@ Java_uy_adrian_miradio_ui_TunelNativo_pcm(JNIEnv* env, jclass, jlong h, jfloatAr
     env->ReleaseFloatArrayElements(muestras, m, JNI_ABORT);
 }
 
-/** Dibuja un cuadro. Devuelve cuántos presets fallaron hasta ahora (para que Kotlin decida si rendirse). */
+/** Dibuja un cuadro. Devuelve cuántos presets fallaron seguidos (para que Kotlin decida si rendirse). */
 JNIEXPORT jint JNICALL
 Java_uy_adrian_miradio_ui_TunelNativo_cuadro(JNIEnv*, jclass, jlong h) {
     auto* t = reinterpret_cast<Tunel*>(h);
@@ -378,12 +380,6 @@ Java_uy_adrian_miradio_ui_TunelNativo_cuadro(JNIEnv*, jclass, jlong h) {
         cargarSiguiente(t, true);
     }
     return t->fallas;
-}
-
-JNIEXPORT void JNICALL
-Java_uy_adrian_miradio_ui_TunelNativo_siguiente(JNIEnv*, jclass, jlong h, jboolean suave) {
-    auto* t = reinterpret_cast<Tunel*>(h);
-    if (t != nullptr) cargarSiguiente(t, suave);
 }
 
 JNIEXPORT void JNICALL

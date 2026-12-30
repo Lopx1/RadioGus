@@ -94,7 +94,7 @@ data class Emisora(
                 id = o.getString("id"),
                 nombre = o.getString("nombre"),
                 banda = runCatching { Banda.valueOf(o.getString("banda")) }.getOrDefault(Banda.WEB),
-                frecuencia = if (o.isNull("frecuencia")) null else o.optDouble("frecuencia"),
+                frecuencia = if (o.isNull("frecuencia")) null else o.optDouble("frecuencia").takeIf { it.isFinite() },
                 ciudad = o.optString("ciudad", ""),
                 pais = o.optString("pais", ""),
                 streams = (0 until arr.length()).map { Stream.fromJson(arr.getJSONObject(it)) },

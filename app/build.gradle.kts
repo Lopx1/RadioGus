@@ -87,7 +87,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-session:$media3")
-    // Cámaras del salvapantallas que solo se ven en su página (Antel, Lineup): silenciar el WebView
+    // Cámaras del salvapantallas que solo se ven en su página (Antel, Skyline): silenciar el WebView
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.google.guava:guava:33.3.1-android")
 

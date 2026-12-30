@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -22,10 +23,13 @@ import uy.adrian.miradio.data.cuantaNocheEnMontevideo
 /**
  * El navegador para las cámaras que solo se ven en su página. La sesión (cookies) queda en este aparato y la
  * comparten la pantalla de iniciar sesión y el salvapantallas; la app nunca lee ni guarda la clave.
+ * Sin [muda] es la de iniciar sesión: solo abre páginas seguras (https) y avisa de qué sitio es cada una.
  * [muda]: el salvapantallas la necesita sin sonido, porque la página le quitaría el lugar a la radio.
  */
 @SuppressLint("SetJavaScriptEnabled")
-internal fun crearWeb(context: Context, muda: Boolean, alMorir: () -> Unit = {}): WebView = WebView(context).apply {
+internal fun crearWeb(
+    context: Context, muda: Boolean, alCambiarSitio: (String) -> Unit = {}, alMorir: () -> Unit = {},
+): WebView = WebView(context).apply {
     // Sin esto Compose lo mide "según el contenido" y la página recibe alto 0: el video a 100vh no se ve
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     setBackgroundColor(Color.BLACK)
@@ -51,7 +55,10 @@ internal fun crearWeb(context: Context, muda: Boolean, alMorir: () -> Unit = {})
     webViewClient = object : WebViewClient() {
         // Los enlaces a otras apps (intent://, market://) no se siguen
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-            request.url.scheme != "https" && request.url.scheme != "http"
+            request.url.scheme != "https" && (request.url.scheme != "http" || !muda)
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) =
+            alCambiarSitio(url?.let { Uri.parse(it).host }.orEmpty().removePrefix("www."))
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             alMorir()

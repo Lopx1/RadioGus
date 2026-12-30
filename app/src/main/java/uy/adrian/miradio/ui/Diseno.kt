@@ -425,7 +425,7 @@ object DisenoStore {
         texto.orEmpty().split(";").mapNotNull { parte ->
             val kv = parte.split(":")
             val l = runCatching { Letra.valueOf(kv[0]) }.getOrNull() ?: return@mapNotNull null
-            kv.getOrNull(1)?.toFloatOrNull()?.let { l to it }
+            kv.getOrNull(1)?.toFloatOrNull()?.takeIf { it.isFinite() }?.let { l to it.coerceIn(0.5f, 2.5f) }
         }.toMap()
 
     private fun escribirCajas(m: Map<Bloque, Caja>) = m.entries.joinToString(";") { (b, c) ->
@@ -442,7 +442,7 @@ object DisenoStore {
             val (nombre, numeros) = parte.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
             // Solo los bloques que tiene este modo (la Regla no tiene perilla de sintonía)
             val b = runCatching { Bloque.valueOf(nombre) }.getOrNull()?.takeIf { it in porDefecto } ?: return@mapNotNull null
-            val n = numeros.split(",").mapNotNull { it.toFloatOrNull() }
+            val n = numeros.split(",").mapNotNull { n -> n.toFloatOrNull()?.takeIf { it.isFinite() } }
             if (n.size != 4) null else b to Caja(n[0], n[1], n[2], n[3])
         }.toMap()
         // Si nunca lo tocó (quedó guardado el diseño de fábrica viejo), pasa al nuevo

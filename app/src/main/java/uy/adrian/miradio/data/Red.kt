@@ -45,6 +45,13 @@ object Red {
     fun esMedida(context: Context): Boolean =
         context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
 
+    /** Si hay una red con salida a internet: sin ella, que algo no conteste no quiere decir que esté caído. */
+    fun hayInternet(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
     fun tipo(context: Context): String {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return ""
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "Sin conexión"

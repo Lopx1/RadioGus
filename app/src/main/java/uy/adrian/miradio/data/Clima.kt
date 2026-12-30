@@ -12,8 +12,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import uy.adrian.miradio.audio.Velocidad
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.abs
@@ -67,6 +65,9 @@ data class Ciudad(val nombre: String, val region: String, val pais: String, val 
 object Clima {
     private const val VIGENCIA_MS = 30 * 60_000L
     private const val TIMEOUT_MS = 8_000
+    /** Unos 30 km: más lejos, el clima guardado ya es de otro lado. */
+    private const val LEJOS_GRADOS = 0.3
+    private const val MAX_BYTES = 256 * 1024
     private const val MONTEVIDEO_LAT = -34.90
     private const val MONTEVIDEO_LON = -56.19
 
@@ -93,10 +94,11 @@ object Clima {
                 }
                 val (lat, lon) = ubicacion(app)
                 val actual = _estado.value
-                val mismoLugar = actual != null && abs(actual.lat - lat) < 0.005 && abs(actual.lon - lon) < 0.005
-                if (actual != null && !mismoLugar) _estado.value = null
-                if (mismoLugar && System.currentTimeMillis() - actual!!.cuando in 0 until VIGENCIA_MS) return@launch
-                val texto = descargar(urlClima(lat, lon)) ?: return@launch
+                fun aMenosDe(grados: Double) = actual != null && abs(actual.lat - lat) < grados && abs(actual.lon - lon) < grados
+                // Andando en auto cambia a cada rato: lo de unos kilómetros atrás sirve hasta que llegue lo nuevo
+                if (!aMenosDe(LEJOS_GRADOS)) _estado.value = null
+                if (aMenosDe(0.005) && System.currentTimeMillis() - actual!!.cuando in 0 until VIGENCIA_MS) return@launch
+                val texto = descargar(urlClima(lat, lon))
                 val datos = parsearClima(texto, System.currentTimeMillis(), lat, lon) ?: return@launch
                 _estado.value = datos
                 prefs.edit().putString(Prefs.CLIMA_CACHE, aJson(datos).toString()).apply()
@@ -108,15 +110,15 @@ object Clima {
         }
     }
 
-    /** Ciudades que se llaman así (hasta 5), para elegir en Ajustes. Vacía si falla. */
-    suspend fun buscarCiudades(nombre: String): List<Ciudad> = withContext(Dispatchers.IO) {
+    /** Ciudades que se llaman así (hasta 5), para elegir en Ajustes. null si no se pudo buscar (sin red). */
+    suspend fun buscarCiudades(nombre: String): List<Ciudad>? = withContext(Dispatchers.IO) {
         val q = nombre.trim()
         if (q.length < 2) return@withContext emptyList()
         runCatching {
             val url = "https://geocoding-api.open-meteo.com/v1/search?name=" +
                 URLEncoder.encode(q, "UTF-8") + "&count=5&language=es&format=json"
-            parsearCiudades(descargar(url) ?: return@runCatching emptyList())
-        }.getOrDefault(emptyList())
+            parsearCiudades(descargar(url))
+        }.getOrNull()
     }
 
     // ---------- Lugar ----------
@@ -154,18 +156,7 @@ object Clima {
 
     private fun formato(v: Double) = String.format(Locale.US, "%.2f", v)
 
-    private fun descargar(url: String): String? {
-        val c = URL(url).openConnection() as HttpURLConnection
-        return try {
-            c.connectTimeout = TIMEOUT_MS
-            c.readTimeout = TIMEOUT_MS
-            c.requestMethod = "GET"
-            if (c.responseCode !in 200..299) null
-            else c.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            c.disconnect()
-        }
-    }
+    private fun descargar(url: String): String = Http.get(url, TIMEOUT_MS, maxBytes = MAX_BYTES)
 
     // ---------- Lectura de las respuestas (puras, con test) ----------
 

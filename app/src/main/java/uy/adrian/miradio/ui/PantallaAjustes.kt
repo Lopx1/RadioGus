@@ -50,6 +50,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import uy.adrian.miradio.R
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
@@ -194,11 +196,12 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
         if (uri != null) scope.launch {
             val texto = withContext(Dispatchers.IO) { Compartir.leerTexto(context, uri) }
             val paquete = texto?.let { Compartir.leer(it) }
-            if (paquete == null) Toast.makeText(context, Compartir.mensajeError(texto) ?: "El archivo no es una configuración de ${context.getString(R.string.app_name)}.", Toast.LENGTH_LONG).show()
+            if (paquete == null) Toast.makeText(context, Compartir.mensajeError(texto) ?: Compartir.TEXTO_INVALIDO, Toast.LENGTH_LONG).show()
             else Compartir.pendiente.value = paquete
         }
     }
-    var estadoActualizacion by remember { mutableStateOf<EstadoActualizacion>(EstadoActualizacion.Reposo) }
+    var estadoActualizacion by Actualizacion.estado
+    val avisoLista by Repositorio.aviso.collectAsState()
     // Si al abrir la app ya se había visto una versión nueva (consulta como mucho cada 12 horas)
     var versionNuevaAlAbrir by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -559,6 +562,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                         if (cargando) "Actualizando…" else "Actualizar la lista de radios",
                         Modifier.fillMaxWidth().heightIn(min = 56.dp), conLuz = false,
                     ) { Repositorio.cargarEmisoras(true) }
+                    avisoLista?.let { NotaChica(it) }
                     val ultima = prefs.getLong(Prefs.ULTIMA_ACTUALIZACION, 0L)
                     if (ultima > 0) {
                         NotaChica("Última actualización: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ultima)))
@@ -583,6 +587,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                         is EstadoActualizacion.Nueva -> e.r
                         is EstadoActualizacion.PidioPermiso -> e.r
                         is EstadoActualizacion.SinRed -> e.r
+                        is EstadoActualizacion.SinInstalador -> e.r
                         else -> null
                     }
                     val textoBoton = when (val e = estadoActualizacion) {
@@ -602,19 +607,19 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                                 estadoActualizacion is EstadoActualizacion.Bajando -> Unit
                             nueva != null -> {
                                 estadoActualizacion = EstadoActualizacion.Bajando(0f)
-                                scope.launch {
+                                Actualizacion.scope.launch {
                                     val apk = Actualizador.bajar(context, nueva) { estadoActualizacion = EstadoActualizacion.Bajando(it) }
-                                    estadoActualizacion = when {
-                                        apk == null -> EstadoActualizacion.SinRed(nueva)
-                                        Actualizador.instalar(context, apk) == Actualizador.Instalacion.PIDIO_PERMISO ->
-                                            EstadoActualizacion.PidioPermiso(nueva)
-                                        else -> EstadoActualizacion.Nueva(nueva)
+                                    estadoActualizacion = if (apk == null) EstadoActualizacion.SinRed(nueva)
+                                    else when (Actualizador.instalar(context, apk)) {
+                                        Actualizador.Instalacion.PIDIO_PERMISO -> EstadoActualizacion.PidioPermiso(nueva)
+                                        Actualizador.Instalacion.NO_SE_PUDO -> EstadoActualizacion.SinInstalador(nueva)
+                                        Actualizador.Instalacion.INSTALANDO -> EstadoActualizacion.Nueva(nueva)
                                     }
                                 }
                             }
                             else -> {
                                 estadoActualizacion = EstadoActualizacion.Buscando
-                                scope.launch {
+                                Actualizacion.scope.launch {
                                     estadoActualizacion = when (val r = Actualizador.buscar()) {
                                         is Actualizador.Resultado.Nueva -> EstadoActualizacion.Nueva(r)
                                         Actualizador.Resultado.AlDia -> EstadoActualizacion.AlDia
@@ -627,6 +632,7 @@ private fun ContenidoAjustes(player: Player?, onVolver: () -> Unit, seccion: Sec
                     val mensaje = when (estadoActualizacion) {
                         EstadoActualizacion.AlDia -> "Tenés la última versión."
                         is EstadoActualizacion.SinRed -> "No se pudo conectar. Intentá de nuevo."
+                        is EstadoActualizacion.SinInstalador -> "Este aparato no dejó abrir el instalador."
                         is EstadoActualizacion.PidioPermiso -> "Activá «Permitir de esta fuente» y volvé a tocar Actualizar."
                         else -> null
                     }
@@ -774,6 +780,13 @@ private sealed interface EstadoActualizacion {
     /** Si ya se sabía de la versión nueva, se puede volver a tocar Actualizar. */
     data class SinRed(val r: Actualizador.Resultado.Nueva? = null) : EstadoActualizacion
     data class PidioPermiso(val r: Actualizador.Resultado.Nueva) : EstadoActualizacion
+    data class SinInstalador(val r: Actualizador.Resultado.Nueva) : EstadoActualizacion
+}
+
+/** Fuera de la pantalla: la descarga sigue aunque se vuelva a la radio. */
+private object Actualizacion {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val estado = mutableStateOf<EstadoActualizacion>(EstadoActualizacion.Reposo)
 }
 
 @Composable

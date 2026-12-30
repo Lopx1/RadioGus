@@ -54,8 +54,8 @@ object Repositorio {
     /** true mientras el servicio está reintentando por un corte (estática suave de fondo). */
     val reconectando = MutableStateFlow(false)
 
-    /** Código especial: catálogo de Uruguay + Radio Browser de Uruguay y de Argentina juntos. */
-    const val UY_AR = "UY+AR"
+    /** No se pudo bajar la lista de países (sin red y sin nada guardado). */
+    val fallaronPaises = MutableStateFlow(false)
     private const val MAX_HISTORIAL = 10
 
     /** País donde está el teléfono: red celular, después el chip; si no hay ninguno (tele, tablet), Uruguay. */
@@ -83,9 +83,9 @@ object Repositorio {
         calidad.value = runCatching { Calidad.valueOf(prefs.getString(Prefs.CALIDAD, "AUTO")!!) }
             .getOrDefault(Calidad.AUTO)
         // Sin país guardado (instalación nueva): el país donde está el teléfono. Si había uno, se respeta.
-        // El dial muestra solo el país elegido ("UY+AR" de versiones de prueba también pasa al del teléfono).
+        // El dial muestra solo el país elegido (el "UY+AR" de versiones de prueba también pasa al del teléfono).
         val guardado = prefs.getString(Prefs.PAIS_CODIGO, null)
-        pais.value = if (guardado != null && guardado != UY_AR) Pais(
+        pais.value = if (guardado?.length == 2) Pais(
             guardado,
             prefs.getString(Prefs.PAIS_NOMBRE, "Uruguay")!!, 0,
         ) else paisDelTelefono(app)
@@ -101,23 +101,19 @@ object Repositorio {
     fun cargarEmisoras(forzar: Boolean) {
         cargaEmisoras?.cancel()
         val codigo = pais.value.codigo
+        val pedida = System.currentTimeMillis()
         cargaEmisoras = scope.launch {
             cargando.value = true
             aviso.value = null
             var avisoSinRed: String? = null
             try {
                 val (lista, alias) = withContext(Dispatchers.IO) {
-                    if (codigo == "UY" || codigo == UY_AR) {
+                    if (codigo == "UY") {
                         val online = runCatching { rb.emisorasDePais("UY", forzar) }.getOrElse { emptyList() }
                         if (online.isEmpty()) {
                             avisoSinRed = "Sin conexión a internet: la lista está disponible, pero no se puede reproducir."
                         }
-                        val uruguay = Combinar.uruguay(Catalogo.cargar(app, forzar), online)
-                        if (codigo == UY_AR) {
-                            val ar = runCatching { rb.emisorasDePais("AR", forzar) }.getOrElse { emptyList() }
-                            (uruguay + Combinar.otroPais(ar, "AR")).distinctBy { it.id } to
-                                (Combinar.idsViejos(online) + Combinar.idsViejos(ar))
-                        } else uruguay to Combinar.idsViejos(online)
+                        Combinar.uruguay(Catalogo.cargar(app, forzar), online) to Combinar.idsViejos(online)
                     } else {
                         val rbPais = rb.emisorasDePais(codigo, forzar)
                         Combinar.otroPais(rbPais, codigo) to Combinar.idsViejos(rbPais)
@@ -125,11 +121,16 @@ object Repositorio {
                 }
                 // Si mientras tanto se eligió otro país, esta lista ya no sirve
                 if (pais.value.codigo != codigo) return@launch
+                // Sin red se usa la guardada: se dice, y la fecha sigue siendo la de esa lista
+                val bajada = withContext(Dispatchers.IO) { rb.fechaDe(codigo) }
+                if (forzar && avisoSinRed == null && bajada < pedida - 5_000) {
+                    avisoSinRed = "No se pudo actualizar la lista de radios. Revisá la conexión a internet."
+                }
                 aviso.value = avisoSinRed
                 emisoras.value = lista
                 val ids = lista.mapTo(HashSet()) { it.id }
                 migrarIds(alias.filterValues { it in ids })
-                prefs.edit().putLong(Prefs.ULTIMA_ACTUALIZACION, System.currentTimeMillis()).apply()
+                if (bajada > 0) prefs.edit().putLong(Prefs.ULTIMA_ACTUALIZACION, bajada).apply()
                 // EN VIVO (YouTube) no depende del país: sin canales se queda y muestra cómo agregarlos
                 if (banda.value != Banda.YT && deBanda(banda.value, lista).isEmpty()) {
                     cambiarBanda(lista.firstOrNull()?.banda ?: Banda.WEB)
@@ -171,8 +172,11 @@ object Repositorio {
 
     fun cargarPaises() {
         if (paises.value.isNotEmpty()) return
+        fallaronPaises.value = false
         scope.launch {
-            paises.value = withContext(Dispatchers.IO) { runCatching { rb.paises() }.getOrDefault(emptyList()) }
+            val lista = withContext(Dispatchers.IO) { runCatching { rb.paises() }.getOrDefault(emptyList()) }
+            paises.value = lista
+            fallaronPaises.value = lista.isEmpty()
         }
     }
 
@@ -373,22 +377,28 @@ object Repositorio {
     /** Códigos ("UY", "AR") que se están cargando para [extra]. */
     val cargandoExtra = MutableStateFlow<Set<String>>(emptySet())
 
+    /** Las de [extra] que quedaron solo con el catálogo propio, por falta de red: se vuelven a pedir. */
+    private val extraIncompleta = HashSet<String>()
+
     /** Carga en segundo plano las radios de [codigo] ("UY" o "AR") en [extra], con la caché de siempre. */
     fun cargarExtra(codigo: String) {
-        if (extra.value.containsKey(codigo) || codigo in cargandoExtra.value) return
+        if ((extra.value.containsKey(codigo) && codigo !in extraIncompleta) || codigo in cargandoExtra.value) return
         cargandoExtra.value = cargandoExtra.value + codigo
         scope.launch {
             try {
+                var completa = true
                 val lista = withContext(Dispatchers.IO) {
                     runCatching {
                         if (codigo == "UY") {
                             val online = runCatching { rb.emisorasDePais("UY", false) }.getOrElse { emptyList() }
+                            completa = online.isNotEmpty()
                             Combinar.uruguay(Catalogo.cargar(app, false), online)
                         } else {
                             Combinar.otroPais(rb.emisorasDePais(codigo, false), codigo)
                         }
                     }.getOrNull()
                 }
+                if (completa) extraIncompleta -= codigo else extraIncompleta += codigo
                 // Si falló no se guarda nada: la próxima vez que se abra la grilla se reintenta
                 if (lista != null) extra.value = extra.value + (codigo to lista)
             } finally {
@@ -421,5 +431,3 @@ object Repositorio {
         return entran + noEntran
     }
 }
-
-// Red (esMedida, tipo) pasó a Red.kt

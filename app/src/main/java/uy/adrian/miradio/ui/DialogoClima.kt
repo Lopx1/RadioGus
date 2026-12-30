@@ -41,12 +41,14 @@ fun DialogoCiudadClima(onCerrar: () -> Unit, alElegir: (Ciudad?) -> Unit) {
     var resultados by remember { mutableStateOf<List<Ciudad>>(emptyList()) }
     var buscando by remember { mutableStateOf(false) }
     var sinResultados by remember { mutableStateOf(false) }
+    var sinRed by remember { mutableStateOf(false) }
     val foco = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
 
     // Busca un ratito después de la última letra (no en cada una)
     LaunchedEffect(texto) {
         sinResultados = false
+        sinRed = false
         if (texto.trim().length < 2) {
             resultados = emptyList()
             buscando = false
@@ -55,8 +57,9 @@ fun DialogoCiudadClima(onCerrar: () -> Unit, alElegir: (Ciudad?) -> Unit) {
         buscando = true
         delay(450)
         val r = Clima.buscarCiudades(texto)
-        resultados = r
-        sinResultados = r.isEmpty()
+        resultados = r.orEmpty()
+        sinRed = r == null
+        sinResultados = r?.isEmpty() == true
         buscando = false
     }
 
@@ -71,6 +74,7 @@ fun DialogoCiudadClima(onCerrar: () -> Unit, alElegir: (Ciudad?) -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 when {
                     buscando -> Text("Buscando…", color = Retro.textoSuave, fontSize = 17.sp)
+                    sinRed -> Text("No se pudo buscar. Revisá la conexión a internet.", color = Retro.textoSuave, fontSize = 17.sp)
                     sinResultados -> Text("No encontré esa ciudad. Revisá cómo está escrita o probá sin acentos.", color = Retro.textoSuave, fontSize = 17.sp)
                 }
                 resultados.take(5).forEach { c ->

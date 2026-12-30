@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -18,11 +19,12 @@ import uy.adrian.miradio.data.VigiaVivos
 
 /** Lo que hacen los botones de la radio. */
 object Reproductor {
+    private const val ENTRE_SALTOS_MS = 200L
 
     fun tocar(context: Context, player: Player?, e: Emisora) {
         if (!e.tieneSenal) {
             Repositorio.marcarActual(e, null)
-            player?.stop()
+            apagar(player)
             return
         }
         val item = armarItem(context, e) ?: return
@@ -32,6 +34,12 @@ object Reproductor {
             play()
         }
         e.rbUuid?.let { Repositorio.registrarClic(it) }
+    }
+
+    /** Apaga de verdad: solo con stop() el player sigue "queriendo sonar" y la reconexión lo vuelve a prender. */
+    fun apagar(player: Player?) {
+        player?.pause()
+        player?.stop()
     }
 
     /** El MediaItem de una radio (con sus transmisiones de repuesto), y la marca como la actual. */
@@ -88,8 +96,14 @@ object Reproductor {
         }
     }
 
+    private var ultimoSalto = Long.MIN_VALUE / 2
+
     /** Siguiente/anterior radio con señal en la banda que se está viendo. */
     fun saltar(context: Context, player: Player?, paso: Int) {
+        // Una tecla mantenida se repite unas 20 veces por segundo, y cada salto abre una conexión
+        val ahora = SystemClock.elapsedRealtime()
+        if (ahora - ultimoSalto < ENTRE_SALTOS_MS) return
+        ultimoSalto = ahora
         val banda = Repositorio.banda.value
         val todas = Repositorio.deBanda(banda).filter { it.tieneSenal }
         if (todas.isEmpty()) return

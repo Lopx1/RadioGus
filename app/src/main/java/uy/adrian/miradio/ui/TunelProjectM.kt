@@ -66,7 +66,6 @@ internal object TunelNativo {
     @JvmStatic external fun tamano(h: Long, ancho: Int, alto: Int)
     @JvmStatic external fun pcm(h: Long, muestras: FloatArray, cuantas: Int)
     @JvmStatic external fun cuadro(h: Long): Int
-    @JvmStatic external fun siguiente(h: Long, suave: Boolean)
     @JvmStatic external fun destruir(h: Long)
 }
 
@@ -207,6 +206,17 @@ private class RenderTunel(
     }
 }
 
+/** Suelta projectM al salir de la pantalla: después de super el hilo de GL ya terminó y quedaría en memoria. */
+private class VistaTunel(context: Context, private val renderer: RenderTunel) : GLSurfaceView(context) {
+    override fun onDetachedFromWindow() {
+        // Si el hilo de GL no responde rápido, se sigue igual
+        val listo = CountDownLatch(1)
+        queueEvent { renderer.liberar(); listo.countDown() }
+        listo.await(700, TimeUnit.MILLISECONDS)
+        super.onDetachedFromWindow()
+    }
+}
+
 /**
  * El túnel de projectM a pantalla completa. En la tele se dibuja a menos resolución (lado largo 960)
  * y la pantalla lo estira: la GPU del Chromecast es floja y así pasa los 30 cuadros por segundo.
@@ -220,7 +230,7 @@ internal fun TunelGL(modifier: Modifier, alFallar: () -> Unit) {
     val lado = if (tele) 960 else 1280
     val renderer = remember { RenderTunel(context.applicationContext, tele) { alFallarAhora() } }
     val vista = remember {
-        GLSurfaceView(context).apply {
+        VistaTunel(context, renderer).apply {
             setEGLContextClientVersion(3)
             preserveEGLContextOnPause = true
             setRenderer(renderer)
@@ -254,12 +264,5 @@ internal fun TunelGL(modifier: Modifier, alFallar: () -> Unit) {
     AndroidView(
         factory = { vista },
         modifier = modifier,
-        onRelease = { v ->
-            // Soltar projectM con el contexto vivo; si el hilo de GL no responde rápido, se sigue igual
-            val listo = CountDownLatch(1)
-            v.queueEvent { renderer.liberar(); listo.countDown() }
-            listo.await(700, TimeUnit.MILLISECONDS)
-            v.onPause()
-        },
     )
 }

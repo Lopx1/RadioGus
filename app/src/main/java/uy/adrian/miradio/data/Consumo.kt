@@ -37,17 +37,16 @@ object Consumo {
      */
     fun sumar(e: Estado, lectura: Long, medida: Boolean, mes: String): Estado {
         if (e.mes != mes) return Estado(mes = mes, ultima = if (lectura < 0) -1L else lectura, total = 0L, medidos = 0L)
-        val base = e
-        if (lectura < 0) return base
+        if (lectura < 0) return e
         val delta = when {
             e.ultima < 0 -> 0L                // primera lectura: solo sirve de punto de partida
             lectura >= e.ultima -> lectura - e.ultima
             else -> lectura                   // se reinició el teléfono
         }
-        return base.copy(
+        return e.copy(
             ultima = lectura,
-            total = base.total + delta,
-            medidos = if (medida) base.medidos + delta else base.medidos,
+            total = e.total + delta,
+            medidos = if (medida) e.medidos + delta else e.medidos,
         )
     }
 

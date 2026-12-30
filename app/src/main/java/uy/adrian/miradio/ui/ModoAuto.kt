@@ -61,7 +61,7 @@ fun horaActual(): State<LocalTime> {
 
 /** Un ajuste on/off que se vuelve a leer si cambia en otra pantalla. */
 @Composable
-private fun prefBooleana(prefs: SharedPreferences, clave: String, def: Boolean): State<Boolean> {
+fun prefSiNo(prefs: SharedPreferences, clave: String, def: Boolean): State<Boolean> {
     val estado = remember(prefs, clave) { mutableStateOf(prefs.getBoolean(clave, def)) }
     DisposableEffect(prefs, clave) {
         val escucha = SharedPreferences.OnSharedPreferenceChangeListener { p, k ->
@@ -104,10 +104,6 @@ fun prefEntera(prefs: SharedPreferences, clave: String, def: Int): State<Int> {
     return estado
 }
 
-/** Un ajuste on/off que se vuelve a leer si cambia en otra pantalla (versión pública de la de arriba). */
-@Composable
-fun prefSiNo(prefs: SharedPreferences, clave: String, def: Boolean): State<Boolean> = prefBooleana(prefs, clave, def)
-
 /** true mientras el teléfono está enchufado y cargando (o ya cargado). Solo escucha mientras [activo]. */
 @Composable
 private fun cargando(activo: Boolean): State<Boolean> {
@@ -147,8 +143,8 @@ fun EfectosDeAuto(quiereSonar: Boolean, pantallaGrandeALaVista: Boolean = false)
     val context = LocalContext.current
     val window = remember(context) { context.actividad()?.window }
     val prefs = remember { Prefs.of(context) }
-    val pantallaPrendida by prefBooleana(prefs, Prefs.PANTALLA_PRENDIDA, false)
-    val modoNoche by prefBooleana(prefs, Prefs.MODO_NOCHE, false)
+    val pantallaPrendida by prefSiNo(prefs, Prefs.PANTALLA_PRENDIDA, false)
+    val modoNoche by prefSiNo(prefs, Prefs.MODO_NOCHE, false)
     val hora by horaActual()
 
     // En la tele, mientras suena o con la pantalla grande a la vista (las cámaras se miran también sin radio): si no,

@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -32,6 +33,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DelegatingNode
@@ -108,20 +110,44 @@ fun Modifier.focoTv(
 }
 
 /**
- * Teclas del control para diales y perillas: izquierda / derecha y OK. Arriba y abajo no se tocan,
- * así el foco puede ir a los otros bloques. Va ANTES del focusable. Cada lambda devuelve si usó la tecla.
+ * Mantener apretado OK (más de medio segundo) hace lo mismo que mantener el dedo: `combinedClickable` no lo hace
+ * con el control. Va ANTES de él. Solo cuenta con el foco puesto acá, no en un botón de adentro (la estrella).
+ * [alSoltar]: espera a que se suelte. Es para lo que abre un cartel: si no, el soltar le tocaría un botón.
  */
-fun Modifier.teclasTv(
-    onIzquierda: () -> Boolean,
-    onDerecha: () -> Boolean,
-    onOk: (() -> Boolean)? = null,
-): Modifier = onKeyEvent { ev ->
-    if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
-    when (ev.key) {
-        Key.DirectionLeft -> onIzquierda()
-        Key.DirectionRight -> onDerecha()
-        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> onOk?.invoke() ?: false
-        else -> false
+@Composable
+fun Modifier.okMantenido(alSoltar: Boolean = false, alMantener: (() -> Unit)?): Modifier {
+    if (alMantener == null) return this
+    val hacer by rememberUpdatedState(alMantener)
+    // Cuándo se apretó OK (0 = no se vio), si ya se avisó y si el foco es de acá
+    val desde = remember { longArrayOf(0L) }
+    val avisado = remember { booleanArrayOf(false) }
+    val propio = remember { booleanArrayOf(false) }
+    return onFocusChanged {
+        propio[0] = it.isFocused
+        desde[0] = 0L
+    }.onPreviewKeyEvent { ev ->
+        val esOk = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
+        if (!esOk || !propio[0]) return@onPreviewKeyEvent false
+        when (ev.type) {
+            KeyEventType.KeyDown -> if (ev.nativeKeyEvent.repeatCount == 0) {
+                desde[0] = ev.nativeKeyEvent.eventTime
+                avisado[0] = false
+                false
+            } else {
+                // Sin haber visto cuándo se apretó no se hace nada: la tecla venía de otro lado
+                if (desde[0] != 0L && !avisado[0] && okMantenidoYa(ev.nativeKeyEvent, desde[0])) {
+                    avisado[0] = true
+                    if (!alSoltar) hacer()
+                }
+                true
+            }
+            // Si ya se hizo lo de mantener, soltar OK no tiene que contar como un toque
+            KeyEventType.KeyUp -> avisado[0].also {
+                avisado[0] = false
+                if (it && alSoltar) hacer()
+            }
+            else -> false
+        }
     }
 }
 

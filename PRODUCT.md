@@ -32,14 +32,14 @@ Hecha a medida para una persona: la estética del dial anticuado que a Gus le gu
 - Kotlin + Jetpack Compose + Media3 (MediaSessionService), `android.media.audiofx` para ecualizar.
 - Radios: catálogo propio de Uruguay (`app/src/main/assets/catalogo_uruguay.json`) + Radio Browser. Bandas FM, AM y ONLINE; otros países desde Emisoras.
 - La radio FM por antena no es posible desde una app propia; solo se abre la de fábrica si existe.
-- Pantalla principal hecha de bloques (Visor, Dial, Botones, Memorias) que el usuario mueve y estira en modo edición, con diseño separado para horizontal y vertical.
+- Pantalla principal hecha de bloques (Visor, Dial, Volumen, Sintonía, Memorias) que el usuario mueve y estira en modo edición, con diseño separado para horizontal y vertical.
 - Se compila e instala desde GitHub Actions (repo `Lopx1/RadioGus`).
 - Decisión abierta: soporte de Android Auto (Media3 lo permite con un MediaLibraryService).
 - Decisión abierta: que los botones siguiente/anterior del auto o los auriculares pasen de favorita.
 
 ## Brand Commitments
 
-- Nombre visible: "Mi Radio".
+- Nombre visible: "Radio Gus".
 - Estética que Gus eligió de referencia: FM Radio‑7 (fondo gris oscuro, dígitos de 7 segmentos, aguja roja, botones grises en bloque). Es vinculante.
 - Español rioplatense, de vos, frases cortas.
 

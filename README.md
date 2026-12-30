@@ -32,7 +32,7 @@ Requisitos: JDK 17 y el SDK de Android (el NDK 27.2.12479018 y CMake 3.31.5 se b
 ./gradlew assembleDebug        # APK de prueba
 ./gradlew testDebugUnitTest    # tests
 ```
-Cada push a `main` compila en GitHub Actions y publica `MiRadio.apk` en Releases como `0.1.<corrida + 8>`, firmado con la clave fija (guardada como secreto, nunca en el repo).
+Cada push a `main` compila en GitHub Actions y publica `MiRadio.apk` en Releases como `0.1.<corrida + 955000>`, firmado con la clave fija (guardada como secreto, nunca en el repo).
 
 ## Catálogo propio
 `catalogo_uruguay.json` es la lista de radios de Uruguay con frecuencia y ciudad. Si se pone su URL raw en `Config.CATALOGO_URL`, la app la baja sola cada 3 días.

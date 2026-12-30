@@ -3,7 +3,6 @@ package uy.adrian.miradio.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
@@ -20,6 +19,8 @@ import kotlin.coroutines.coroutineContext
 /** Busca en GitHub (repo Lopx1/RadioGus) si hay una versión nueva de la app y la baja e instala. */
 object Actualizador {
     private const val URL_ULTIMA = "https://api.github.com/repos/Lopx1/RadioGus/releases/latest"
+    /** De acá salen los APK: una dirección de otro lado no se baja. */
+    private const val DESCARGAS = "https://github.com/Lopx1/RadioGus/releases/download/"
     private const val NOMBRE_APK = "MiRadio.apk"
     private const val CADA_MS = 12 * 3_600_000L
     private const val TIMEOUT_MS = 10_000
@@ -31,7 +32,7 @@ object Actualizador {
     }
 
     /** Qué pasó al tocar "instalar". */
-    enum class Instalacion { INSTALANDO, PIDIO_PERMISO }
+    enum class Instalacion { INSTALANDO, PIDIO_PERMISO, NO_SE_PUDO }
 
     /** Busca y deja en el log el motivo si falla (la UI solo muestra "sin red"). */
     suspend fun buscar(): Resultado = buscarSinLog().also { r ->
@@ -58,7 +59,7 @@ object Actualizador {
                 }
             }
             val url = apk?.optString("browser_download_url").orEmpty()
-            if (apk == null || url.isBlank()) return@withContext Resultado.Falla("El release no trae $NOMBRE_APK")
+            if (apk == null || !url.startsWith(DESCARGAS)) return@withContext Resultado.Falla("El release no trae $NOMBRE_APK")
             Resultado.Nueva(tag, codigo, url, apk.optLong("size", 0L))
         } catch (e: Exception) {
             Resultado.Falla(e.message ?: e.javaClass.simpleName)
@@ -102,6 +103,7 @@ object Actualizador {
             } catch (e: Exception) {
                 // La cancelación tiene que seguir de largo
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w("Actualizador", "No se pudo bajar la versión ${r.version}", e)
                 destino.delete()
                 null
             } finally {
@@ -110,8 +112,16 @@ object Actualizador {
         }
 
     /** Abre el instalador del sistema. Si falta el permiso de "fuentes desconocidas", abre esa pantalla. */
-    fun instalar(context: Context, apk: File): Instalacion {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+    fun instalar(context: Context, apk: File): Instalacion = try {
+        abrirInstalador(context, apk)
+    } catch (e: Exception) {
+        // Hay teles y pantallas de auto sin esa pantalla de Android
+        Log.w("Actualizador", "No se pudo abrir el instalador", e)
+        Instalacion.NO_SE_PUDO
+    }
+
+    private fun abrirInstalador(context: Context, apk: File): Instalacion {
+        if (!context.packageManager.canRequestPackageInstalls()) {
             context.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -159,6 +169,6 @@ object Actualizador {
     private fun guardada(texto: String?): Resultado.Nueva? = runCatching {
         val o = JSONObject(texto ?: return null)
         Resultado.Nueva(o.getString("version"), o.getInt("codigo"), o.getString("url"), o.optLong("bytes", 0L))
-            .takeIf { it.codigo > BuildConfig.VERSION_CODE }
+            .takeIf { it.codigo > BuildConfig.VERSION_CODE && it.urlApk.startsWith(DESCARGAS) }
     }.getOrNull()
 }

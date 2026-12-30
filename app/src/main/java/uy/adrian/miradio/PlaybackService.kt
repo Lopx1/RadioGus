@@ -28,6 +28,7 @@ import androidx.media3.common.util.Util
 import androidx.core.content.ContextCompat
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.SessionCommands
+import androidx.media3.session.SessionResult
 import java.util.UUID
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -47,6 +48,7 @@ import uy.adrian.miradio.audio.FuenteYT
 import uy.adrian.miradio.audio.ModoVoz
 import uy.adrian.miradio.audio.Nivelador
 import uy.adrian.miradio.audio.Reproductor
+import uy.adrian.miradio.data.Banda
 import uy.adrian.miradio.audio.ServicioUbicacion
 import uy.adrian.miradio.audio.VolumenPorVelocidad
 import uy.adrian.miradio.audio.Transmision
@@ -144,8 +146,7 @@ class PlaybackService : MediaSessionService() {
 
     private val apagar = Runnable {
         apagadaPorReloj = true
-        player.pause()
-        player.stop()
+        Reproductor.apagar(player)
         prefs.edit().putLong(Prefs.APAGAR_EN, 0L).apply()
     }
 
@@ -267,6 +268,7 @@ class PlaybackService : MediaSessionService() {
                 } else if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
                     player.prepare()
                 }
+                if (playWhenReady) ponerEnHoraElApagado()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -318,6 +320,16 @@ class PlaybackService : MediaSessionService() {
                         .build()
                 }
 
+                /** La tecla STOP del auto, del Bluetooth o de la notificación apaga del todo (ver [Reproductor.apagar]). */
+                override fun onPlayerCommandRequest(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    playerCommand: Int,
+                ): Int {
+                    if (playerCommand == Player.COMMAND_STOP) session.player.pause()
+                    return SessionResult.RESULT_SUCCESS
+                }
+
                 // La app manda la URL en requestMetadata; acá la volvemos a poner en el item.
                 // De otras apps (aunque sean de confianza) no se acepta ninguna URL: solo radios
                 // conocidas por su id.
@@ -326,7 +338,7 @@ class PlaybackService : MediaSessionService() {
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
                 ): ListenableFuture<MutableList<MediaItem>> {
-                    if (controller.packageName != packageName) {
+                    if (controller.uid != Process.myUid()) {
                         return Futures.immediateFuture(radiosConocidas(mediaItems))
                     }
                     val listos = mediaItems.map { item ->
@@ -439,15 +451,24 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
             }
+            // Con la app cerrada nadie miró qué canales de YouTube están en vivo
+            if (Repositorio.banda.value == Banda.YT && VigiaVivos.enVivo.value.isEmpty()) {
+                withTimeoutOrNull(8_000L) { VigiaVivos.revisar() }
+            }
             empezarDesdeWidget(s) { Reproductor.saltar(this@PlaybackService, player, paso) }
         }
     }
 
-    /** Pone a sonar desde el widget sosteniendo el primer plano hasta que Media3 muestre su notificación. */
-    private inline fun empezarDesdeWidget(s: MediaSession, accion: () -> Unit) {
+    /** El primer plano se sostiene hasta que Media3 muestre su notificación (con un tope). */
+    private fun esperarNotificacion() {
         arranquePendiente = true
         handler.removeCallbacks(soltarArranquePendiente)
         handler.postDelayed(soltarArranquePendiente, ARRANQUE_PENDIENTE_MAX_MS)
+    }
+
+    /** Pone a sonar desde el widget sosteniendo el primer plano hasta que Media3 muestre su notificación. */
+    private inline fun empezarDesdeWidget(s: MediaSession, accion: () -> Unit) {
+        esperarNotificacion()
         accion()
         if (player.playWhenReady) runCatching { onUpdateNotification(s, true) }
         else terminarArranqueSinSonar()
@@ -484,9 +505,7 @@ class PlaybackService : MediaSessionService() {
             terminarArranqueSinSonar()
             return
         }
-        arranquePendiente = true
-        handler.removeCallbacks(soltarArranquePendiente)
-        handler.postDelayed(soltarArranquePendiente, ARRANQUE_PENDIENTE_MAX_MS)
+        esperarNotificacion()
         Nivelador.fundidoLargoPendiente = true
         player.setMediaItem(item)
         player.prepare()
@@ -593,12 +612,11 @@ class PlaybackService : MediaSessionService() {
 
     /** Controllers que pueden hacer de todo: la app, la notificación, el sistema, el Bluetooth y Android Auto. */
     private fun esDeConfianza(s: MediaSession, c: MediaSession.ControllerInfo): Boolean =
-        c.packageName == packageName ||
+        // Por uid y no por nombre: el nombre del paquete lo dice la otra app y podría mentir
+        c.uid == Process.myUid() ||
             s.isMediaNotificationController(c) ||
             s.isAutomotiveController(c) ||
             s.isAutoCompanionController(c) ||
-            c.packageName == "com.android.systemui" ||
-            c.packageName == "com.android.bluetooth" ||
             c.uid == Process.SYSTEM_UID ||
             c.uid == UID_BLUETOOTH ||
             c.isTrusted
@@ -640,6 +658,17 @@ class PlaybackService : MediaSessionService() {
         if (en <= 0L) return
         val falta = en - System.currentTimeMillis()
         if (falta > 0) handler.postDelayed(apagar, falta) else apagar.run()
+    }
+
+    /**
+     * El reloj del apagado no corre con el teléfono dormido (en pausa y a oscuras). Si la hora pasó mientras estaba en
+     * pausa, ya cumplió: no tiene que apagar la radio que se acaba de prender.
+     */
+    private fun ponerEnHoraElApagado() {
+        if (prefs.getLong(Prefs.APAGAR_EN, 0L) in 1..System.currentTimeMillis()) {
+            prefs.edit().putLong(Prefs.APAGAR_EN, 0L).apply()
+        }
+        programarApagado()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.heightIn
@@ -60,6 +61,8 @@ fun rememberPedirUbicacion(onPermitido: () -> Unit): () -> Unit {
         } else if (SystemClock.elapsedRealtime() - pedidoEn < 600L) {
             // La respuesta llegó al instante: Android no mostró el pedido (ya se negó antes)
             abrirAjustesDeLaApp(context)
+        } else if (it[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            Toast.makeText(context, "Para medir la velocidad hace falta la ubicación precisa.", Toast.LENGTH_LONG).show()
         }
     }
     return remember(launcher) {

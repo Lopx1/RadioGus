@@ -2,7 +2,6 @@ package uy.adrian.miradio.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.input.key.type
@@ -40,8 +39,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -107,7 +104,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -178,7 +174,7 @@ fun PantallaRadio(
     val paginaDial = rememberPagerState(pageCount = { 2 })
     val alcancePager = rememberCoroutineScope()
     LaunchedEffect(esCanalYT) { if (!esCanalYT && paginaDial.currentPage != 0) paginaDial.scrollToPage(0) }
-    ModoVideoDial(verVideo = esCanalYT && paginaDial.settledPage == 1, player = player, sonando = audio.quiereSonar)
+    ModoVideoDial(verVideo = esCanalYT && paginaDial.settledPage == 1, player = player)
     val stream by Repositorio.streamActual.collectAsState()
     // Lo que el reproductor baja de verdad (promedio de 5 s); null hasta la primera medición
     val kbpsMedido by Medidor.kbps.collectAsState()
@@ -276,7 +272,10 @@ fun PantallaRadio(
         else explicarVelocimetro = true
     }
 
-    val deLaBanda = remember(todas, banda) { Repositorio.deBanda(banda, todas) }
+    val canales by Repositorio.canales.collectAsState()
+    val propias by Repositorio.propias.collectAsState()
+    // Los canales y las radios agregadas también cuentan: se puede agregar uno con esta pantalla abierta
+    val deLaBanda = remember(todas, banda, canales, propias) { Repositorio.deBanda(banda, todas) }
 
     // Posición de la aguja: sigue a la radio actual, salvo mientras se arrastra
     var arrastrando by remember { mutableStateOf<Float?>(null) }
@@ -609,7 +608,7 @@ fun PantallaRadio(
                 // al que está a la altura del bloque. Si no, con el diseño de fábrica no habría cómo llegar al riel.
                 val yo = cajas[desde]
                 if (arriba || yo == null || !acostado) return@onKeyEvent false
-                val botones = if (editando) 5 else 6
+                val botones = 6 // los del riel fuera de edición
                 val i = ((yo.y + yo.h / 2f) * botones).toInt().coerceIn(0, botones - 1)
                 runCatching { focosRiel[i].requestFocus() }.isSuccess
             },
@@ -667,7 +666,7 @@ fun PantallaRadio(
                     color = if (esFav) Retro.acento else Retro.texto, estado = if (esFav) "Es favorita" else "No es favorita") { actual?.let { Repositorio.alternarFavorita(it) } },
                 Accion(Icons.Filled.Equalizer, "Ecualizar", onClick = onEcualizador),
                 Accion(Icons.Filled.Settings, "Ajustes", punto = hayVersionNueva, onClick = onAjustes),
-                Accion(Icons.Filled.PowerSettingsNew, "Apagar") { player?.stop() },
+                Accion(Icons.Filled.PowerSettingsNew, "Apagar") { Reproductor.apagar(player) },
             )
         }
 
@@ -1616,33 +1615,9 @@ private fun MemoriaBoton(
     onTocar: () -> Unit,
     onMantener: () -> Unit,
 ) {
-    // Control remoto: mantener apretado OK (más de medio segundo) guarda la memoria, como el dedo
-    var okDesde by remember { mutableLongStateOf(0L) }
-    var okMantenido by remember { mutableStateOf(false) }
     Column(
         modifier.width(ancho).height(alto)
-            .onPreviewKeyEvent { ev ->
-                val esOk = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
-                if (!esOk) return@onPreviewKeyEvent false
-                when (ev.type) {
-                    KeyEventType.KeyDown -> {
-                        if (ev.nativeKeyEvent.repeatCount == 0) {
-                            okDesde = ev.nativeKeyEvent.eventTime
-                            okMantenido = false
-                            false
-                        } else {
-                            if (!okMantenido && okMantenidoYa(ev.nativeKeyEvent, okDesde)) {
-                                okMantenido = true
-                                onMantener()
-                            }
-                            true
-                        }
-                    }
-                    // Si ya se guardó, soltar OK no tiene que poner la memoria a sonar
-                    KeyEventType.KeyUp -> okMantenido.also { okMantenido = false }
-                    else -> false
-                }
-            }
+            .okMantenido(alMantener = onMantener)
             .clip(RoundedCornerShape(5.dp))
             .background(if (elegida) Retro.memoriaElegida else Retro.memoria)
             .border(1.5.dp, if (elegida) Retro.linea else Color.Transparent, RoundedCornerShape(5.dp))

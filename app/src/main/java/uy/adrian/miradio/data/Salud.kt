@@ -79,6 +79,8 @@ object Salud {
      */
     suspend fun revisar(context: Context, radios: List<Emisora>) = withContext(Dispatchers.IO) {
         iniciar(context)
+        // Sin internet ninguna contesta, y no por eso están caídas
+        if (!Red.hayInternet(context)) return@withContext
         val ahora = System.currentTimeMillis()
         val pendientes = radios.filter { it.tieneSenal }.distinctBy { it.id }
             .filter { e -> estado.value[e.id]?.let { ahora - it.cuando > RECIENTE_MS } ?: true }
@@ -95,8 +97,11 @@ object Salud {
                             // Prueba hasta dos transmisiones de la radio: alcanza con que una ande.
                             // Las que apuntan al teléfono o a la red de la casa no se piden.
                             val publicas = e.streams.filter { Red.esUrlPublica(it.url) }.take(2)
-                            if (publicas.isNotEmpty()) marcar(context, e.id, publicas.any { probar(it.url) })
-                            Unit
+                            if (publicas.isNotEmpty()) {
+                                val anda = publicas.any { probar(it.url) }
+                                // Se pudo cortar la red en el medio
+                                if (anda || Red.hayInternet(context)) marcar(context, e.id, anda)
+                            }
                         }
                     }
                 }

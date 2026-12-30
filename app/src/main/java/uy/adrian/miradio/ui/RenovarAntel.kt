@@ -16,6 +16,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import uy.adrian.miradio.data.SesionAntel
 import kotlin.coroutines.resume
 
@@ -59,12 +60,17 @@ private const val JS_COMO_VA = """
 })()
 """
 
-private suspend fun WebView.evaluar(js: String): String =
+/** Lo que contesta la página, o "" si no contesta (se le puede cerrar el proceso por falta de memoria). */
+private suspend fun WebView.evaluar(js: String): String = withTimeoutOrNull(5_000) {
     suspendCancellableCoroutine { c -> evaluateJavascript(js) { if (c.isActive) c.resume(it?.trim('"').orEmpty()) } }
+}.orEmpty()
+
+/** Con un navegador del sistema muy viejo no se le puede pedir otra sesión a Antel: queda entrar en su página. */
+internal fun sePuedeRenovar() = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
 
 /** Abre Antel como si nadie hubiera entrado: con una sesión vencida la página muestra un error en vez de "Ingresar". */
 internal fun WebView.abrirParaEntrar() {
-    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+    if (sePuedeRenovar())
         WebViewCompat.addDocumentStartJavaScript(this, JS_COMO_SIN_SESION, setOf("https://anteltv.com.uy", "https://*.anteltv.com.uy"))
     loadUrl(PAGINA)
 }
@@ -138,7 +144,7 @@ internal fun SesionAntel.conResultado(r: Renovacion, ahora: Long, venceAhora: Lo
 internal fun RenovarAntel(alTerminar: (Renovacion, venceSeg: Long) -> Unit) {
     val context = LocalContext.current
     val web: WebView? = remember {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) null
+        if (!sePuedeRenovar()) null
         else runCatching { crearWeb(context, muda = true).apply { abrirParaEntrar() } }.getOrNull()
     }
     DisposableEffect(Unit) {
